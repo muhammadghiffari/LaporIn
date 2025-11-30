@@ -19,6 +19,7 @@
     "clear-all-data": "node scripts/clear-all-data.js",
     "clear-location-reports": "node scripts/clear-location-and-reports.js",
     "clear-and-reseed": "node scripts/clear-and-reseed.js",
+    "delete-report": "node scripts/delete-report.js",
     "test": "jest --coverage --verbose",
     "test:watch": "jest --watch",
     "test:verification": "node test-user-verification.js",
