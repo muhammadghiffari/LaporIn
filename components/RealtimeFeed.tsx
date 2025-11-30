@@ -149,11 +149,13 @@ export default function RealtimeFeed() {
         </button>
         {isOpen && (
           <>
-            <div className="fixed inset-0 z-40 bg-black/30 sm:bg-black/50 backdrop-blur-sm sm:backdrop-blur-none" onClick={() => setIsOpen(false)} />
-            <div className="fixed sm:absolute top-4 sm:top-auto left-4 sm:left-auto right-4 sm:right-0 bottom-4 sm:bottom-auto mt-0 sm:mt-3
-                          w-[calc(100vw-2rem)] sm:w-[620px] max-w-[calc(100vw-2rem)] sm:max-w-[620px]
-                          h-[calc(100vh-2rem)] sm:h-auto max-h-[calc(100vh-2rem)] sm:max-h-[70vh]
-                          z-50 bg-white rounded-2xl shadow-2xl border border-gray-200 
+            {/* Overlay - hanya di desktop, tidak ada di mobile */}
+            <div className="hidden sm:block fixed inset-0 z-40 bg-black/20" onClick={() => setIsOpen(false)} />
+            {/* Modal - full screen di mobile, popup di desktop */}
+            <div className="fixed sm:absolute top-0 sm:top-auto left-0 sm:left-auto right-0 sm:right-0 bottom-0 sm:bottom-auto mt-0 sm:mt-3
+                          w-full sm:w-[620px] max-w-full sm:max-w-[620px]
+                          h-full sm:h-auto max-h-full sm:max-h-[70vh]
+                          z-50 bg-white sm:rounded-2xl shadow-2xl border-0 sm:border border-gray-200 
                           flex flex-col">
             <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-gray-100 flex-shrink-0">
               <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
