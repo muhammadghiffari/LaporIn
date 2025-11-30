@@ -9,6 +9,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-16.0.3-black)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19.2.0-blue)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue)](https://www.typescriptlang.org/)
+[![Flutter](https://img.shields.io/badge/Flutter-3.x-blue)](https://flutter.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-12+-blue)](https://www.postgresql.org/)
 [![Blockchain](https://img.shields.io/badge/Blockchain-Polygon%20Mumbai-purple)](https://polygon.technology/)
 
@@ -23,6 +24,8 @@
 - [Fitur Utama](#-fitur-utama)
 - [Alur Kerja (Workflow)](#-alur-kerja-workflow)
 - [Chatbot AI](#-chatbot-ai)
+- [Quick Start](#-quick-start)
+- [Scripts & Tools](#-scripts--tools)
 - [Tech Stack](#️-tech-stack)
 - [Dokumentasi](#-dokumentasi)
 - [Team & Copyright](#-team--copyright)
@@ -48,6 +51,8 @@
 - ✅ **Blockchain Audit Trail**: Setiap perubahan status dicatat permanen di blockchain
 - ✅ **Analytics Dashboard**: Statistik dan insights untuk pengurus RT/RW
 - ✅ **Smart Chatbot**: AI assistant untuk membantu warga membuat laporan via chat
+- ✅ **Mobile App**: Aplikasi Android native dengan fitur lengkap
+- ✅ **Real-time Notifications**: Notifikasi real-time untuk update laporan
 
 ---
 
@@ -58,12 +63,14 @@
 - ✅ **Transparansi**: Bisa track status laporan real-time dengan blockchain verification
 - ✅ **Akses Mudah**: Tersedia di web dan mobile app (Android)
 - ✅ **Keamanan Data**: Face recognition 2FA dengan blockchain audit trail
+- ✅ **Notifikasi Real-time**: Dapat notifikasi saat status laporan berubah
 
 ### Untuk Pengurus RT/RW
 - ✅ **Efisiensi**: AI otomatis klasifikasi dan prioritas laporan
 - ✅ **Analytics**: Dashboard dengan statistik lengkap untuk perencanaan
 - ✅ **Transparansi**: Setiap tindakan tercatat di blockchain (immutable)
 - ✅ **Manajemen Terpusat**: Semua laporan dalam satu sistem, mudah di-track
+- ✅ **Fraud Detection**: Sistem otomatis mendeteksi laporan duplikat dan spam
 
 ### Untuk Masyarakat
 - ✅ **Akuntabilitas**: Setiap laporan dan penanganan tercatat permanen di blockchain
@@ -76,7 +83,8 @@
 ## ✨ Fitur Utama
 
 ### 👥 Untuk Warga
-- ✅ **Registrasi & Login** dengan validasi email
+- ✅ **Registrasi & Login** dengan validasi email (tanpa OTP)
+- ✅ **Password Confirmation** untuk keamanan
 - ✅ **Face Recognition 2FA** untuk keamanan tambahan
   - Biometric blockchain integration (hash tersimpan di blockchain)
   - AES encryption untuk data biometric
@@ -88,6 +96,8 @@
 - ✅ **Blockchain Verification** untuk transparansi
 - ✅ **Dashboard Personal** dengan filter & search
 - ✅ **Mobile App Native** (Flutter - Android) dengan fitur lengkap
+- ✅ **Notifikasi Real-time** dengan badge count
+- ✅ **Download APK** langsung dari web app
 
 ### 👔 Untuk Admin & Pengurus RT/RW
 - ✅ **Analytics Dashboard** dengan charts interaktif
@@ -100,16 +110,23 @@
   - Quick actions (Mulai Proses, Selesaikan)
   - Pagination
 - ✅ **User Management** (Admin Sistem)
-  - List, create, delete users
+  - List, create, edit, delete users
+  - Edit role untuk Superadmin
   - Filter by role
   - Search functionality
 - ✅ **RT Queue Panel** untuk antrian laporan
 - ✅ **Data Warga** untuk melihat data warga per RT/RW
+- ✅ **Peta Laporan** dengan boundary RT/RW
+  - Edit lokasi dan radius RT/RW (untuk Superadmin)
+  - Visualisasi laporan di peta
+  - Real-time updates
 
 ### 🤖 AI Features
 - ✅ **Smart Chatbot dengan NLP (Natural Language Processing)** 🤖
   - **AI-Powered Intent Detection** - Memahami maksud user dari bahasa natural menggunakan AI
   - **Semantic Understanding** - Bisa menangani variasi bahasa, konteks, dan bahasa santai
+  - **AI-First Flow** - Coba AI NLP dulu, fallback ke keyword jika perlu
+  - **Confidence Boost** - Jika AI dan keyword setuju, confidence ditingkatkan
   - **Entity Extraction** - Otomatis ekstrak problem, location, urgency dari chat conversation
   - **Context-Aware** - Memahami konteks percakapan multi-turn (percakapan berkelanjutan)
   - **Auto-Report Generation** - Buat laporan langsung dari chat conversation tanpa perlu isi form
@@ -117,12 +134,14 @@
   - **9 Intent Types** - CREATE_REPORT, CHECK_STATUS, ASK_STATS, ASK_CAPABILITY, ASK_HELP, dll
   - **Preview Mode** - User bisa review draft laporan sebelum submit
   - **Role-based Responses** - Respon berbeda untuk warga vs admin
+  - **CTA Detection** - Deteksi Call To Action untuk tombol "kirim"
   
 - ✅ **AI Fraud Detection** untuk keamanan:
-  - Duplicate report detection (semantic similarity + location + time)
-  - Spam/fake content detection dengan AI content analysis
-  - Data quality validation
-  - Anomaly pattern detection
+  - **Duplicate Report Detection** - Deteksi laporan duplikat dengan semantic similarity + location + time
+  - **Spam/Fake Content Detection** - AI content analysis untuk deteksi spam
+  - **Data Quality Validation** - Validasi kualitas data laporan
+  - **Anomaly Pattern Detection** - Deteksi pola anomali
+  - **Auto-Rejection** - Laporan duplikat/fraud otomatis ditolak (confidence > 0.7)
   
 - ✅ **Auto-Processing** untuk laporan:
   - Auto-categorization (infrastruktur, sosial, administrasi, bantuan)
@@ -153,6 +172,17 @@
 - ✅ **JWT Authentication**
 - ✅ **Password Hashing** dengan bcrypt
 - ✅ **AES Encryption** untuk data sensitif
+- ✅ **Environment Variables** untuk API keys (tidak hardcode)
+
+### 📱 Mobile App Features
+- ✅ **Native Android App** (Flutter)
+- ✅ **Chatbot AI** dengan UI yang responsif
+- ✅ **Notifikasi dengan Badge Count**
+- ✅ **Responsive Dialogs** untuk smartphone
+- ✅ **Face Recognition** untuk 2FA
+- ✅ **GPS Location** untuk laporan
+- ✅ **Camera Integration** untuk foto
+- ✅ **Offline Support** (ready)
 
 **📖 Detail lengkap**: [docs/FEATURES.md](./docs/FEATURES.md)
 
@@ -174,6 +204,11 @@
    
 3b. Via Chatbot:
    - Chat natural language: "ada got mampet di jl digidaw nomer 121"
+   - AI NLP Processing:
+     * Coba AI NLP dulu untuk semantic understanding
+     * Jika AI confidence > 0.7 → gunakan hasil AI
+     * Jika AI tidak yakin → fallback ke keyword-based
+     * Jika keduanya setuju → boost confidence
    - AI extract: problem, location, urgency
    - Preview draft laporan
    - Konfirmasi atau edit
@@ -183,23 +218,30 @@
    - Auto-categorization
    - Auto-urgency detection
    - Auto-summarization
+   - Fraud Detection (duplicate, spam, quality, anomaly)
    ↓
-5. Blockchain Logging:
+5. Jika Fraud Terdeteksi:
+   - Duplikat (confidence > 0.7) → Laporan DITOLAK
+   - Fraud score > 0.8 → Laporan DITOLAK
+   - Log ke fraud_detection_logs
+   ↓
+6. Blockchain Logging:
    - Laporan dicatat ke blockchain
    - Transaction hash tersimpan
    ↓
-6. Status: PENDING
+7. Status: PENDING
    ↓
-7. Pengurus/RT/RW Review:
+8. Pengurus/RT/RW Review:
    - Lihat di dashboard
    - Update status: IN_PROGRESS
    ↓
-8. Penanganan:
+9. Penanganan:
    - RT/RW menangani masalah
    - Update status: RESOLVED
    ↓
-9. Notifikasi ke Warga:
+10. Notifikasi ke Warga:
    - Email notification
+   - Real-time notification (web & mobile)
    - Status update di dashboard
    - Blockchain verification link
 ```
@@ -223,26 +265,42 @@ CANCELLED  CANCELLED
 ```
 1. User kirim pesan: "ada got mampet di jl digidaw nomer 121"
    ↓
-2. AI NLP Processing:
-   - Intent Detection: CREATE_REPORT
+2. AI NLP Processing (AI-First Flow):
+   a. Coba AI NLP dulu untuk semantic understanding
+   b. Jika AI confidence > 0.7 → gunakan hasil AI
+   c. Jika AI tidak yakin → fallback ke keyword-based
+   d. Jika keduanya setuju → boost confidence
+   ↓
+3. Intent Detection: CREATE_REPORT
    - Entity Extraction: problem="got mampet", location="jl digidaw nomer 121"
    - Context Analysis: memahami konteks percakapan sebelumnya
    ↓
-3. Jika informasi LENGKAP:
+4. Jika informasi LENGKAP:
    - Generate draft laporan
    - Auto-fill: title, description, location, category, urgency
    - Ambil GPS location otomatis dari device
    ↓
-4. Preview & Konfirmasi:
+5. Preview & Konfirmasi:
    - Tampilkan draft laporan
    - Tombol: Edit, Batal, Kirim
    ↓
-5. User konfirmasi:
-   - Klik "Kirim" → Laporan dibuat
+6. User konfirmasi:
+   - Klik "Kirim" → Laporan dibuat (dengan fraud detection)
    - Klik "Edit" → Buka form untuk edit manual
    - Klik "Batal" → Draft dibatalkan
    ↓
-6. Laporan dibuat:
+7. Fraud Detection:
+   - Cek duplikat (semantic similarity + location + time)
+   - Cek spam/fake content
+   - Cek quality
+   - Cek anomaly
+   ↓
+8. Jika Fraud Terdeteksi:
+   - Laporan ditolak dengan pesan error
+   - Log ke fraud_detection_logs
+   ↓
+9. Jika Clean:
+   - Laporan dibuat
    - AI auto-processing
    - Blockchain logging
    - Status: PENDING
@@ -260,6 +318,7 @@ CANCELLED  CANCELLED
 Chatbot LaporIn menggunakan **NLP (Natural Language Processing)** yang canggih dengan kombinasi:
 1. **Groq AI** untuk semantic understanding (pemahaman makna)
 2. **Keyword-based** sebagai fallback untuk keamanan
+3. **AI-First Flow** dengan confidence boost
 
 ### Fitur Chatbot
 
@@ -273,12 +332,12 @@ Chatbot LaporIn menggunakan **NLP (Natural Language Processing)** yang canggih d
 - AI NLP: Deteksi intent `CREATE_REPORT` dengan confidence tinggi
 - Extract entities: problem="got mampet", location="jl digidaw nomr 121"
 
-#### 2. **Hybrid Approach (AI + Keyword)** ✅
+#### 2. **AI-First Flow (Hybrid Approach)** ✅
 **Strategi:**
 1. **Coba AI NLP dulu** untuk semantic understanding
 2. **Jika AI confidence > 0.7** → gunakan hasil AI
 3. **Jika AI tidak yakin atau gagal** → fallback ke keyword-based
-4. **Jika keduanya setuju** → tingkatkan confidence
+4. **Jika keduanya setuju** → tingkatkan confidence (boost)
 
 **Keuntungan:**
 - Lebih akurat untuk bahasa natural
@@ -290,6 +349,7 @@ AI NLP juga mengekstrak entities dari pesan:
 - **Problem**: Masalah yang disebutkan (lampu mati, jalan rusak, dll)
 - **Location**: Lokasi yang disebutkan (jl sigma nomor 69, blok C, dll)
 - **Urgency**: Urgensi yang bisa diinfer (high/medium/low)
+- **CTA**: Call To Action untuk tombol "kirim" (explicit/implicit/none)
 
 #### 4. **Context-Aware Conversation** ✅
 Memahami konteks percakapan multi-turn:
@@ -339,6 +399,153 @@ Bot: "Baik, draft laporan sudah dibuat. Klik tombol di bawah untuk mengirim."
 
 ---
 
+## 🚀 Quick Start
+
+### Prerequisites
+- Node.js 18+ dan npm
+- PostgreSQL 12+
+- Flutter 3.x (untuk mobile app)
+- Git
+
+### Installation
+
+#### 1. Clone Repository
+```bash
+git clone https://github.com/abhisn15/LaporIn.git
+cd LaporIn
+```
+
+#### 2. Setup Backend
+```bash
+cd backend
+npm install
+
+# Setup environment variables
+cp .env.example .env
+# Edit .env dengan konfigurasi database, API keys, dll
+
+# Setup database
+npx prisma generate
+npx prisma migrate dev
+
+# Seed data (optional)
+npm run seed:real
+```
+
+#### 3. Setup Frontend Web
+```bash
+cd ..
+npm install
+
+# Setup environment variables
+cp .env.example .env.local
+# Edit .env.local dengan API URL, dll
+
+# Run development server
+npm run dev
+```
+
+#### 4. Setup Mobile App
+```bash
+cd laporin_app
+flutter pub get
+
+# Run on Android
+flutter run
+```
+
+#### 5. Setup Blockchain (Optional)
+```bash
+cd blockchain
+npm install
+
+# Deploy smart contract
+npm run deploy
+```
+
+### Demo Accounts
+Lihat [DEMO_ACCOUNTS.md](./DEMO_ACCOUNTS.md) untuk akun demo yang tersedia.
+
+**Password default:** `demo123`
+
+---
+
+## 🛠️ Scripts & Tools
+
+### Backend Scripts
+
+#### Seeder Scripts
+```bash
+cd backend
+
+# Seed data real Jakarta (recommended)
+npm run seed:real
+
+# Clear dan reseed
+npm run clear-location-reports
+npm run seed:real
+
+# Lihat panduan lengkap
+cat SEEDER_GUIDE.md
+```
+
+#### Utility Scripts
+```bash
+cd backend
+
+# Delete laporan dengan ID tertentu
+npm run delete-report 57
+
+# Clear location dan reports (preserve users)
+npm run clear-location-reports
+
+# Clear semua data (kecuali chatbot)
+npm run clear-all
+```
+
+#### SSH Helper (Remote Server Management)
+```bash
+# Setup environment variables
+export SSH_HOST=your-server.com
+export SSH_USER=ubuntu
+export SSH_KEY=~/.ssh/id_rsa
+export REMOTE_DIR=/var/www/laporin/backend
+
+# Delete report via SSH
+./backend/scripts/ssh-helper.sh delete-report 57
+
+# Check logs
+./backend/scripts/ssh-helper.sh logs 100
+
+# Restart service
+./backend/scripts/ssh-helper.sh restart
+
+# Check status
+./backend/scripts/ssh-helper.sh status
+```
+
+**Available Commands:**
+- `delete-report <id>` - Hapus laporan dengan ID
+- `seeder` - Jalankan seeder
+- `clear-reports` - Bersihkan data lokasi dan laporan
+- `logs [lines]` - Tampilkan log (default: 50 lines)
+- `restart` - Restart service
+- `status` - Check service status
+- `db-stats` - Tampilkan statistik database
+
+### Mobile App Scripts
+```bash
+cd laporin_app
+
+# Build APK release
+flutter build apk --release
+
+# Copy APK ke public
+cp build/app/outputs/flutter-apk/app-release.apk ../public/laporin.apk
+```
+
+---
+
 ## 🛠️ Tech Stack
 
 ### Frontend Web
@@ -375,10 +582,12 @@ Bot: "Baik, draft laporan sudah dibuat. Klik tombol di bawah untuk mengirim."
 - **AI Processing**: Auto-categorization, urgency detection, summarization
 - **NLP (Natural Language Processing)**: 
   - **AI-Powered Intent Detection** - Semantic understanding dengan AI
+  - **AI-First Flow** - Coba AI dulu, fallback keyword jika perlu
   - **Hybrid Approach** - Kombinasi AI + keyword-based untuk akurasi tinggi
   - **Entity Extraction** - Extract problem, location, urgency dari teks natural
   - **PII Redaction** - Redaksi data sensitif
   - **Context-Aware** - Memahami konteks percakapan sebelumnya
+  - **CTA Detection** - Deteksi Call To Action untuk tombol "kirim"
 - **Smart Chatbot**: Natural language processing dengan intent detection
 - **AI Fraud Detection**: Duplicate detection, spam filtering, anomaly detection
 - **AI Provider**: Groq API (Llama 3.5-8b-instant)
@@ -397,6 +606,7 @@ Bot: "Baik, draft laporan sudah dibuat. Klik tombol di bawah untuk mengirim."
 
 Dokumentasi kini terstruktur per modul. Mulai dari sini:
 
+### 📚 Dokumentasi Utama
 - 📚 [docs/README.md](./docs/README.md) – Index dokumentasi & panduan proyek
 - ✨ [docs/FEATURES.md](./docs/FEATURES.md) – Daftar lengkap semua fitur
 - 🔄 [docs/WORKFLOW.md](./docs/WORKFLOW.md) – Alur kerja dan workflow sistem
@@ -404,6 +614,15 @@ Dokumentasi kini terstruktur per modul. Mulai dari sini:
 - 🔐 [docs/BIOMETRIC_BLOCKCHAIN.md](./docs/BIOMETRIC_BLOCKCHAIN.md) – Dokumentasi biometric blockchain integration
 - 🛠️ [docs/TECH_STACK.md](./docs/TECH_STACK.md) – Detail teknologi yang digunakan
 - 📡 [docs/API_DOCUMENTATION.md](./docs/API_DOCUMENTATION.md) – API reference lengkap
+
+### 🔧 Dokumentasi Backend
+- 🌱 [backend/SEEDER_GUIDE.md](./backend/SEEDER_GUIDE.md) – Panduan menggunakan seeder
+- 🔍 [backend/FRAUD_DETECTION_ANALYSIS.md](./backend/FRAUD_DETECTION_ANALYSIS.md) – Analisis fraud detection
+- 🔐 [SECURITY.md](./SECURITY.md) – Panduan keamanan dan best practices
+
+### 👤 Dokumentasi User
+- 🔐 [DEMO_ACCOUNTS.md](./DEMO_ACCOUNTS.md) – Akun demo untuk testing
+- 📱 [laporin_app/README.md](./laporin_app/README.md) – Dokumentasi mobile app
 
 Dokumen historis/duplikat sudah dipindahkan ke [`docs/archive/`](./docs/archive) supaya repo utama lebih rapi.
 
@@ -424,3 +643,37 @@ Dokumen historis/duplikat sudah dipindahkan ke [`docs/archive/`](./docs/archive)
 **Made with ❤️ by Weladalah Team**
 
 </div>
+
+---
+
+## 📝 Changelog
+
+### Latest Updates (v2.0)
+- ✅ **Enhanced NLP** dengan AI-first flow dan semantic understanding
+- ✅ **Fraud Detection** yang diperbaiki untuk mencegah duplikat
+- ✅ **Notifikasi Real-time** di mobile app dengan badge count
+- ✅ **Script Utilities** untuk delete report dan SSH management
+- ✅ **Improved UI** untuk form dan responsive dialogs
+- ✅ **APK Download** langsung dari web app
+- ✅ **Password Confirmation** untuk registrasi
+- ✅ **Edit Role** untuk Superadmin
+
+---
+
+## 📄 License
+
+This project is licensed under the MIT License - see the LICENSE file for details.
+
+---
+
+## 🙏 Acknowledgments
+
+- Groq AI untuk NLP services
+- Polygon untuk blockchain infrastructure
+- Flutter team untuk mobile framework
+- Next.js team untuk web framework
+- Semua open source contributors
+
+---
+
+**⭐ Jika project ini membantu, jangan lupa berikan star!**
