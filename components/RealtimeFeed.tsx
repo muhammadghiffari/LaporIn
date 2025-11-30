@@ -149,32 +149,35 @@ export default function RealtimeFeed() {
         </button>
         {isOpen && (
           <>
-            <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-            <div className="absolute right-0 mt-3 w-[620px] z-50 bg-white rounded-2xl shadow-2xl border border-gray-200">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-              <div className="flex items-center gap-3">
-                <Bell className="h-5 w-5 text-blue-600" />
-                <div>
-                  <h3 className="font-semibold text-gray-900">Notifikasi</h3>
-                  <p className="text-xs text-gray-500">Pantau update terbaru dari laporan warga</p>
+            <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setIsOpen(false)} />
+            <div className="absolute right-0 mt-3 w-[620px] max-w-[calc(100vw-2rem)] sm:w-[620px] z-50 bg-white rounded-2xl shadow-2xl border border-gray-200 
+                          fixed sm:absolute top-4 sm:top-auto left-4 sm:left-auto right-4 sm:right-0 bottom-4 sm:bottom-auto 
+                          w-[calc(100vw-2rem)] sm:w-[620px] h-[calc(100vh-2rem)] sm:h-auto max-h-[calc(100vh-2rem)] sm:max-h-[70vh] 
+                          flex flex-col">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-gray-100 flex-shrink-0">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                <Bell className="h-5 w-5 text-blue-600 flex-shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-gray-900 text-sm sm:text-base truncate">Notifikasi</h3>
+                  <p className="text-xs text-gray-500 hidden sm:block">Pantau update terbaru dari laporan warga</p>
                 </div>
               </div>
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-2 rounded-full text-gray-500 hover:text-red-500 hover:bg-red-50 transition-colors"
+                className="p-2 rounded-full text-gray-500 hover:text-red-500 hover:bg-red-50 transition-colors flex-shrink-0 touch-manipulation"
                 aria-label="Tutup notifikasi"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5 sm:h-4 sm:w-4" />
               </button>
             </div>
 
-            <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
-              <div className="flex items-center gap-4 text-sm font-semibold">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-2 sm:py-3 border-b border-gray-100 flex-shrink-0 flex-wrap gap-2">
+              <div className="flex items-center gap-2 sm:gap-4 text-xs sm:text-sm font-semibold">
                 {(['all', 'mentions'] as const).map((tab) => (
                   <button
                     key={tab}
                     onClick={() => setActiveTab(tab)}
-                    className={`pb-2 border-b-2 ${
+                    className={`pb-2 px-1 sm:px-0 border-b-2 touch-manipulation ${
                       activeTab === tab ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500'
                     }`}
                   >
@@ -182,32 +185,33 @@ export default function RealtimeFeed() {
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex items-center gap-1 sm:gap-2 text-xs">
                 <button
                   onClick={() => fetchFeed(false)}
                   disabled={refreshing || loading}
-                  className="p-2 rounded-full text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="p-2 rounded-full text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed touch-manipulation"
                   title="Refresh data"
                 >
                   <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
                 </button>
                 <button
                   onClick={handleMarkAllRead}
-                  className="font-semibold text-blue-600 hover:text-blue-700"
+                  className="font-semibold text-blue-600 hover:text-blue-700 px-2 py-1 touch-manipulation text-xs sm:text-sm"
                 >
-                  Tandai sudah dibaca
+                  <span className="hidden sm:inline">Tandai sudah dibaca</span>
+                  <span className="sm:hidden">Tandai</span>
                 </button>
               </div>
             </div>
 
-            <div className="max-h-[70vh] overflow-y-auto p-4 space-y-3">
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2 sm:space-y-3 min-h-0">
               {loading ? (
-                <div className="flex items-center justify-center py-12 text-gray-500">
-                  <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mr-2"></div>
-                  Memuat notifikasi...
+                <div className="flex items-center justify-center py-8 sm:py-12 text-gray-500">
+                  <div className="w-5 h-5 sm:w-6 sm:h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mr-2"></div>
+                  <span className="text-xs sm:text-sm">Memuat notifikasi...</span>
                 </div>
               ) : filteredReports.length === 0 ? (
-                <div className="text-center py-12 text-gray-500 text-sm">Belum ada notifikasi terbaru</div>
+                <div className="text-center py-8 sm:py-12 text-gray-500 text-xs sm:text-sm">Belum ada notifikasi terbaru</div>
               ) : (
                 filteredReports.map((report) => {
                   const isUnread =
@@ -225,37 +229,37 @@ export default function RealtimeFeed() {
                         setIsOpen(false);
                         router.push(`/reports/${report.id}`);
                       }}
-                      className="w-full text-left p-3 rounded-xl border border-gray-200 bg-gray-50 hover:bg-white hover:shadow transition-all"
+                      className="w-full text-left p-2.5 sm:p-3 rounded-lg sm:rounded-xl border border-gray-200 bg-gray-50 hover:bg-white hover:shadow transition-all touch-manipulation active:bg-blue-50"
                     >
-                      <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-semibold">
+                      <div className="flex items-start gap-2 sm:gap-3">
+                        <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-semibold text-xs sm:text-sm flex-shrink-0">
                           {initials || 'W'}
                         </div>
-                        <div className="flex-1">
+                        <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="font-semibold text-sm text-gray-900 line-clamp-2">{report.title}</p>
-                              <p className="text-xs text-gray-600 mt-1 line-clamp-2">{getSnippet(report)}</p>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-semibold text-xs sm:text-sm text-gray-900 line-clamp-2">{report.title}</p>
+                              <p className="text-[11px] sm:text-xs text-gray-600 mt-0.5 sm:mt-1 line-clamp-1 sm:line-clamp-2">{getSnippet(report)}</p>
                             </div>
-                            <div className="text-right">
-                              <p className="text-[11px] text-gray-500">{formatDate(report.created_at)}</p>
+                            <div className="text-right flex-shrink-0 ml-2">
+                              <p className="text-[10px] sm:text-[11px] text-gray-500 whitespace-nowrap">{formatDate(report.created_at)}</p>
                               {isUnread ? (
                                 <span className="inline-block w-2 h-2 bg-blue-500 rounded-full mt-1" />
                               ) : (
-                                <CheckCircle2 className="w-4 h-4 text-green-500 inline-block mt-1" />
+                                <CheckCircle2 className="w-3 h-3 sm:w-4 sm:h-4 text-green-500 inline-block mt-1" />
                               )}
                             </div>
                           </div>
-                          <div className="mt-3 flex items-center justify-between text-[13px] text-gray-500">
-                            <div className="flex items-center gap-3 flex-wrap">
+                          <div className="mt-2 sm:mt-3 flex items-center justify-between text-[11px] sm:text-[13px] text-gray-500 gap-2">
+                            <div className="flex items-center gap-1.5 sm:gap-3 flex-wrap min-w-0 flex-1">
                               {report.user_name && (
-                                <span className="flex items-center gap-1">
-                                  <FileText className="h-3 w-3" />
-                                  {report.user_name}
+                                <span className="flex items-center gap-0.5 sm:gap-1 truncate max-w-[100px] sm:max-w-none">
+                                  <FileText className="h-3 w-3 flex-shrink-0" />
+                                  <span className="truncate">{report.user_name}</span>
                                 </span>
                               )}
                               {report.urgency && (
-                                <span className={`font-medium ${getUrgencyColor(report.urgency)}`}>
+                                <span className={`font-medium ${getUrgencyColor(report.urgency)} whitespace-nowrap`}>
                                   {report.urgency === 'high'
                                     ? '🔴 Tinggi'
                                     : report.urgency === 'medium'
@@ -263,7 +267,7 @@ export default function RealtimeFeed() {
                                     : '🟢 Rendah'}
                                 </span>
                               )}
-                              <span className={`px-2 py-0.5 rounded-full text-xs ${getStatusColor(report.status)}`}>
+                              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs ${getStatusColor(report.status)} whitespace-nowrap`}>
                                 {report.status === 'pending'
                                   ? 'Menunggu'
                                   : report.status === 'in_progress'
@@ -277,9 +281,9 @@ export default function RealtimeFeed() {
                                   : report.status}
                               </span>
                             </div>
-                            <span className="flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {timeAgo(report.created_at)}
+                            <span className="flex items-center gap-0.5 sm:gap-1 flex-shrink-0">
+                              <Clock className="h-3 w-3 flex-shrink-0" />
+                              <span className="whitespace-nowrap">{timeAgo(report.created_at)}</span>
                             </span>
                           </div>
                         </div>
@@ -291,21 +295,23 @@ export default function RealtimeFeed() {
             </div>
 
             {reports.length > 0 && (
-              <div className="px-5 pb-4 flex items-center justify-between text-sm">
+              <div className="px-4 sm:px-5 pb-3 sm:pb-4 pt-2 border-t border-gray-100 flex items-center justify-between text-xs sm:text-sm flex-shrink-0 gap-2">
                 <button
                   onClick={handleMarkAllRead}
-                  className="text-blue-600 hover:text-blue-700 font-medium"
+                  className="text-blue-600 hover:text-blue-700 font-medium px-2 py-1 touch-manipulation"
                 >
-                  Tandai semua dibaca
+                  <span className="hidden sm:inline">Tandai semua dibaca</span>
+                  <span className="sm:hidden">Tandai semua</span>
                 </button>
                 <button
                   onClick={() => {
                     setIsOpen(false);
                     router.push('/laporan');
                   }}
-                  className="px-4 py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 transition-colors"
+                  className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 transition-colors touch-manipulation active:bg-blue-800 text-xs sm:text-sm whitespace-nowrap"
                 >
-                  Lihat semua notifikasi
+                  <span className="hidden sm:inline">Lihat semua notifikasi</span>
+                  <span className="sm:hidden">Lihat semua</span>
                 </button>
               </div>
             )}
