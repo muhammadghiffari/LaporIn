@@ -8,6 +8,7 @@
     "npm": ">=10.0.0"
   },
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "nodemon server.js",
     "start": "node server.js",
     "seed": "node scripts/seed.js",
@@ -20,6 +21,8 @@
     "clear-location-reports": "node scripts/clear-location-and-reports.js",
     "clear-and-reseed": "node scripts/clear-and-reseed.js",
     "delete-report": "node scripts/delete-report.js",
+    "setup-prisma": "npx prisma generate",
+    "setup": "npm run setup-prisma",
     "test": "jest --coverage --verbose",
     "test:watch": "jest --watch",
     "test:verification": "node test-user-verification.js",
