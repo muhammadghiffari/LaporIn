@@ -149,10 +149,11 @@ export default function RealtimeFeed() {
         </button>
         {isOpen && (
           <>
-            <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setIsOpen(false)} />
-            <div className="absolute right-0 mt-3 w-[620px] max-w-[calc(100vw-2rem)] sm:w-[620px] z-50 bg-white rounded-2xl shadow-2xl border border-gray-200 
-                          fixed sm:absolute top-4 sm:top-auto left-4 sm:left-auto right-4 sm:right-0 bottom-4 sm:bottom-auto 
-                          w-[calc(100vw-2rem)] sm:w-[620px] h-[calc(100vh-2rem)] sm:h-auto max-h-[calc(100vh-2rem)] sm:max-h-[70vh] 
+            <div className="fixed inset-0 z-40 bg-black/30 sm:bg-black/50 backdrop-blur-sm sm:backdrop-blur-none" onClick={() => setIsOpen(false)} />
+            <div className="fixed sm:absolute top-4 sm:top-auto left-4 sm:left-auto right-4 sm:right-0 bottom-4 sm:bottom-auto mt-0 sm:mt-3
+                          w-[calc(100vw-2rem)] sm:w-[620px] max-w-[calc(100vw-2rem)] sm:max-w-[620px]
+                          h-[calc(100vh-2rem)] sm:h-auto max-h-[calc(100vh-2rem)] sm:max-h-[70vh]
+                          z-50 bg-white rounded-2xl shadow-2xl border border-gray-200 
                           flex flex-col">
             <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-gray-100 flex-shrink-0">
               <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">

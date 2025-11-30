@@ -44,38 +44,32 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         for (var report in reports) {
           final reportData = report as Map<String, dynamic>;
           
-          // Buat notifikasi berdasarkan status
-          if (reportData['status'] == 'pending') {
-            notifications.add({
-              'id': 'report_${reportData['id']}',
-              'type': 'new_report',
-              'title': 'Laporan Baru',
-              'message': '${reportData['title'] ?? 'Laporan baru'} - ${reportData['location'] ?? 'Lokasi tidak disebutkan'}',
-              'reportId': reportData['id'],
-              'timestamp': DateTime.parse(reportData['created_at'] ?? DateTime.now().toIso8601String()),
-              'isRead': false,
-            });
-          } else if (reportData['status'] == 'in_progress') {
-            notifications.add({
-              'id': 'report_${reportData['id']}_progress',
-              'type': 'status_update',
-              'title': 'Status Diperbarui',
-              'message': 'Laporan "${reportData['title'] ?? 'Laporan'}" sedang diproses',
-              'reportId': reportData['id'],
-              'timestamp': DateTime.parse(reportData['updated_at'] ?? DateTime.now().toIso8601String()),
-              'isRead': false,
-            });
+          // Buat notifikasi berdasarkan status - simpan semua data report
+          final notificationData = {
+            'id': 'report_${reportData['id']}',
+            'type': 'new_report',
+            'title': reportData['title'] as String? ?? 'Laporan Baru',
+            'message': '${reportData['title'] ?? 'Laporan baru'} - ${reportData['location'] ?? 'Lokasi tidak disebutkan'}',
+            'reportId': reportData['id'],
+            'reportData': reportData, // Simpan data lengkap
+            'timestamp': DateTime.parse(reportData['created_at'] ?? DateTime.now().toIso8601String()),
+            'isRead': reportData['status'] == 'resolved' || reportData['status'] == 'rejected' || reportData['status'] == 'cancelled',
+          };
+          
+          // Update title berdasarkan status
+          if (reportData['status'] == 'in_progress') {
+            notificationData['type'] = 'status_update';
+            notificationData['title'] = 'Status Diperbarui';
+            notificationData['message'] = 'Laporan "${reportData['title'] ?? 'Laporan'}" sedang diproses';
+            notificationData['timestamp'] = DateTime.parse(reportData['updated_at'] ?? reportData['created_at'] ?? DateTime.now().toIso8601String());
           } else if (reportData['status'] == 'resolved') {
-            notifications.add({
-              'id': 'report_${reportData['id']}_resolved',
-              'type': 'status_update',
-              'title': 'Laporan Selesai',
-              'message': 'Laporan "${reportData['title'] ?? 'Laporan'}" telah diselesaikan',
-              'reportId': reportData['id'],
-              'timestamp': DateTime.parse(reportData['updated_at'] ?? DateTime.now().toIso8601String()),
-              'isRead': false,
-            });
+            notificationData['type'] = 'status_update';
+            notificationData['title'] = 'Laporan Selesai';
+            notificationData['message'] = 'Laporan "${reportData['title'] ?? 'Laporan'}" telah diselesaikan';
+            notificationData['timestamp'] = DateTime.parse(reportData['updated_at'] ?? reportData['created_at'] ?? DateTime.now().toIso8601String());
           }
+          
+          notifications.add(notificationData);
         }
       }
 
@@ -128,8 +122,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
+      backgroundColor: isDark ? Colors.grey[900] : Colors.white,
       appBar: AppBar(
         title: const Text('Notifikasi'),
+        backgroundColor: Colors.blue[600],
+        foregroundColor: Colors.white,
+        elevation: 0,
         actions: [
           if (_unreadCount > 0)
             TextButton.icon(
@@ -137,13 +135,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               icon: const Icon(Icons.done_all, size: 18),
               label: const Text('Tandai Semua'),
               style: TextButton.styleFrom(
-                foregroundColor: isDark ? Colors.blue[300] : Colors.blue[600],
+                foregroundColor: Colors.white,
               ),
             ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadNotifications,
             tooltip: 'Refresh',
+            color: Colors.white,
           ),
         ],
       ),
@@ -196,76 +195,216 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     )
                   : RefreshIndicator(
                       onRefresh: _loadNotifications,
+                      color: Colors.blue[600],
                       child: ListView.builder(
-                        padding: const EdgeInsets.all(8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         itemCount: _notifications.length,
                         itemBuilder: (context, index) {
                           final notification = _notifications[index];
                           final isRead = notification['isRead'] as bool;
                           final timestamp = notification['timestamp'] as DateTime;
                           final reportId = notification['reportId'] as int?;
+                          final reportData = notification['reportData'] as Map<String, dynamic>?;
+                          
+                          // Extract user initials
+                          final userName = (reportData != null && reportData['user_name'] != null) 
+                              ? reportData['user_name'] as String 
+                              : 'Warga';
+                          final initials = userName
+                              .split(' ')
+                              .map((part) => part.isNotEmpty ? part[0].toUpperCase() : '')
+                              .take(2)
+                              .join('');
 
-                          return Card(
-                            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            color: isRead
-                                ? null
-                                : (isDark
-                                    ? Colors.blue[900]!.withOpacity(0.3)
-                                    : Colors.blue[50]),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: isRead
-                                    ? (isDark ? Colors.grey[700] : Colors.grey[300])
-                                    : Colors.blue[600],
-                                child: Icon(
-                                  notification['type'] == 'new_report'
-                                      ? Icons.add_circle_outline
-                                      : Icons.update,
-                                  color: Colors.white,
-                                  size: 20,
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: isRead
+                                  ? (isDark ? Colors.grey[800] : Colors.white)
+                                  : (isDark
+                                      ? Colors.blue[900]!.withOpacity(0.2)
+                                      : Colors.blue[50]),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isRead
+                                    ? (isDark ? Colors.grey[700]! : Colors.grey[200]!)
+                                    : Colors.blue[200]!,
+                                width: 1,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.05),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 2),
                                 ),
-                              ),
-                              title: Text(
-                                notification['title'] as String,
-                                style: TextStyle(
-                                  fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    notification['message'] as String,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _formatTimestamp(timestamp),
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: isDark ? Colors.grey[500] : Colors.grey[600],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              trailing: !isRead
-                                  ? Container(
-                                      width: 8,
-                                      height: 8,
-                                      decoration: BoxDecoration(
-                                        color: Colors.blue[600],
-                                        shape: BoxShape.circle,
+                              ],
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () {
+                                  _markAsRead(notification['id'] as String);
+                                  if (reportId != null) {
+                                    _navigateToReport(reportId);
+                                  }
+                                },
+                                borderRadius: BorderRadius.circular(12),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      // Avatar
+                                      CircleAvatar(
+                                        radius: 24,
+                                        backgroundColor: isRead
+                                            ? (isDark ? Colors.grey[700] : Colors.grey[300])
+                                            : Colors.blue[600],
+                                        child: Text(
+                                          initials.isNotEmpty ? initials : 'W',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                       ),
-                                    )
-                                  : null,
-                              onTap: () {
-                                _markAsRead(notification['id'] as String);
-                                if (reportId != null) {
-                                  _navigateToReport(reportId);
-                                }
-                              },
+                                      const SizedBox(width: 12),
+                                      // Content
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    notification['title'] as String,
+                                                    style: TextStyle(
+                                                      fontSize: 15,
+                                                      fontWeight: isRead ? FontWeight.w500 : FontWeight.bold,
+                                                      color: isDark ? Colors.white : Colors.grey[900],
+                                                    ),
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                                if (!isRead)
+                                                  Container(
+                                                    width: 10,
+                                                    height: 10,
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.blue[600],
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                  )
+                                                else
+                                                  Icon(
+                                                    Icons.check_circle,
+                                                    size: 16,
+                                                    color: Colors.green[600],
+                                                  ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              notification['message'] as String,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: isDark ? Colors.grey[400] : Colors.grey[700],
+                                              ),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Row(
+                                              children: [
+                                                if (reportData != null && reportData['urgency'] != null)
+                                                  Builder(
+                                                    builder: (context) {
+                                                      final urgency = reportData['urgency'] as String;
+                                                      return Container(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                        decoration: BoxDecoration(
+                                                          color: urgency == 'high'
+                                                              ? Colors.red[100]
+                                                              : urgency == 'medium'
+                                                                  ? Colors.yellow[100]
+                                                                  : Colors.green[100],
+                                                          borderRadius: BorderRadius.circular(8),
+                                                        ),
+                                                        child: Text(
+                                                          urgency == 'high'
+                                                              ? 'Tinggi'
+                                                              : urgency == 'medium'
+                                                                  ? 'Sedang'
+                                                                  : 'Rendah',
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight: FontWeight.w600,
+                                                            color: urgency == 'high'
+                                                                ? Colors.red[800]
+                                                                : urgency == 'medium'
+                                                                    ? Colors.yellow[800]
+                                                                    : Colors.green[800],
+                                                          ),
+                                                        ),
+                                                      );
+                                                    },
+                                                  ),
+                                                if (reportData != null && reportData['status'] != null) ...[
+                                                  const SizedBox(width: 6),
+                                                  Builder(
+                                                    builder: (context) {
+                                                      final status = reportData['status'] as String;
+                                                      return Container(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                        decoration: BoxDecoration(
+                                                          color: status == 'resolved'
+                                                              ? Colors.green[100]
+                                                              : status == 'in_progress'
+                                                                  ? Colors.blue[100]
+                                                                  : Colors.yellow[100],
+                                                          borderRadius: BorderRadius.circular(8),
+                                                        ),
+                                                        child: Text(
+                                                          status == 'resolved'
+                                                              ? 'Selesai'
+                                                              : status == 'in_progress'
+                                                                  ? 'Diproses'
+                                                                  : 'Menunggu',
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight: FontWeight.w600,
+                                                            color: status == 'resolved'
+                                                                ? Colors.green[800]
+                                                                : status == 'in_progress'
+                                                                    ? Colors.blue[800]
+                                                                    : Colors.yellow[800],
+                                                          ),
+                                                        ),
+                                                      );
+                                                    },
+                                                  ),
+                                                ],
+                                                const Spacer(),
+                                                Text(
+                                                  _formatTimestamp(timestamp),
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: isDark ? Colors.grey[500] : Colors.grey[600],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                           );
                         },
