@@ -617,28 +617,44 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
     const pesanTeredit = redactPII(pesanUserTerakhir);
    
     // Enhanced NLP: Coba AI NLP dulu untuk semantic understanding
+    // Flow: AI NLP → jika confidence > 0.7 gunakan AI → jika tidak fallback keyword → jika setuju boost confidence
     const contextMessages = messages.slice(-3, -1).map(m => m.content).join(' ');
     let intent = null;
    
     try {
-      // Coba AI NLP untuk intent detection yang lebih canggih
-      const aiIntent = await detectIntentWithAI(pesanUserTerakhir, contextMessages);
-      if (aiIntent && aiIntent.confidence > 0.7) {
-        intent = aiIntent;
-        // Hanya log di development mode untuk mengurangi noise
+      // 1. Coba AI NLP dulu untuk semantic understanding
+      const aiResult = await detectIntentWithAI(pesanUserTerakhir, contextMessages);
+      
+      // 2. Jika AI confidence > 0.7 → gunakan hasil AI
+      if (aiResult && aiResult.confidence > 0.7) {
+        intent = aiResult;
         if (process.env.NODE_ENV === 'development') {
-          console.log('🤖 AI NLP Intent:', intent);
+          console.log('🤖 AI NLP Intent (confidence > 0.7):', intent);
         }
       } else {
-        // Fallback ke keyword-based
-        intent = detectIntent(pesanUserTerakhir);
-        // Hanya log di development mode
-        if (process.env.NODE_ENV === 'development') {
-          console.log('🔍 Keyword-based Intent:', intent);
+        // 3. Jika AI tidak yakin atau gagal → fallback ke keyword-based
+        const keywordResult = detectIntent(pesanUserTerakhir);
+        
+        // 4. Jika keduanya setuju → tingkatkan confidence
+        if (aiResult && aiResult.intent === keywordResult.intent) {
+          intent = {
+            ...aiResult,
+            confidence: Math.min(0.95, (aiResult.confidence + keywordResult.confidence) / 2 + 0.1)
+          };
+          if (process.env.NODE_ENV === 'development') {
+            console.log('✅ AI + Keyword setuju, boosted confidence:', intent);
+          }
+        } else {
+          // Jika berbeda, prioritaskan keyword untuk keamanan (lebih konservatif)
+          intent = keywordResult;
+          if (process.env.NODE_ENV === 'development') {
+            console.log('🔍 Keyword-based Intent (AI tidak yakin atau berbeda):', intent);
+          }
         }
       }
     } catch (error) {
       console.error('⚠️ AI NLP error, using keyword fallback:', error.message);
+      // Fallback ke keyword-based jika error
       intent = detectIntent(pesanUserTerakhir);
     }
    
