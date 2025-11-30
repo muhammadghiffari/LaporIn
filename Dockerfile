@@ -19,13 +19,13 @@ WORKDIR /app
 # Copy package files dari backend
 COPY backend/package*.json ./
 
-# Install dependencies
-RUN npm ci --only=production
-
-# Copy Prisma schema
+# Copy Prisma schema (dibutuhkan untuk postinstall script)
 COPY backend/prisma ./prisma/
 
-# Generate Prisma Client
+# Install dependencies (postinstall akan generate Prisma client)
+RUN npm ci --omit=dev
+
+# Generate Prisma Client (pastikan ter-generate dengan benar)
 RUN npx prisma generate
 
 # Copy model files first (to ensure they're included)
