@@ -4,27 +4,7 @@
  * Example: node backend/scripts/delete-report.js 57
  */
 
-// Check if Prisma client is available, if not try to generate it
-let PrismaClient;
-try {
-  PrismaClient = require('@prisma/client').PrismaClient;
-} catch (error) {
-  console.error('❌ Prisma client not found. Attempting to generate...');
-  const { execSync } = require('child_process');
-  try {
-    console.log('🔄 Running prisma generate...');
-    execSync('npx prisma generate', { stdio: 'inherit', cwd: __dirname + '/..' });
-    console.log('✅ Prisma client generated successfully');
-    PrismaClient = require('@prisma/client').PrismaClient;
-  } catch (genError) {
-    console.error('❌ Failed to generate Prisma client:', genError.message);
-    console.error('\n💡 Please run manually:');
-    console.error('   cd backend && npx prisma generate');
-    process.exit(1);
-  }
-}
-
-const prisma = new PrismaClient();
+const prisma = require('../database/prisma');
 
 async function deleteReport(reportId) {
   try {
