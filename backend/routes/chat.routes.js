@@ -77,6 +77,49 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
     throw new Error('Akses ditolak. Hanya warga yang dapat membuat laporan. Role Anda: ' + roleUser);
   }
  
+  // PERBAIKAN: Run Fraud Detection SEBELUM membuat laporan
+  const { runFraudDetection } = require('../services/fraudDetectionService');
+  let fraudResult = null;
+  
+  try {
+    fraudResult = await runFraudDetection({
+      title: dataLaporan.title,
+      description: dataLaporan.description,
+      location: dataLaporan.location,
+      latitude: dataLaporan.latitude ? parseFloat(dataLaporan.latitude) : null,
+      longitude: dataLaporan.longitude ? parseFloat(dataLaporan.longitude) : null
+    }, idUser);
+    
+    // PERBAIKAN: Jika duplikat terdeteksi dengan confidence tinggi, TOLAK laporan
+    if (fraudResult && fraudResult.checks && fraudResult.checks.duplicate) {
+      const duplicateCheck = fraudResult.checks.duplicate;
+      if (duplicateCheck.isDuplicate && duplicateCheck.confidence > 0.7) {
+        throw new Error(
+          `Laporan duplikat terdeteksi! ` +
+          `Laporan serupa sudah dibuat sebelumnya (confidence: ${(duplicateCheck.confidence * 100).toFixed(1)}%). ` +
+          `Silakan periksa laporan sebelumnya atau gunakan informasi yang berbeda.`
+        );
+      }
+    }
+    
+    // PERBAIKAN: Jika fraud score tinggi, TOLAK laporan
+    if (fraudResult && fraudResult.isFraud && fraudResult.fraudScore > 0.8) {
+      const reasons = fraudResult.overallReasons.join(', ');
+      throw new Error(
+        `Laporan ditolak oleh sistem fraud detection. ` +
+        `Alasan: ${reasons || 'Terdeteksi sebagai laporan tidak valid'}. ` +
+        `Silakan periksa kembali informasi yang Anda berikan.`
+      );
+    }
+  } catch (fraudError) {
+    // Jika error adalah penolakan fraud, throw error tersebut
+    if (fraudError.message.includes('duplikat') || fraudError.message.includes('ditolak')) {
+      throw fraudError;
+    }
+    // Jika error teknis, log tapi lanjutkan (non-blocking)
+    console.error('[Fraud Detection] Error (non-blocking):', fraudError.message);
+  }
+ 
   const teksLengkap = `${dataLaporan.title}. ${dataLaporan.description}`;
   const hasilAI = await processReport(teksLengkap);
   const laporanDibuat = await prisma.report.create({
@@ -103,6 +146,33 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
       processingTimeMs: hasilAI.processingTime || 0
     }
   });
+  
+  // PERBAIKAN: Log fraud detection results jika ada
+  if (fraudResult) {
+    try {
+      const fraudChecks = [
+        { type: 'duplicate', result: fraudResult.checks?.duplicate },
+        { type: 'spam', result: fraudResult.checks?.spam },
+        { type: 'quality', result: fraudResult.checks?.quality },
+        { type: 'anomaly', result: fraudResult.checks?.anomaly }
+      ];
+      
+      for (const check of fraudChecks) {
+        if (check.result && (check.result.confidence > 0 || check.result.score > 0)) {
+          await prisma.fraudDetectionLog.create({
+            data: {
+              reportId: laporanDibuat.id,
+              detectionType: check.type,
+              score: check.result.confidence || check.result.score || 0,
+              details: check.result
+            }
+          });
+        }
+      }
+    } catch (logError) {
+      console.error('[Fraud Detection] Error logging results (non-blocking):', logError.message);
+    }
+  }
   await prisma.reportStatusHistory.create({
     data: {
       reportId: laporanDibuat.id,
