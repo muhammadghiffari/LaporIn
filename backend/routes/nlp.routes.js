@@ -96,10 +96,10 @@ async function detectIntentWithAI(text, context = '') {
   }
   
   try {
-    const prompt = `Kamu adalah sistem NLP untuk chatbot pelaporan RT/RW. Analisis pesan user dan tentukan intent-nya.
+    const prompt = `Kamu adalah sistem NLP untuk chatbot pelaporan RT/RW. Analisis pesan user dan tentukan intent-nya dengan SEMANTIC UNDERSTANDING yang mendalam.
 
 **INTENTS yang tersedia:**
-1. CREATE_REPORT - User ingin membuat laporan (ada masalah + lokasi + request)
+1. CREATE_REPORT - User ingin membuat laporan (ada masalah + lokasi + request/CTA untuk kirim)
 2. CHECK_STATUS - User menanyakan status laporan
 3. ASK_STATS - User menanyakan statistik/data
 4. ASK_CAPABILITY - User bertanya tentang kemampuan chatbot
@@ -113,13 +113,30 @@ async function detectIntentWithAI(text, context = '') {
 
 **Pesan User:** "${text}"
 
-**Instruksi:**
-- Jika user menyebutkan masalah spesifik (lampu mati, jalan rusak, pohon runtuh, dll) + lokasi + request → CREATE_REPORT
-- Jika user hanya bertanya "bisa ga", "apakah bisa" tanpa masalah spesifik → ASK_CAPABILITY
-- Jika user bilang "saya butuh bantuan" tanpa masalah spesifik → ASK_HELP
-- Jika user bilang "belum minta", "tidak minta" → NEGATION
-- Jika user bertanya "status laporan", "gimana laporan saya" → CHECK_STATUS
-- Jika user bertanya "berapa", "jumlah", "total" → ASK_STATS
+**Instruksi SEMANTIC UNDERSTANDING:**
+- Pahami MAKNA dan TUJUAN pesan, bukan hanya keyword matching
+- CREATE_REPORT: User menyebutkan masalah spesifik (lampu mati, jalan rusak, pohon runtuh, dll) + lokasi + ada indikasi ingin membuat laporan (request/CTA untuk kirim)
+  * Contoh: "Lampu di depan rumah saya mati, tolong diperbaiki" → CREATE_REPORT (ada masalah + lokasi + request)
+  * Contoh: "Ada pohon tumbang di jalan RT 05" → CREATE_REPORT (ada masalah + lokasi, implisit request)
+  * Contoh: "Bisa buatkan laporan untuk lampu mati di depan rumah?" → CREATE_REPORT (eksplisit request)
+- ASK_CAPABILITY: User hanya bertanya kemampuan tanpa masalah spesifik
+  * Contoh: "Bisa ga buat laporan?" → ASK_CAPABILITY (pertanyaan kemampuan)
+  * Contoh: "Kamu bisa apa?" → ASK_CAPABILITY
+- ASK_HELP: User minta bantuan umum tanpa masalah spesifik
+  * Contoh: "Saya butuh bantuan" → ASK_HELP
+- NEGATION: User menyatakan tidak mau/belum
+  * Contoh: "Belum minta", "Tidak jadi" → NEGATION
+- CHECK_STATUS: User menanyakan status laporan
+  * Contoh: "Status laporan saya gimana?" → CHECK_STATUS
+- ASK_STATS: User menanyakan statistik/data
+  * Contoh: "Berapa jumlah laporan?" → ASK_STATS
+
+**PENTING untuk CREATE_REPORT:**
+- Deteksi SEMANTIC INDICATORS untuk CTA (Call To Action) untuk kirim:
+  * Eksplisit: "buat laporan", "tolong buatkan", "kirim laporan", "bisa buatkan"
+  * Implisit: "tolong perbaiki", "perlu tindakan", "ada masalah di [lokasi]"
+- Jika ada masalah + lokasi + (request eksplisit ATAU implisit) → CREATE_REPORT dengan confidence tinggi
+- Jika hanya ada masalah tanpa lokasi → confidence rendah atau GENERAL
 
 Return HANYA JSON:
 {
@@ -128,7 +145,9 @@ Return HANYA JSON:
   "entities": {
     "problem": "masalah yang disebutkan (jika ada)",
     "location": "lokasi yang disebutkan (jika ada)",
-    "urgency": "high/medium/low (jika bisa diinfer)"
+    "urgency": "high/medium/low (jika bisa diinfer)",
+    "hasCTA": true/false,
+    "ctaType": "explicit/implicit/none"
   }
 }`;
 
