@@ -18,11 +18,12 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
-# Copy Prisma schema (dibutuhkan untuk postinstall script)
+# Copy Prisma schema (dibutuhkan untuk postinstall script dari @prisma/client)
 COPY prisma ./prisma/
 
-# Install dependencies (postinstall akan generate Prisma client)
-RUN npm ci --omit=dev
+# Install dependencies (postinstall dari @prisma/client akan generate Prisma client)
+# Gunakan --ignore-scripts untuk skip postinstall, lalu generate manual
+RUN npm ci --omit=dev --ignore-scripts && npx prisma generate
 
 # Copy application files
 COPY . .
