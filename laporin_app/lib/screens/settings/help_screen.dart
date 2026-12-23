@@ -29,19 +29,6 @@ class HelpScreen extends StatelessWidget {
           const SizedBox(height: 24),
           _buildSection(
             context,
-            title: 'Verifikasi Wajah (2FA)',
-            icon: Icons.face,
-            children: [
-              _buildStep(context, '1. Buka menu Pengaturan'),
-              _buildStep(context, '2. Pilih "Verifikasi Wajah"'),
-              _buildStep(context, '3. Ikuti instruksi untuk mendaftarkan wajah'),
-              _buildStep(context, '4. Pastikan pencahayaan cukup'),
-              _buildStep(context, '5. Posisikan wajah di dalam garis bantu'),
-            ],
-          ),
-          const SizedBox(height: 24),
-          _buildSection(
-            context,
             title: 'Status Laporan',
             icon: Icons.info,
             children: [

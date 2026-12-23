@@ -1,0 +1,72 @@
+import { test, expect, type Browser, type Page } from '@playwright/test';
+
+const PESAN = 'tolong buatkan laporan lampu jalan mati di gang melati contoh';
+const JUDUL = 'Lampu Jalan Mati di Gang Melati Contoh'; // jawaban tetap model tiruan
+
+const model = (keadaan: 'mati' | 'hidup') => fetch(`http://127.0.0.1:3012/${keadaan}`);
+test.beforeEach(() => model('hidup'));
+
+async function masuk(browser: Browser, akun: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(`${akun}@example.com`);
+  await page.getByLabel('Password').fill(process.env.E2E_PASSWORD!);
+  await page.getByRole('button', { name: 'Masuk' }).click();
+  await page.waitForURL('**/dashboard');
+  return page;
+}
+
+/** `GAMBAR=1 npm run e2e` memperbarui gambar di README. */
+const gambar = async (page: Page, nama: string) => {
+  if (process.env.GAMBAR) await page.screenshot({ path: `docs/screenshots/${nama}.png` });
+};
+
+async function chat(page: Page, pesan: string) {
+  await page.getByRole('button', { name: 'Chat Asisten' }).click();
+  await page.getByLabel('Ketik pesan').fill(pesan);
+  await page.getByRole('button', { name: 'Kirim', exact: true }).click();
+}
+
+test('lapor lewat chat, petugas menindaklanjuti, warga melihat hasilnya, catatan cocok', async ({ browser }) => {
+  const warga = await masuk(browser, 'warga1');
+  await chat(warga, PESAN);
+  await expect(warga.getByTitle('Kirim laporan', { exact: true })).toBeVisible();
+  await gambar(warga, 'chat');
+  await warga.getByTitle('Kirim laporan', { exact: true }).click();
+  await expect(warga.getByText('berhasil dikirim')).toBeVisible();
+  await warga.getByRole('button', { name: 'Tutup chat' }).click();
+  await warga.getByRole('link', { name: JUDUL }).first().click();
+  await warga.waitForURL('**/reports/*');
+  await expect(warga.getByText('Cocok dengan catatan')).toBeVisible();
+  await expect(warga.getByRole('button', { name: 'Mulai proses' })).toHaveCount(0);
+
+  const petugas = await masuk(browser, 'pengurus1');
+  await petugas.getByRole('link', { name: JUDUL }).first().click();
+  await expect(petugas.getByText('Cocok dengan catatan')).toBeVisible();
+  await gambar(petugas, 'pengurus');
+  await petugas.getByRole('button', { name: 'Mulai proses' }).click();
+  // Halaman warga ikut berubah tanpa dimuat ulang.
+  await expect(warga.getByText('Sedang diproses').first()).toBeVisible();
+  await petugas.getByRole('button', { name: 'Tandai selesai' }).click();
+  await expect(warga.getByText('Selesai').first()).toBeVisible();
+  await expect(warga.getByText('sama dengan 3 catatan')).toBeVisible();
+  await gambar(warga, 'catatan');
+
+  // Petugas RT lain membuka alamat laporan itu: ditolak.
+  const petugasLain = await masuk(browser, 'pengurus2');
+  await petugasLain.goto(warga.url());
+  await expect(petugasLain.getByText('Laporan tidak ditemukan')).toBeVisible();
+  await expect(petugasLain.getByText(JUDUL)).toHaveCount(0);
+});
+
+test('model mati: chat mengarahkan ke formulir dan laporan tetap terkirim', async ({ browser }) => {
+  await model('mati');
+  const warga = await masuk(browser, 'warga3');
+  await chat(warga, 'halo, apa kabar?');
+  await warga.getByRole('link', { name: 'Buka formulir' }).click();
+  await warga.getByLabel('Judul Laporan').fill('Got mampet dekat balai');
+  await warga.getByLabel('Deskripsi').fill('Air got meluap ke jalan setiap kali hujan turun.');
+  await warga.getByRole('textbox', { name: 'Lokasi' }).fill('Balai Warga Contoh');
+  await warga.getByRole('button', { name: /Kirim Laporan/ }).click();
+  await expect(warga.getByRole('link', { name: 'Got mampet dekat balai' }).first()).toBeVisible();
+});

@@ -235,9 +235,9 @@ export default function LaporanPage() {
                 filterable: true,
                 renderCell: (params: GridRenderCellParams<Laporan>) => (
                   <Box>
-                    <Box sx={{ fontWeight: 600, color: 'text.primary' }}>
+                    <Link href={`/reports/${params.row.id}`} className="font-semibold text-blue-800 underline">
                       {params.row.title}
-                    </Box>
+                    </Link>
                     <Box sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 0.5 }}>
                       {params.row.description?.substring(0, 100)}
                       {params.row.description?.length > 100 ? '...' : ''}

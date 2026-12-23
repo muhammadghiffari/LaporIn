@@ -1,0 +1,57 @@
+# Siapa boleh memakai apa
+
+Tabel ini diperiksa oleh `backend/tests/endpoints.test.js`: setiap baris dipanggil dengan setiap peran, dan endpoint baru
+yang belum ditulis di sini membuat test gagal. `ya` = boleh, `-` = ditolak (403), `sendiri` = hanya untuk laporan sendiri.
+
+Berlaku untuk semua baris: peran dibaca dari database, bukan dari token. Warga yang belum diverifikasi selalu ditolak.
+Boleh memakai endpoint tidak berarti melihat semua isinya. Aturan isinya ada di bawah tabel.
+
+| Endpoint | warga | pengurus | sekretaris_rt | ketua_rt | admin_rw | admin | Untuk apa |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| POST /reports | ya | - | - | - | - | - | Membuat laporan |
+| GET /reports | ya | ya | ya | ya | ya | ya | Daftar laporan |
+| GET /reports/map | ya | ya | ya | ya | ya | ya | Laporan di peta |
+| GET /reports/realtime-feed | ya | ya | ya | ya | ya | ya | Laporan terbaru |
+| GET /reports/:id | ya | ya | ya | ya | ya | ya | Satu laporan |
+| GET /reports/:id/verify | ya | ya | ya | ya | ya | ya | Periksa catatan anti-ubah |
+| PATCH /reports/:id/status | - | ya | - | - | - | ya | Ubah status |
+| POST /reports/:id/cancel | sendiri | ya | - | - | - | ya | Batalkan laporan yang masih menunggu |
+| POST /reports/reverse-geocode | ya | ya | ya | ya | ya | ya | Nama tempat dari koordinat |
+| POST /reports/admin/rt-rw/set-location | - | - | - | ya | ya | ya | Batas wilayah RT/RW |
+| GET /reports/stats | - | ya | ya | ya | ya | ya | Statistik laporan |
+| GET /reports/stats/warga | ya | - | - | - | - | - | Statistik laporan sendiri |
+| GET /reports/stats/rt-list | - | - | - | - | ya | ya | Daftar RT |
+| GET /reports/stats/by-rt | - | - | - | - | ya | ya | Statistik per RT |
+| GET /reports/stats/rw-list | - | - | - | - | - | ya | Daftar RW |
+| GET /reports/stats/rw-summary | - | - | - | - | - | ya | Ringkasan RW |
+| GET /reports/:id/blockchain-logs | - | - | - | - | - | ya | Hash di jaringan uji (opsional) |
+| GET /reports/blockchain/all-logs | - | - | - | - | - | ya | Semua hash di jaringan uji (opsional) |
+| POST /chat | ya | ya | ya | ya | ya | ya | Asisten chat |
+| POST /nlp/intent | ya | ya | ya | ya | ya | ya | Menebak maksud pesan |
+| POST /nlp/classify | ya | ya | ya | ya | ya | ya | Menebak kategori |
+| POST /nlp/redact | ya | ya | ya | ya | ya | ya | Menyamarkan data pribadi |
+| GET /auth/me | ya | ya | ya | ya | ya | ya | Profil sendiri |
+| PATCH /auth/profile | ya | ya | ya | ya | ya | ya | Ubah nama sendiri |
+| PATCH /auth/password | ya | ya | ya | ya | ya | ya | Ubah password sendiri |
+| GET /auth/stats/warga | - | ya | ya | ya | ya | ya | Statistik warga |
+| GET /auth/users | - | - | ya | ya | ya | ya | Daftar akun |
+| POST /auth/users | - | - | ya | ya | ya | ya | Buat akun di bawah perannya |
+| PUT /auth/users/:id | - | - | - | - | - | ya | Ubah akun |
+| DELETE /auth/users/:id | - | - | ya | ya | ya | ya | Hapus akun di bawah perannya |
+| GET /auth/warga/pending-verification | - | - | ya | ya | ya | ya | Warga yang menunggu verifikasi |
+| POST /auth/warga/:userId/verify | - | - | ya | ya | ya | ya | Terima atau tolak pendaftaran |
+
+Tanpa masuk (jumlah percobaan dibatasi, kecuali `/health`): `POST /auth/register`, `POST /auth/login`,
+`POST /auth/send-verification-code`, `POST /auth/verify-code`, `GET /health`.
+
+## Laporan mana yang terlihat
+
+| Peran | Laporan yang terlihat |
+| --- | --- |
+| warga | miliknya, dan laporan biasa dari RT yang sama. Laporan rahasia orang lain tidak |
+| pengurus, sekretaris_rt, ketua_rt | semua laporan di RT-nya, termasuk yang rahasia |
+| admin_rw | semua laporan di RW-nya |
+| admin | semua laporan |
+
+Aturan ini ada di satu tempat, `backend/services/reportAccess.js`, dan dipakai untuk daftar, peta, satu laporan, dan perubahan langsung.
+Di luar aturan ini server menjawab 403, juga bila alamat laporan diketik langsung. Email pelapor tidak dikirim ke warga lain.

@@ -20,7 +20,7 @@ const poppins = Poppins({
 
 export const metadata: Metadata = {
   title: "LaporIn - Platform Laporan Warga RT/RW",
-  description: "Platform untuk mengelola laporan warga di level RT/RW dengan integrasi AI dan Blockchain",
+  description: "Laporan warga untuk RT/RW, dengan asisten chat dan catatan anti-ubah",
   icons: {
     icon: [
       { url: "/icon.png", type: "image/png" },

@@ -56,3 +56,9 @@ test('foto di chat tidak masuk ke log percakapan', async () => {
   expect(log.length).toBeGreaterThan(0);
   expect(JSON.stringify(log)).not.toContain('base64');
 });
+
+test('alamat rumah, email, dan telepon disamarkan, tetapi masalah di jalan tetap terbaca', () => {
+  const { redactPII } = require('../routes/nlp.routes');
+  expect(redactPII(`Jl. Mawar Contoh No 12, warga1@example.com, 0812${'0'.repeat(8)}`)).toBe('[alamat], [email], [telp]');
+  expect(redactPII('jalan rusak di depan balai warga')).toBe('jalan rusak di depan balai warga');
+});

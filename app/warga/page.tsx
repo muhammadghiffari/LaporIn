@@ -121,22 +121,8 @@ export default function WargaPage() {
       const lakiLaki = wargaData.filter((w: WargaRow) => w.jenis_kelamin === 'laki_laki').length;
       const perempuan = wargaData.filter((w: WargaRow) => w.jenis_kelamin === 'perempuan').length;
       
-      // Fetch report stats untuk setiap warga (optional, bisa di-comment jika terlalu berat)
-      let totalReports = 0;
-      try {
-        const reportStatsPromises = wargaData.slice(0, 50).map(async (w: WargaRow) => {
-          try {
-            const { data: reportData } = await api.get(`/reports?userId=${w.id}&limit=1`);
-            return Array.isArray(reportData) ? reportData.length : (reportData?.total || 0);
-          } catch {
-            return 0;
-          }
-        });
-        const reportCounts = await Promise.all(reportStatsPromises);
-        totalReports = reportCounts.reduce((sum, count) => sum + count, 0);
-      } catch {
-        // Ignore error untuk report stats
-      }
+      const { data: statistik } = await api.get('/reports/stats', { params: rtFilter ? { rtFilter } : {} });
+      const totalReports = (statistik.byStatus as Array<{ count: number }>).reduce((jumlah, s) => jumlah + s.count, 0);
 
       setStats({
         total,
@@ -388,6 +374,7 @@ export default function WargaPage() {
           <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
             <TextField
               placeholder="Cari nama atau email..."
+              slotProps={{ htmlInput: { 'aria-label': 'Cari nama atau email' } }}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               size="small"

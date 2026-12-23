@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Dibuat ulang oleh Flutter; berisi alamat folder pribadi
+ios/Flutter/
+ios/Runner/GeneratedPluginRegistrant.*

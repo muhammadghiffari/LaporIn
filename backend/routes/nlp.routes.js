@@ -326,7 +326,8 @@ function redactPII(text = '') {
   return text
     .replace(/\b[\w.-]+@[\w.-]+\.\w+\b/g, '[email]')
     .replace(/\b(\+62|0)(\d[\s-]?){8,13}\b/g, '[telp]')
-    .replace(/\b(Jl\.?|Jalan)\s+[A-Za-z0-9 .-]+/gi, '[alamat]');
+    // Hanya alamat dengan nomor rumah; 'jalan rusak di depan balai' harus tetap terbaca oleh asisten.
+    .replace(/\b(Jl\.?|Jalan)\s+[A-Za-z .-]+?\s*\d+[A-Za-z]?\b/gi, '[alamat]');
 }
 
 // Enhanced intent detection dengan AI + keyword fallback

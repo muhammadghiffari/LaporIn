@@ -58,3 +58,4 @@ Langkahnya, berurutan:
 - Chat AI: isi `GROQ_API_KEY` di `backend/.env`. Tanpa kunci, warga memakai formulir.
 - Jaringan uji Polygon Amoy: lihat `blockchain/README.md`. Tidak wajib.
 - CI: `.github/workflows/ci.yml` baru berjalan setelah cabang ini di-push. Hasil hijau di GitHub belum pernah terlihat.
+- Lisensi: README lama menyebut MIT, tetapi berkas `LICENSE` tidak pernah ada. Sebutan itu dihapus. Bila memang MIT, sepakati dengan tim lalu tambahkan berkasnya.

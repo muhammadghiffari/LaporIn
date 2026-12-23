@@ -37,7 +37,7 @@ const formatTimestampLabel = (date: Date) => {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date);
-  return `${datePart} • ${timePart} WIB`;
+  return `${datePart} • ${timePart}`;
 };
 
 const QUICK_SUGGESTIONS = [

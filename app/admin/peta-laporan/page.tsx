@@ -109,8 +109,10 @@ export default function PetaLaporanPage() {
   const [isSearchingLocation, setIsSearchingLocation] = useState<boolean>(false);
   
   // UI states
-  const [showStats, setShowStats] = useState(true);
-  const [showLegend, setShowLegend] = useState(true);
+  // Di layar kecil panel menutupi peta, jadi mulai dalam keadaan tertutup.
+  const layarLebar = typeof window !== 'undefined' && window.innerWidth >= 1024;
+  const [showStats, setShowStats] = useState(layarLebar);
+  const [showLegend, setShowLegend] = useState(layarLebar);
   const [showFilters, setShowFilters] = useState(true);
 
   const allowedRoles = ['admin', 'admin_sistem', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'];
@@ -1337,6 +1339,7 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Cari kelurahan / kecamatan ..."
+                      aria-label="Cari kelurahan atau kecamatan"
                       className="flex-1 px-3 py-2 border border-gray-300 rounded-lg"
                     />
                     <button
@@ -1575,6 +1578,7 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
             </Box>
             <IconButton
               size="small"
+              aria-label={showStats ? 'Tutup statistik' : 'Buka statistik'}
               onClick={() => setShowStats(!showStats)}
               sx={{ color: 'text.secondary' }}
             >
@@ -1646,6 +1650,7 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
             </Box>
             <IconButton
               size="small"
+              aria-label={showLegend ? 'Tutup keterangan' : 'Buka keterangan'}
               onClick={() => setShowLegend(!showLegend)}
               sx={{ color: 'text.secondary' }}
             >

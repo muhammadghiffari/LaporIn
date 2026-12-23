@@ -10,10 +10,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint . --quiet",
     "seed": "cd backend && npm run seed",
-    "typecheck": "tsc --noEmit",
-    "check:secrets": "secretlint \"**/*\" && node scripts/check-personal-data.mjs"
+    "typecheck": "next typegen && tsc --noEmit",
+    "check:secrets": "secretlint \"**/*\" && node scripts/check-personal-data.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

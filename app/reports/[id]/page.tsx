@@ -169,6 +169,7 @@ export default function ReportDetailPage() {
           <div className="flex items-center gap-2">
             <Link
               href="/laporan"
+              aria-label="Semua Laporan"
               className="px-4 py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl hover:from-blue-700 hover:to-blue-800 transition-all shadow-md hover:shadow-lg font-medium flex items-center gap-2"
             >
               <FileText className="h-4 w-4" />
