@@ -394,6 +394,7 @@ export default function ChatWidget() {
       {open && (
         <div
           ref={widgetRef}
+          id="chat-widget"
           className={`bg-white shadow-2xl border border-gray-200 flex flex-col overflow-hidden animate-fade-in relative ${isMobile ? 'w-full h-full rounded-none' : 'rounded-2xl w-full sm:w-auto'}`}
           style={{ 
             width: isMobile ? '100%' : widgetWidth,
@@ -642,7 +643,7 @@ export default function ChatWidget() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-3">
                       <button
                         onClick={handleSaveEdit}
                         disabled={loading}
@@ -784,7 +785,7 @@ export default function ChatWidget() {
                     <p className="text-xs sm:text-sm text-gray-600 mb-3 sm:mb-4 leading-relaxed">
                       Review draft laporan di atas. Jika sudah sesuai, klik tombol di bawah untuk mengirim.
                     </p>
-                    <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-3">
                       <button
                         onClick={handleEditDraft}
                         disabled={loading}
@@ -906,7 +907,7 @@ export default function ChatWidget() {
                 onKeyDown={(e) => (e.key === 'Enter' && !e.shiftKey ? send() : undefined)}
                 placeholder="Tulis pertanyaan Anda di sini..."
                 disabled={loading}
-                className="flex-1 border-2 border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all disabled:bg-gray-50 disabled:cursor-not-allowed shadow-sm focus:shadow-md"
+                className="flex-1 min-w-0 border-2 border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all disabled:bg-gray-50 disabled:cursor-not-allowed shadow-sm focus:shadow-md"
                 aria-label="Ketik pesan"
               />
               <button
