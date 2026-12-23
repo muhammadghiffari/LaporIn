@@ -12,6 +12,8 @@ const { router: nlpRoutes } = require('./routes/nlp.routes');
 const { userFromToken, belumDiverifikasi } = require('./middleware/auth');
 
 const app = express();
+// Jumlah proxy di depan server (Railway/Render: 1). Tanpa ini semua orang terhitung satu alamat oleh pembatas login.
+app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 0));
 const server = http.createServer(app);
 
 // Setup Socket.io dengan CORS - Allow semua origin untuk mobile app

@@ -257,9 +257,8 @@ function canAccessRtRw(role, userRtRw, resourceRtRw) {
   
   // Admin RW: bisa akses semua RT di RW mereka
   if (role === 'admin_rw') {
-    const userRw = userRtRw.split('/')[1];
-    const resourceRw = resourceRtRw.split('/')[1];
-    return userRw === resourceRw;
+    const userRw = userRtRw.toUpperCase().split('/')[1];
+    return !!userRw && userRw === resourceRtRw.toUpperCase().split('/')[1];
   }
   
   // Ketua RT, Sekretaris RT, Pengurus: hanya bisa akses RT/RW mereka sendiri

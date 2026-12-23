@@ -144,8 +144,7 @@ async function sendEmailLaporanBaru(report, reporter) {
         where: {
           role: {
             in: ['admin', 'admin_sistem']
-          },
-          email: { not: null }
+          }
         },
         select: {
           email: true,
@@ -235,8 +234,7 @@ async function sendEmailLaporanBaru(report, reporter) {
         role: {
           in: ['admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus']
         },
-        rtRw: rtRwLaporan,
-        email: { not: null }
+        rtRw: rtRwLaporan
       },
       select: {
         email: true,
@@ -250,8 +248,7 @@ async function sendEmailLaporanBaru(report, reporter) {
       where: {
         role: {
           in: ['admin', 'admin_sistem']
-        },
-        email: { not: null }
+        }
       },
       select: {
         email: true,
@@ -436,7 +433,7 @@ async function sendEmailStatusUpdate(report, reporter, oldStatus, newStatus) {
       `
     });
 
-    console.log(`[Email] ✅ Sent status update notification to ${reporter.email}`);
+    console.log(`[Email] ✅ Sent status update notification`);
     return { success: true };
   } catch (error) {
     console.error('[Email] Error sending status update notification:', error);
@@ -458,8 +455,7 @@ async function broadcastEmailKeWarga(rtRw, subject, message) {
     const wargas = await prisma.user.findMany({
       where: {
         role: 'warga',
-        rtRw: rtRw,
-        email: { not: null }
+        rtRw: rtRw
       },
       select: {
         email: true,
@@ -567,7 +563,7 @@ LaporIn - Sistem Pelaporan Warga
       `
     });
 
-    console.log(`[Email] ✅ Verification code sent to ${email}`);
+    console.log(`[Email] ✅ Verification code sent`);
     return { success: true };
 
   } catch (error) {

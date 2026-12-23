@@ -112,7 +112,7 @@ npm run seed
 
 # Login dengan:
 # Email: warga1@example.com
-# Password: Warga123!
+# Password: <dari npm run seed>
 ```
 
 ### Backend tidak bisa connect ke database
@@ -338,7 +338,7 @@ curl http://localhost:3001/api/health
 # Test login
 curl -X POST http://localhost:3001/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"warga1@example.com","password":"Warga123!"}'
+  -d '{"email":"warga1@example.com","password":"<dari npm run seed>"}'
 ```
 
 ### Check Environment Variables

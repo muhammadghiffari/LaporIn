@@ -55,3 +55,50 @@ test('laporan yang dibuat bersamaan tidak memutus rantai', async () => {
     expect(body).toMatchObject({ valid: true });
   }
 });
+
+describe('perubahan diam-diam di database', () => {
+  test('tetap ketahuan sesudah petugas mengubah status lagi', async () => {
+    const warga = await buatUser();
+    const pengurus = await buatUser({ role: 'pengurus' });
+    const laporan = await createReport({ userId: warga.id, data: isi });
+    await prisma.report.update({ where: { id: laporan.id }, data: { description: 'Tidak ada masalah' } });
+    await changeStatus({ reportId: laporan.id, status: 'in_progress', userId: pengurus.id });
+    const { body } = await request(app).get(`/api/reports/${laporan.id}/verify`).set('Authorization', warga.auth);
+    expect(body.valid).toBe(false);
+  });
+
+  test.each([
+    ['urgensi', { urgency: 'low' }], ['kategori', { category: 'sosial' }], ['kerahasiaan', { isSensitive: true }],
+    ['koordinat', { latitude: -6.2, longitude: 106.8 }],
+  ])('%s', async (_, data) => {
+    const { laporan, cek } = await laporanSelesai();
+    await prisma.report.update({ where: { id: laporan.id }, data });
+    expect((await cek()).body.valid).toBe(false);
+  });
+
+  test('catatan petugas di riwayat', async () => {
+    const { laporan, cek } = await laporanSelesai();
+    await prisma.reportStatusHistory.updateMany({ where: { reportId: laporan.id, status: 'resolved' }, data: { notes: 'Belum diganti' } });
+    expect((await cek()).body.valid).toBe(false);
+  });
+
+  test('baris terakhir catatan dihapus dan status dikembalikan', async () => {
+    const { laporan, cek } = await laporanSelesai();
+    const akhir = await prisma.ledgerEntry.findFirst({ where: { reportId: laporan.id }, orderBy: { id: 'desc' } });
+    await prisma.ledgerEntry.delete({ where: { id: akhir.id } });
+    await prisma.report.update({ where: { id: laporan.id }, data: { status: 'in_progress' } });
+    expect((await cek()).body.valid).toBe(false);
+  });
+});
+
+test('laporan yang dibatalkan: catatan cocok, dan statusnya tidak bisa diubah lagi', async () => {
+  const warga = await buatUser();
+  const pengurus = await buatUser({ role: 'pengurus' });
+  const laporan = await createReport({ userId: warga.id, data: isi });
+  const batal = await request(app).post(`/api/reports/${laporan.id}/cancel`).set('Authorization', warga.auth).send({ reason: 'Sudah menyala' });
+  expect(batal.status).toBe(200);
+  expect((await request(app).get(`/api/reports/${laporan.id}/verify`).set('Authorization', warga.auth)).body.valid).toBe(true);
+  const ubah = await request(app).patch(`/api/reports/${laporan.id}/status`).set('Authorization', pengurus.auth).send({ status: 'in_progress' });
+  expect(ubah.status).toBe(400);
+  expect((await prisma.report.findUnique({ where: { id: laporan.id } })).status).toBe('cancelled');
+});

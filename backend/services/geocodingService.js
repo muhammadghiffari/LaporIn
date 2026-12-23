@@ -59,10 +59,10 @@ async function reverseGeocode(latitude, longitude) {
         formattedAddress = result.formatted_address;
       }
       
-      console.log('✅ Reverse geocoding success:', formattedAddress);
+      
       return formattedAddress;
     } else if (response.data.status === 'ZERO_RESULTS') {
-      console.warn('⚠️ No results found for coordinates:', latitude, longitude);
+      console.warn('⚠️ No results found for coordinates');
       return null;
     } else {
       console.error('❌ Reverse geocoding error:', response.data.status, response.data.error_message);
@@ -114,7 +114,7 @@ async function forwardGeocode(address) {
         placeId: result.place_id
       };
     } else if (response.data.status === 'ZERO_RESULTS') {
-      console.warn('⚠️ No results found for address:', address);
+      console.warn('⚠️ No results found for address');
       return null;
     } else {
       console.error('❌ Forward geocoding error:', response.data.status, response.data.error_message);
@@ -161,7 +161,6 @@ async function reverseGeocodeOSM(latitude, longitude) {
       const formattedAddress = parts.join(', ');
       
       if (formattedAddress) {
-        console.log('✅ OSM reverse geocoding success:', formattedAddress);
         return formattedAddress;
       }
     }

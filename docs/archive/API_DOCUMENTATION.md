@@ -33,7 +33,7 @@ Content-Type: application/json
 ```json
 {
   "email": "user@example.com",
-  "password": "password123",
+  "password": "<kata sandi>",
   "name": "John Doe",
   "role": "warga",
   "rt_rw": "RT001/RW005",
@@ -81,7 +81,7 @@ Content-Type: application/json
 ```json
 {
   "email": "user@example.com",
-  "password": "password123"
+  "password": "<kata sandi>"
 }
 ```
 

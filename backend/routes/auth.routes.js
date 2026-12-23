@@ -5,7 +5,7 @@ const prisma = require('../database/prisma');
 const { rateLimit } = require('express-rate-limit');
 const { authenticate, requireRole, belumDiverifikasi } = require('../middleware/auth');
 const { canAccessRtRw } = require('../utils/permissions');
-const { PETUGAS } = require('../services/reportAccess');
+const { PETUGAS, wilayahWhere } = require('../services/reportAccess');
 const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
 
 const router = express.Router();
@@ -13,95 +13,18 @@ const BATAS = {
   windowMs: 15 * 60 * 1000, standardHeaders: true, legacyHeaders: false,
   message: { error: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' },
 };
+/** Format tetap: nilai ini dipakai mencari wilayah, jadi `%` atau `_` tidak boleh lolos. */
+const RT_RW = /^RT\d{1,3}\/RW\d{1,3}$/i;
+const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
 const batasiPercobaan = rateLimit({ ...BATAS, limit: 30, skipSuccessfulRequests: true });
 const batasiKode = rateLimit({ ...BATAS, limit: 10 }); // setiap permintaan bisa mengirim email
 
 // Statistik warga berdasarkan jenis kelamin
 router.get('/stats/warga', authenticate, requireRole(PETUGAS), async (req, res) => {
   try {
-    const { period = 'day', rtFilter, rwFilter } = req.query; // 'day', 'week', 'month', rtFilter untuk Admin RW, rwFilter untuk Super Admin
-    const idUser = req.user?.userId;
-    const roleUser = req.user?.role;
-    
-    // Build filter untuk warga berdasarkan role
-    let wargaFilter = {};
-    
-    if ((roleUser === 'admin' || roleUser === 'admin_sistem') && rtFilter && rwFilter) {
-      // Super Admin dengan filter RT dan RW
-      const rtNormalized = rtFilter.toUpperCase().startsWith('RT') ? rtFilter.toUpperCase() : `RT${rtFilter}`;
-      const rwNormalized = rwFilter.toUpperCase().startsWith('RW') ? rwFilter.toUpperCase() : `RW${rwFilter}`;
-      wargaFilter = {
-        role: 'warga',
-        rtRw: `${rtNormalized}/${rwNormalized}` // Exact match
-      };
-    } else if ((roleUser === 'admin' || roleUser === 'admin_sistem') && rwFilter) {
-      // Super Admin dengan filter RW saja - gunakan exact match
-      const rwNormalized = rwFilter.toUpperCase().startsWith('RW') ? rwFilter.toUpperCase() : `RW${rwFilter}`;
-      wargaFilter = {
-        role: 'warga',
-        rtRw: {
-          endsWith: `/${rwNormalized}`, // Exact match di akhir string
-          mode: 'insensitive'
-        }
-      };
-    } else if (roleUser === 'admin_rw' && rtFilter) {
-      // Admin RW dengan filter RT: ambil RW dari user, lalu filter per RT
-      const user = await prisma.user.findUnique({
-        where: { id: idUser },
-        select: { rtRw: true }
-      });
-      if (user?.rtRw) {
-        const rwPart = user.rtRw.split('/')[1];
-        const rtNormalized = rtFilter.toUpperCase().startsWith('RT') ? rtFilter.toUpperCase() : `RT${rtFilter}`;
-        const rwNormalized = rwPart.toUpperCase().startsWith('RW') ? rwPart.toUpperCase() : `RW${rwPart}`;
-        wargaFilter = {
-          role: 'warga',
-          rtRw: `${rtNormalized}/${rwNormalized}` // Exact match
-        };
-      } else {
-        wargaFilter = { role: 'warga' };
-      }
-    } else if (roleUser === 'admin_rw' && !rtFilter) {
-      // Admin RW tanpa filter: semua RT dalam RW mereka
-      const user = await prisma.user.findUnique({
-        where: { id: idUser },
-        select: { rtRw: true }
-      });
-      if (user?.rtRw) {
-        const rwPart = user.rtRw.split('/')[1];
-        const rwNormalized = rwPart.toUpperCase().startsWith('RW') ? rwPart.toUpperCase() : `RW${rwPart}`;
-        wargaFilter = {
-          role: 'warga',
-          rtRw: {
-            endsWith: `/${rwNormalized}`, // Exact match di akhir string
-            mode: 'insensitive'
-          }
-        };
-      } else {
-        wargaFilter = { role: 'warga' };
-      }
-    } else if (['ketua_rt', 'sekretaris_rt', 'sekretaris'].includes(roleUser)) {
-      // Ketua RT/Sekretaris RT: filter berdasarkan RT/RW mereka
-      const user = await prisma.user.findUnique({
-        where: { id: idUser },
-        select: { rtRw: true }
-      });
-      if (user?.rtRw) {
-        wargaFilter = {
-          role: 'warga',
-          rtRw: user.rtRw
-        };
-      } else {
-        wargaFilter = { role: 'warga' };
-      }
-    } else if (roleUser === 'admin' || roleUser === 'admin_sistem') {
-      // Super Admin tanpa filter: semua warga
-      wargaFilter = { role: 'warga' };
-    } else {
-      // Default: semua warga
-      wargaFilter = { role: 'warga' };
-    }
-    
+    const { period = 'day' } = req.query; // 'day', 'week', 'month'
+    const wargaFilter = { role: 'warga', ...wilayahWhere(req.user, req.query) };
+
     const totalWarga = await prisma.user.count({
       where: wargaFilter
     });
@@ -224,6 +147,8 @@ router.post('/users', authenticate, async (req, res) => {
     if (!email || !password || !name || !role) {
       return res.status(400).json({ error: 'Email, password, name, dan role wajib diisi' });
     }
+    if (String(password).length < 8) return res.status(400).json({ error: 'Password minimal 8 karakter' });
+    if (rt_rw && !RT_RW.test(rt_rw)) return res.status(400).json(SALAH_RT_RW);
     
     // Validasi role
     const daftarRoleValid = ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw', 'admin'];
@@ -322,6 +247,7 @@ router.post('/register', batasiPercobaan, async (req, res) => {
     if (String(password).length < 8) {
       return res.status(400).json({ error: 'Password minimal 8 karakter' });
     }
+    if (rt_rw && !RT_RW.test(rt_rw)) return res.status(400).json(SALAH_RT_RW);
     if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
       return res.status(400).json({ error: 'Email sudah terdaftar' });
     }
@@ -418,6 +344,7 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     if (!name || !email || !role) {
       return res.status(400).json({ error: 'Nama, email, dan role wajib diisi' });
     }
+    if (rt_rw && !RT_RW.test(rt_rw)) return res.status(400).json(SALAH_RT_RW);
     
     // Validasi role
     const daftarRoleValid = ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw', 'admin'];

@@ -6,11 +6,12 @@ const { authenticate } = require('../middleware/auth');
 const prisma = require('../database/prisma');
 const { processReport } = require('../services/aiService');
 const { createReport } = require('../services/reportService');
+const { daftarDraftLaporan } = require('../services/draftLaporan');
+const { visibleReportsWhere, wilayahWhere } = require('../services/reportAccess');
 const { cleanPhoto } = require('../services/photoService');
 const { forwardGeocode } = require('../services/geocodingService');
 // Note: validateLocationForRT dihapus karena field RT/RW boundary tidak ada di schema saat ini
 // Simpan draft laporan yang sudah dirangkum AI agar bisa dikonfirmasi dulu
-const daftarDraftLaporan = new Map(); // key: userId, value: { reportData, expiresAt }
 const WAKTU_KADALUARSA_DRAFT_MS = 10 * 60 * 1000; // 10 menit
 
 // Fungsi untuk mendeteksi apakah laporan bersifat sensitif/rahasia
@@ -126,7 +127,7 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
   }
  
   const teksLengkap = `${dataLaporan.title}. ${dataLaporan.description}`;
-  const hasilAI = await processReport(teksLengkap);
+  const hasilAI = await processReport(teksLengkap, String(dataLaporan.isSensitive) === 'true');
   const fotoBersih = dataLaporan.imageUrl ? await cleanPhoto(dataLaporan.imageUrl) : null;
   const laporanDibuat = await createReport({
     userId: idUser,
@@ -238,16 +239,9 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
 }
 
 // Helper function untuk mengambil statistik laporan berdasarkan role
-async function ambilStatistikLaporanUntukUser(idUser, roleUser, rtRw) {
+async function ambilStatistikLaporanUntukUser(viewer) {
   try {
-    // TRANSPARANSI: Semua role (termasuk warga) melihat statistik semua laporan
-    const kondisiWhere = {};
-   
-    // Filter RT/RW hanya untuk role RT/RW (bukan admin)
-    if (rtRw && roleUser !== 'admin' && ['ketua_rt', 'sekretaris_rt', 'sekretaris', 'admin_rw'].includes(roleUser)) {
-      kondisiWhere.location = { contains: rtRw, mode: 'insensitive' };
-    }
-    // Warga dan admin melihat semua laporan tanpa filter RT/RW
+    const kondisiWhere = visibleReportsWhere(viewer);
    
     const [total, pending, sedangDiproses, selesai] = await Promise.all([
       prisma.report.count({ where: kondisiWhere }),
@@ -269,89 +263,32 @@ async function ambilStatistikLaporanUntukUser(idUser, roleUser, rtRw) {
 }
 
 // Helper function untuk mengambil statistik warga (untuk role admin/pengurus)
-async function ambilStatistikWarga(period = 'month') {
+async function ambilStatistikWarga(viewer) {
   try {
-    const totalWarga = await prisma.user.count({
-      where: { role: 'warga' }
+    const warga = await prisma.user.findMany({
+      where: { role: 'warga', ...wilayahWhere(viewer) }, select: { jenisKelamin: true, createdAt: true }, orderBy: { createdAt: 'asc' },
     });
-   
-    // Data pertumbuhan berdasarkan periode
-    let queryPertumbuhan;
-    if (period === 'day') {
-      queryPertumbuhan = prisma.$queryRaw`
-        SELECT
-          to_char(date_trunc('day', created_at), 'DD Mon YYYY') as label,
-          date_trunc('day', created_at) as date_key,
-          COUNT(*)::int as count
-        FROM users
-        WHERE role = 'warga' AND created_at >= NOW() - INTERVAL '30 days'
-        GROUP BY date_trunc('day', created_at)
-        ORDER BY date_trunc('day', created_at) ASC
-      `;
-    } else if (period === 'week') {
-      queryPertumbuhan = prisma.$queryRaw`
-        SELECT
-          to_char(date_trunc('week', created_at), 'WW/YYYY') as label,
-          date_trunc('week', created_at) as date_key,
-          COUNT(*)::int as count
-        FROM users
-        WHERE role = 'warga' AND created_at >= NOW() - INTERVAL '12 weeks'
-        GROUP BY date_trunc('week', created_at)
-        ORDER BY date_trunc('week', created_at) ASC
-      `;
-    } else { // month
-      queryPertumbuhan = prisma.$queryRaw`
-        SELECT
-          to_char(date_trunc('month', created_at), 'Mon YYYY') as label,
-          date_trunc('month', created_at) as date_key,
-          COUNT(*)::int as count
-        FROM users
-        WHERE role = 'warga' AND created_at >= NOW() - INTERVAL '12 months'
-        GROUP BY date_trunc('month', created_at)
-        ORDER BY date_trunc('month', created_at) ASC
-      `;
+    const total = warga.length;
+    const hitung = (jenis) => warga.filter((w) => (w.jenisKelamin ?? 'tidak_disediakan') === jenis).length;
+    const persen = (n) => (total ? Math.round((n / total) * 100) : 0);
+
+    const batas = new Date();
+    batas.setMonth(batas.getMonth() - 12);
+    const perBulan = new Map();
+    for (const { createdAt } of warga.filter((w) => w.createdAt >= batas)) {
+      const label = createdAt.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' });
+      perBulan.set(label, (perBulan.get(label) ?? 0) + 1);
     }
-   
-    const dataPertumbuhanMentah = await queryPertumbuhan;
-    const dataPertumbuhan = dataPertumbuhanMentah.map(baris => ({
-      label: baris.label,
-      date_key: baris.date_key,
-      count: Number(baris.count)
-    }));
-   
-    // Cari periode dengan pertumbuhan terbanyak
-    const pertumbuhanTerbanyak = dataPertumbuhan.reduce((max, item) =>
-      item.count > max.count ? item : max,
-      { label: 'Tidak ada data', count: 0 }
-    );
-   
-    // Data jenis kelamin
-    const dataJenisKelaminMentah = await prisma.$queryRaw`
-      SELECT COALESCE(jenis_kelamin, 'tidak_disediakan') AS jenis_kelamin, COUNT(*)::int AS count
-      FROM users
-      WHERE role = 'warga'
-      GROUP BY COALESCE(jenis_kelamin, 'tidak_disediakan')
-    `;
-    const dataJenisKelamin = dataJenisKelaminMentah.map(baris => ({
-      jenis_kelamin: baris.jenis_kelamin,
-      count: Number(baris.count)
-    }));
-   
-    const jumlahLaki = dataJenisKelamin.find(baris => baris.jenis_kelamin === 'laki_laki')?.count || 0;
-    const jumlahPerempuan = dataJenisKelamin.find(baris => baris.jenis_kelamin === 'perempuan')?.count || 0;
-   
+    const growth = [...perBulan].map(([label, count]) => ({ label, count }));
     return {
-      total_warga: totalWarga,
-      by_gender: dataJenisKelamin,
-      persentase: {
-        laki_laki: totalWarga ? Math.round((jumlahLaki / totalWarga) * 100) : 0,
-        perempuan: totalWarga ? Math.round((jumlahPerempuan / totalWarga) * 100) : 0
-      },
-      growth: dataPertumbuhan,
-      pertumbuhan_terbanyak: pertumbuhanTerbanyak
+      total_warga: total,
+      by_gender: ['laki_laki', 'perempuan', 'tidak_disediakan'].map((j) => ({ jenis_kelamin: j, count: hitung(j) })),
+      persentase: { laki_laki: persen(hitung('laki_laki')), perempuan: persen(hitung('perempuan')) },
+      growth,
+      pertumbuhan_terbanyak: growth.reduce((a, b) => (b.count > a.count ? b : a), { label: 'Tidak ada data', count: 0 }),
     };
   } catch (error) {
-    console.error('Error fetching warga stats:', error);
+    console.error('Error fetching warga stats:', error.message);
     return null;
   }
 }
@@ -390,12 +327,12 @@ router.post('/', authenticate, async (req, res) => {
     };
    
     // Ambil statistik laporan untuk konteks AI
-    const statistikLaporan = await ambilStatistikLaporanUntukUser(idUser, roleUser, userTerformat.rt_rw);
+    const statistikLaporan = await ambilStatistikLaporanUntukUser(req.user);
    
     // Ambil statistik warga untuk role admin/pengurus (untuk menjawab pertanyaan tentang data warga)
     let statistikWarga = null;
     if (['admin', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'].includes(roleUser)) {
-      statistikWarga = await ambilStatistikWarga('month');
+      statistikWarga = await ambilStatistikWarga(req.user);
     }
     let { messages = [], newSession = false, latitude, longitude } = req.body || {};
     if (!Array.isArray(messages)) {
@@ -442,12 +379,12 @@ router.post('/', authenticate, async (req, res) => {
     let konteksData = '';
    
     if (roleUser === 'warga') {
-      konteksRole = `Kamu sedang membantu warga bernama ${userTerformat.name} (RT/RW: ${userTerformat.rt_rw || 'belum diatur'}).
+      konteksRole = `Kamu sedang membantu warga (RT/RW: ${userTerformat.rt_rw || 'belum diatur'}).
 - Fokus pada cara membuat laporan, cek status laporan, dan FAQ umum.
 - Jawab dengan ramah dan membantu dalam Bahasa Indonesia.`;
      
       if (statistikLaporan) {
-        konteksData = `**Data Laporan User:**
+        konteksData = `**Data laporan yang bisa dilihat user (miliknya dan laporan biasa di RT-nya):**
 - Total laporan: ${statistikLaporan.total}
 - Menunggu (pending): ${statistikLaporan.pending}
 - Sedang diproses (in_progress): ${statistikLaporan.in_progress}
@@ -456,7 +393,7 @@ Gunakan data ini untuk menjawab pertanyaan tentang jumlah laporan, status, atau 
       }
     } else if (['admin', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'].includes(roleUser)) {
       const namaRole = roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus';
-      konteksRole = `Kamu sedang membantu ${namaRole} bernama ${userTerformat.name} (RT/RW: ${userTerformat.rt_rw || 'semua wilayah'}).
+      konteksRole = `Kamu sedang membantu ${namaRole} (RT/RW: ${userTerformat.rt_rw || 'semua wilayah'}).
 **PENTING - BACA INI DENGAN TELITI:**
 - ${namaRole} TIDAK BISA membuat laporan. Hanya warga yang bisa membuat laporan.
 - Jika user bertanya "bisa buat laporan ga" atau "bisa membuat laporan", jawab: "Maaf, sebagai ${namaRole}, Anda tidak dapat membuat laporan. Hanya warga yang dapat membuat laporan. Sebagai ${namaRole}, Anda dapat mengelola dan menindaklanjuti laporan yang sudah dibuat oleh warga."
@@ -500,7 +437,7 @@ Gunakan data ini untuk menjawab pertanyaan tentang jumlah laporan, status, atau 
 JANGAN memberikan jawaban generik seperti "warga dapat membuat laporan" jika user bertanya tentang STATISTIK atau DATA.`;
       }
     } else {
-      konteksRole = `Kamu sedang membantu pengguna bernama ${userTerformat.name}.`;
+      konteksRole = `Kamu sedang membantu pengguna.`;
     }
     // System prompt yang lebih singkat dan efektif
     const promptSistem = {
@@ -508,7 +445,7 @@ JANGAN memberikan jawaban generik seperti "warga dapat membuat laporan" jika use
       content: `Kamu adalah Asisten LaporIn - AI assistant untuk platform pelaporan RT/RW yang SANGAT PINTAR dan RAMAH.
 ${konteksRole}
 ${konteksData}
-**USER:** ${userTerformat.name} (${roleUser === 'warga' ? 'Warga' : roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : roleUser === 'pengurus' ? 'Pengurus' : roleUser})${userTerformat.rt_rw ? ` di ${userTerformat.rt_rw}` : ''}
+**USER:** (${roleUser === 'warga' ? 'Warga' : roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : roleUser === 'pengurus' ? 'Pengurus' : roleUser})${userTerformat.rt_rw ? ` di ${userTerformat.rt_rw}` : ''}
 **CARA KERJA (PENTING - BACA DENGAN TELITI):**
 1. **VALIDASI ROLE PENTING:**
    - Jika user adalah ${roleUser === 'warga' ? 'WARGA' : 'ADMIN/PENGURUS/RT/RW'}, ${roleUser === 'warga' ? 'bisa membantu membuat laporan' : 'TIDAK BISA membuat laporan. Hanya warga yang bisa membuat laporan.'}
@@ -537,20 +474,22 @@ ${roleUser === 'warga' ? `- User: "ada masalah" → Kamu: "Baik, bisa tolong jel
 - User: "lampu mati di blok C" → Kamu: "Baik, draft laporan sudah dibuat. Klik tombol di bawah untuk mengirim."` : `- User: "bisa buat laporan ga" → Kamu: "Maaf, sebagai ${roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus'}, Anda tidak dapat membuat laporan. Hanya warga yang dapat membuat laporan. Sebagai ${roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus'}, Anda dapat mengelola dan menindaklanjuti laporan yang sudah dibuat oleh warga."
 - User: "mau buat laporan" → Kamu: "Maaf, hanya warga yang dapat membuat laporan. Sebagai ${roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus'}, Anda dapat melihat dan mengelola laporan warga di Dashboard."`}
 - "Berapa pending?" → "Ada ${statistikLaporan?.pending || 0} laporan pending."
-- "Saya siapa?" → "Anda ${userTerformat.name}, ${roleUser === 'warga' ? 'Warga' : roleUser === 'admin' ? 'Admin Sistem' : roleUser}${userTerformat.rt_rw ? ` di ${userTerformat.rt_rw}` : ''}."
+- "Saya siapa?" → "Anda ${roleUser === 'warga' ? 'Warga' : roleUser === 'admin' ? 'Admin Sistem' : roleUser}${userTerformat.rt_rw ? ` di ${userTerformat.rt_rw}` : ''}."
 **PENTING:**
 ${roleUser !== 'warga' ? '- JANGAN pernah menawarkan untuk membuat laporan. Hanya warga yang bisa membuat laporan.' : '- JANGAN langsung buat kesimpulan dengan satu pertanyaan'}
 ${roleUser === 'warga' ? '- TANYA DULU jika informasi kurang lengkap atau ambigu' : '- Fokus pada manajemen dan statistik laporan'}
 ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKAP (masalah + lokasi + request)' : '- Jawab pertanyaan tentang statistik dan manajemen laporan dengan data real-time'}`,
     };
+    // Semua teks yang keluar ke model lewat sini: tanpa nama, email, telepon, dan alamat bernomor.
+    const untukModel = (teks) => redactPII(String(teks)).replaceAll(userTerformat.name || '[nama]', '[nama]');
     // Coba jawaban FAQ cepat terlebih dahulu / routing intent
     const pesanUserTerakhir = messages[messages.length - 1]?.content || '';
     const lastUserMsg = pesanUserTerakhir; // Alias untuk konsistensi
-    const pesanTeredit = redactPII(pesanUserTerakhir);
+    const pesanTeredit = untukModel(pesanUserTerakhir);
    
     // Enhanced NLP: Coba AI NLP dulu untuk semantic understanding
     // Flow: AI NLP → jika confidence > 0.7 gunakan AI → jika tidak fallback keyword → jika setuju boost confidence
-    const contextMessages = messages.slice(-3, -1).map(m => m.content).join(' ');
+    const contextMessages = messages.slice(-3, -1).map(m => untukModel(m.content)).join(' ');
     let intent = null;
    
     try {
@@ -716,7 +655,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
     }
    
     // Handle pertanyaan statistik/data dengan jawaban langsung (sebelum AI)
-    if (intent.intent === 'ASK_STATS' || /(berapa|jumlah|total|antrian|sisa|berapa lagi|ada berapa)/i.test(pesanUserTerakhir)) {
+    if (intent.intent !== 'CREATE_REPORT' && (intent.intent === 'ASK_STATS' || /(berapa|jumlah|total|antrian|sisa|berapa lagi|ada berapa)/i.test(pesanUserTerakhir))) {
       if (statistikLaporan && ['admin', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'].includes(roleUser)) {
         // Untuk pengurus/admin, jawab dengan data spesifik
         if (/(antrian|sisa|pending|menunggu)/i.test(pesanUserTerakhir)) {
@@ -777,13 +716,12 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
           return res.json({ reply: balasan });
         }
       } else if (statistikLaporan && roleUser === 'warga') {
-        // Untuk warga, jawab dengan statistik semua laporan (transparansi)
-        const balasan = `📋 **Statistik Semua Laporan (Transparansi):**\n\n` +
+        const balasan = `📋 **Laporan yang bisa Anda lihat:**\n\n` +
           `• Total laporan: **${statistikLaporan.total}**\n` +
           `• Menunggu: **${statistikLaporan.pending}**\n` +
           `• Sedang diproses: **${statistikLaporan.in_progress}**\n` +
           `• Selesai: **${statistikLaporan.resolved}**\n\n` +
-          `Semua warga dapat melihat semua laporan untuk transparansi. Untuk melihat detail, buka Dashboard → Laporan.`;
+          `Ini laporan Anda dan laporan biasa dari RT Anda. Untuk melihat detail, buka Dashboard → Laporan.`;
        
         // Catat percakapan untuk training data
         const waktuRespon = Date.now() - waktuMulai;
@@ -1228,7 +1166,7 @@ Ada yang bisa saya bantu?`;
           // Improve prompt dengan context awareness - ambil lebih banyak konteks jika ada explicit request
           const contextWindow = hasExplicitCreateRequest ? messages.slice(-5, -1) : messages.slice(-3, -1);
           const conversationContext = contextWindow.map(m =>
-            m.role === 'user' ? `User: ${m.content}` : `Asisten: ${m.content}`
+            m.role === 'user' ? `User: ${untukModel(m.content)}` : `Asisten: ${untukModel(m.content)}`
           ).join('\n');
          
           // Cek apakah ada gambar di pesan terakhir ATAU pesan sebelumnya (dalam 3 pesan terakhir)
@@ -1253,7 +1191,7 @@ Ada yang bisa saya bantu?`;
             );
             if (problemMessages.length > 0) {
               // Redact PII dari setiap pesan sebelum digabung
-              const redactedMessages = problemMessages.map(m => redactPII(m.content));
+              const redactedMessages = problemMessages.map(m => untukModel(m.content));
               fullContext = redactedMessages.join('. ') + '. ' + pesanTeredit;
             }
           }
@@ -1261,7 +1199,6 @@ Ada yang bisa saya bantu?`;
           const generatePrompt = `Kamu adalah asisten AI untuk aplikasi pelaporan RT/RW. User SUDAH LOGIN dan terautentikasi - bisa langsung membuat laporan.
 **Konteks User:**
 - User SUDAH TERAUTENTIKASI - tidak perlu login lagi
-- Nama: ${user.name}
 - Role: Warga
 - RT/RW: ${user.rt_rw || 'belum disebutkan'}
 ${hasImage ? '**PENTING:** User telah melampirkan FOTO/GAMBAR dalam percakapan. Deskripsi laporan harus menjelaskan kondisi masalah yang terlihat dalam foto tersebut dengan detail. Jangan hanya copy-paste pesan user, tapi kembangkan menjadi deskripsi lengkap berdasarkan konteks bahwa ada foto terlampir.\n\n' : ''}${conversationContext ? `**Riwayat Percakapan:**\n${conversationContext}\n\n` : ''}**Pesan Terakhir User:** "${fullContext}"
@@ -2314,7 +2251,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
     // Coba AI untuk pertanyaan umum (Groq)
     // Bangun riwayat percakapan untuk konteks (maksimal 4 pesan terakhir untuk efisiensi)
     const riwayatPercakapan = messages.slice(-5, -1).map((m) => {
-      return m.role === 'user' ? `User: ${m.content}` : `Asisten: ${m.content}`;
+      return m.role === 'user' ? `User: ${untukModel(m.content)}` : `Asisten: ${untukModel(m.content)}`;
     }).join('\n');
    
     // Tambahkan konteks khusus untuk pertanyaan kemampuan
@@ -2338,7 +2275,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
         // Hanya ambil 3 pesan terakhir untuk konteks (lebih efisien)
         const contextMessages = messages.slice(-4, -1).map(m => ({
           role: m.role,
-          content: m.content.substring(0, 300) // Limit lebih ketat untuk efisiensi
+          content: untukModel(m.content).substring(0, 300) // Limit lebih ketat untuk efisiensi
         }));
        
         const pesanAI = [
@@ -2417,11 +2354,11 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
 - Dashboard analytics untuk pengurus
 - Manajemen laporan dan user
 **Status Laporan:** pending, in_progress, resolved, rejected, cancelled
-Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerformat.name}, Role: ${roleUser}, RT/RW: ${userTerformat.rt_rw || 'belum diatur'}.`
+Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}, RT/RW: ${userTerformat.rt_rw || 'belum diatur'}.`
           },
           ...messages.slice(-2, -1).map(m => ({
             role: m.role,
-            content: m.content.substring(0, 300)
+            content: untukModel(m.content).substring(0, 300)
           })),
           { role: 'user', content: pesanTeredit }
         ];
@@ -2509,9 +2446,9 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
         const simplePrompt = [
           {
             role: 'system',
-            content: `Kamu adalah Asisten LaporIn untuk platform pelaporan RT/RW. Jawab dalam Bahasa Indonesia dengan singkat dan jelas. User: ${req.user?.name || 'User'}, Role: ${req.user?.role || 'warga'}.`
+            content: `Kamu adalah Asisten LaporIn untuk platform pelaporan RT/RW. Jawab dalam Bahasa Indonesia dengan singkat dan jelas. Role: ${req.user?.role || 'warga'}.`
           },
-          { role: 'user', content: lastMessage }
+          { role: 'user', content: redactPII(String(lastMessage)) }
         ];
        
         const emergencyResponse = await groq.chat.completions.create({
