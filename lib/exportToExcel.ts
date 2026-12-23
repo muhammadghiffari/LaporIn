@@ -60,7 +60,6 @@ export function formatReportsForExcel(reports: any[]) {
     'Status': report.status || '',
     'Lokasi': report.location || '',
     'Tanggal Dibuat': report.created_at ? new Date(report.created_at).toLocaleString('id-ID') : '',
-    'Blockchain Hash': report.blockchain_tx_hash || '',
   }));
 }
 

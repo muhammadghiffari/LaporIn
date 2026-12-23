@@ -9,8 +9,7 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY;
 try {
   if (GROQ_API_KEY && GROQ_API_KEY.trim() !== '') {
     const Groq = require('groq-sdk');
-    groq = new Groq({ apiKey: GROQ_API_KEY.trim() });
-    console.log('✅ Groq AI NLP initialized successfully');
+    groq = new Groq({ apiKey: GROQ_API_KEY.trim(), timeout: 10000, maxRetries: 0 });
   } else {
     console.warn('⚠️  GROQ_API_KEY not set - NLP will use keyword-based fallback');
   }

@@ -319,8 +319,8 @@ router.post('/register', batasiPercobaan, async (req, res) => {
     if (!email || !password || !name) {
       return res.status(400).json({ error: 'Email, password, dan name wajib diisi' });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'Password minimal 6 karakter' });
+    if (String(password).length < 8) {
+      return res.status(400).json({ error: 'Password minimal 8 karakter' });
     }
     if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
       return res.status(400).json({ error: 'Email sudah terdaftar' });
@@ -839,7 +839,7 @@ router.patch('/profile', authenticate, async (req, res) => {
       where: { id: userId },
       data: {
         name: name.trim(),
-        jenisKelamin: jenis_kelamin || null,
+        ...(jenis_kelamin && { jenisKelamin: jenis_kelamin }),
       },
       select: {
         id: true,
@@ -884,8 +884,8 @@ router.patch('/password', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Password lama dan password baru wajib diisi' });
     }
     
-    if (newPassword.length < 6) {
-      return res.status(400).json({ error: 'Password baru minimal 6 karakter' });
+    if (String(newPassword).length < 8) {
+      return res.status(400).json({ error: 'Password baru minimal 8 karakter' });
     }
     
     // Get user dengan password hash
@@ -904,7 +904,7 @@ router.patch('/password', authenticate, async (req, res) => {
     // Verify current password
     const isPasswordValid = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!isPasswordValid) {
-      return res.status(401).json({ error: 'Password lama tidak benar' });
+      return res.status(400).json({ error: 'Password lama tidak benar' }); // bukan 401: itu tanda sesi habis
     }
     
     // Hash new password

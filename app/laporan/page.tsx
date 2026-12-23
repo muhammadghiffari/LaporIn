@@ -36,8 +36,6 @@ interface Laporan {
   category?: string;
   location?: string;
   created_at: string;
-  blockchain_tx_hash?: string;
-  is_mock_blockchain?: boolean; // Flag untuk mock blockchain
   user_name?: string;
   user_email?: string;
 }
@@ -328,47 +326,6 @@ export default function LaporanPage() {
                   );
                 },
               },
-              ...((user?.role === 'admin' || user?.role === 'pengurus') ? [{
-                field: 'blockchain_tx_hash',
-                headerName: 'Blockchain',
-                width: 160,
-                filterable: false,
-                renderCell: (params: GridRenderCellParams<Laporan>) => {
-                  if (!params.value) {
-                    return (
-                      <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                        Belum tercatat
-                      </Typography>
-                    );
-                  }
-                  if (params.row.is_mock_blockchain) {
-                    return (
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: 'text.disabled' }}>
-                        <BlockIcon fontSize="small" />
-                        <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
-                          {(params.value as string).substring(0, 8)}...
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                          (Mock)
-                        </Typography>
-                      </Box>
-                    );
-                  }
-                  return (
-                    <Link
-                      href={`https://amoy.polygonscan.com/tx/${params.value}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#9333EA', textDecoration: 'none' }}
-                    >
-                      <BlockIcon fontSize="small" />
-                      <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
-                        {(params.value as string).substring(0, 8)}...
-                      </Typography>
-                    </Link>
-                  );
-                },
-              }] : []),
               {
                 field: 'created_at',
                 headerName: 'Tanggal',

@@ -1,35 +1,16 @@
 import axios from 'axios';
 
-// Get API URL from environment variable
-const getApiBaseUrl = () => {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-  
-  // Log untuk debugging (selalu muncul untuk troubleshooting)
-  if (typeof window !== 'undefined') {
-    console.log('[API Config] NEXT_PUBLIC_API_URL:', apiUrl || 'NOT SET');
-    console.log('[API Config] NODE_ENV:', process.env.NODE_ENV);
-  }
-  
-  if (apiUrl) {
-    // Remove trailing slash jika ada
-    const cleanUrl = apiUrl.replace(/\/$/, '');
-    const finalUrl = `${cleanUrl}/api`;
-    if (typeof window !== 'undefined') {
-      console.log('[API Config] Using API URL:', finalUrl);
-    }
-    return finalUrl;
-  }
-  
-  // Fallback ke localhost hanya untuk development lokal
-  if (typeof window !== 'undefined') {
-    console.warn('[API Config] ⚠️ NEXT_PUBLIC_API_URL not set! Using localhost fallback. Set NEXT_PUBLIC_API_URL in Vercel environment variables.');
-  }
-  
-  return 'http://localhost:3001/api';
-};
+/** Alamat backend. Isi NEXT_PUBLIC_API_URL saat online; tanpa itu dipakai backend lokal. */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/$/, '');
+
+/** Pesan dari server bila ada, kalau tidak pesan cadangan. */
+export function pesanError(error: unknown, cadangan: string): string {
+  const pesan = axios.isAxiosError(error) ? error.response?.data?.error : undefined;
+  return typeof pesan === 'string' ? pesan : cadangan;
+}
 
 const api = axios.create({
-  baseURL: getApiBaseUrl(),
+  baseURL: `${API_URL}/api`,
   timeout: 30000, // 30 seconds timeout
   headers: {
     'Content-Type': 'application/json',

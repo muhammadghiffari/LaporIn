@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import api from '@/lib/api';
+import api, { pesanError } from '@/lib/api';
 
 interface User {
   id: number;
@@ -16,12 +16,13 @@ interface AuthState {
   isAuthenticated: boolean;
   hasCheckedAuth: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  /** Hanya mendaftarkan. Akun baru bisa masuk setelah diverifikasi pengurus. */
   register: (userData: {
     email: string;
     password: string;
     name: string;
-    role: string;
-    rt_rw?: string;
+    rt_rw: string;
+    jenis_kelamin: string;
   }) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   checkAuth: () => void;
@@ -49,27 +50,17 @@ const useAuthStore = create<AuthState>()(
             hasCheckedAuth: true 
           });
           return { success: true };
-        } catch (error: any) {
-          return { success: false, error: error.response?.data?.error || 'Login failed' };
+        } catch (error) {
+          return { success: false, error: pesanError(error, 'Email atau password salah.') };
         }
       },
 
       register: async (userData) => {
         try {
-          const { data } = await api.post('/auth/register', userData);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('token', data.token);
-            localStorage.setItem('user', JSON.stringify(data.user));
-          }
-          set({ 
-            user: data.user, 
-            token: data.token, 
-            isAuthenticated: true, 
-            hasCheckedAuth: true 
-          });
+          await api.post('/auth/register', userData);
           return { success: true };
-        } catch (error: any) {
-          return { success: false, error: error.response?.data?.error || 'Registration failed' };
+        } catch (error) {
+          return { success: false, error: pesanError(error, 'Gagal mendaftar.') };
         }
       },
 
@@ -122,7 +113,7 @@ const useAuthStore = create<AuthState>()(
             isAuthenticated: true, 
             hasCheckedAuth: true 
           });
-        } catch (error) {
+        } catch {
           // Error parsing user JSON
           localStorage.removeItem('token');
           localStorage.removeItem('user');
