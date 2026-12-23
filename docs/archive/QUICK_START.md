@@ -26,7 +26,7 @@ cd blockchain && npm install && cd ..
 createdb wargalapor
 
 # Apply schema
-psql -U postgres -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 ```
 
 ### 3. Setup Environment

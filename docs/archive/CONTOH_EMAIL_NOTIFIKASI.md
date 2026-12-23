@@ -14,8 +14,8 @@ Dokumen ini menampilkan contoh email yang dikirim oleh sistem LaporIn.
 
 ---
 
-**From:** LaporIn System <your-email@gmail.com>  
-**To:** wadidawcihuy@gmail.com, arythegodhand@gmail.com, syncrazelled@gmail.com, gampanggaming20@gmail.com  
+**From:** LaporIn System <nama@example.com>  
+**To:** nama@example.com, nama@example.com, nama@example.com, nama@example.com  
 **Subject:** 📋 Laporan Baru dari Suroprikitiw (RT001/RW001)
 
 ---
@@ -99,8 +99,8 @@ RT/RW RT001/RW001
 
 ---
 
-**From:** LaporIn System <your-email@gmail.com>  
-**To:** suroprikitiw@gmail.com  
+**From:** LaporIn System <nama@example.com>  
+**To:** nama@example.com  
 **Subject:** ✅ Update Status Laporan Anda
 
 ---
@@ -182,8 +182,8 @@ RT/RW RT001/RW001
 
 ---
 
-**From:** LaporIn System <your-email@gmail.com>  
-**To:** suroprikitiw@gmail.com  
+**From:** LaporIn System <nama@example.com>  
+**To:** nama@example.com  
 **Subject:** 🎉 Laporan Anda Telah Diselesaikan!
 
 ---
@@ -235,10 +235,10 @@ RT/RW RT001/RW001
 - ✅ Trigger: Warga membuat laporan baru
 - 📧 Dikirim ke: Semua Admin RW, Ketua RT, Sekretaris RT, Pengurus di RT/RW yang sama
 - 📬 Contoh penerima: 
-  - `wadidawcihuy@gmail.com` (Admin RW001)
-  - `arythegodhand@gmail.com` (Ketua RT001/RW001)
-  - `syncrazelled@gmail.com` (Sekretaris RT001/RW001)
-  - `gampanggaming20@gmail.com` (Pengurus RT001/RW001)
+  - `nama@example.com` (Admin RW001)
+  - `nama@example.com` (Ketua RT001/RW001)
+  - `nama@example.com` (Sekretaris RT001/RW001)
+  - `nama@example.com` (Pengurus RT001/RW001)
 
 ### 2. **Status Update** → Email ke Warga
 - ✅ Trigger: Admin/Pengurus mengubah status laporan
@@ -263,7 +263,7 @@ Untuk email bisa dikirim, pastikan `backend/.env` sudah dikonfigurasi:
 ```env
 EMAIL_HOST=smtp.gmail.com
 EMAIL_PORT=587
-EMAIL_USER=your-email@gmail.com
+EMAIL_USER=nama@example.com
 EMAIL_PASS=your-16-char-app-password
 FRONTEND_URL=http://localhost:3000
 ```
@@ -278,8 +278,8 @@ FRONTEND_URL=http://localhost:3000
 ## ✅ Test Email
 
 Untuk test email, buat laporan baru dengan akun warga:
-- Email: `suroprikitiw@gmail.com`
-- Password: `demo123`
+- Email: `nama@example.com`
+- Password: `<kata sandi acak dari npm run seed>`
 
 Email akan otomatis dikirim ke admin/pengurus yang sudah dikonfigurasi!
 

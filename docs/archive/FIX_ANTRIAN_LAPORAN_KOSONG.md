@@ -82,8 +82,8 @@ npm run clear-and-reseed
 ## ✅ Verifikasi
 
 Setelah reseed, login sebagai Ketua RT:
-- Email: `arythegodhand@gmail.com`
-- Password: `demo123`
+- Email: `nama@example.com`
+- Password: `<kata sandi acak dari npm run seed>`
 
 Dashboard seharusnya menampilkan:
 - ✅ Antrian Laporan: 5 laporan (pending/in_progress)

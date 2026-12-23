@@ -1,42 +1,20 @@
-# LaporIn Blockchain
+# Kontrak uji (opsional)
 
-Smart contracts untuk audit trail dan transparansi laporan warga.
+LaporIn tidak butuh blockchain atau dompet. Catatan anti-ubah berjalan di database lokal
+(`backend/services/ledgerService.js`). Folder ini hanya untuk menitipkan **hash** catatan itu ke jaringan uji,
+supaya ada salinan di luar server. Isi laporan dan nama orang tidak pernah dikirim.
 
-## Setup
+## Coba di komputer sendiri
 
-1. Install dependencies:
 ```bash
-npm install
+npm ci
+npm run node           # terminal 1: jaringan lokal, menampilkan akun uji
+npm run deploy:local   # terminal 2: mencetak CONTRACT_ADDRESS
 ```
 
-2. Setup environment variables:
-```bash
-# Buat .env file dengan:
-BLOCKCHAIN_RPC_URL=https://polygon-mumbai.g.alchemy.com/v2/your_key
-PRIVATE_KEY=your_wallet_private_key
-```
+Isi `BLOCKCHAIN_RPC_URL=http://127.0.0.1:8545`, `PRIVATE_KEY` (salah satu akun uji), dan `CONTRACT_ADDRESS` di `backend/.env`.
 
-3. Compile contracts:
-```bash
-npm run compile
-```
+## Polygon Amoy
 
-4. Deploy contracts:
-```bash
-npm run deploy
-```
-
-Setelah deploy, copy contract address ke backend `.env` sebagai `CONTRACT_ADDRESS`.
-
-## Contracts
-
-### WargaLapor.sol
-
-Smart contract untuk logging events:
-- `logReportEvent` - Log perubahan status laporan
-- `logBantuanEvent` - Log distribusi bantuan sosial
-
-## Network
-
-Default: Polygon Mumbai Testnet
-
+Isi `.env` dari `.env.example` dengan dompet khusus uji, ambil koin uji dari https://faucet.polygon.technology/,
+lalu `npm run deploy`. Backend hanya menerima jaringan 80002 (Amoy) dan 31337 (lokal); jaringan utama ditolak.

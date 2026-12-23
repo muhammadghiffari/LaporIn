@@ -101,7 +101,7 @@ cd ..
 **Opsi 3: Menggunakan SQL Schema (jika ingin pakai schema.sql yang lama)**
 
 ```bash
-psql -U postgres -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 ```
 
 ### 4. Seed Data (Opsional)

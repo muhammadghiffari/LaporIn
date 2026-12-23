@@ -104,10 +104,10 @@ psql -h localhost -U postgres -d wargalapor
 
 ```bash
 # Dari root project directory
-psql -U postgres -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 
 # Atau jika menggunakan user lain
-psql -U laporin_user -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 ```
 
 ### 2. Verifikasi Tables
@@ -203,7 +203,7 @@ dropdb wargalapor
 createdb wargalapor
 
 # Apply schema
-psql wargalapor < backend/database/schema.sql
+npx prisma db push
 
 # Seed data
 npm run seed

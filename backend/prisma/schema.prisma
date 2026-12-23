@@ -19,10 +19,6 @@ model User {
   role           String    @db.VarChar(50) // 'warga', 'pengurus', 'admin', etc
   rtRw           String?   @map("rt_rw") @db.VarChar(50) // 'RT001/RW005'
   jenisKelamin   String?   @map("jenis_kelamin") @db.VarChar(20) // 'laki_laki' | 'perempuan'
-  faceDescriptor String?   @map("face_descriptor") @db.Text // Encrypted face descriptor (biometric)
-  faceVerified   Boolean   @default(false) @map("face_verified") // Status verifikasi biometrik
-  faceVerifiedAt DateTime? @map("face_verified_at") // Timestamp saat face verified
-  faceBlockchainTxHash String? @map("face_blockchain_tx_hash") @db.VarChar(255) // Blockchain transaction hash untuk biometric registration
   isVerified     Boolean   @default(false) @map("is_verified") // Status verifikasi warga oleh Admin RT/RW
   verifiedBy     Int?      @map("verified_by") // ID admin yang melakukan verifikasi
   verifiedAt     DateTime? @map("verified_at") // Timestamp saat diverifikasi
@@ -43,7 +39,6 @@ model User {
   reportStatusHistory  ReportStatusHistory[] @relation("UpdatedBy")
   bantuan              Bantuan[]
   chatbotConversations ChatbotConversation[]
-  faceVerificationLogs FaceVerificationLog[]
   emailVerificationCodes EmailVerificationCode[]
 
   @@map("users")
@@ -175,26 +170,6 @@ model ChatbotTrainingData {
   @@map("chatbot_training_data")
 }
 
-model FaceVerificationLog {
-  id         Int      @id @default(autoincrement())
-  userId     Int      @map("user_id")
-  verified   Boolean // true = berhasil, false = gagal
-  distance   String   @db.VarChar(20) // Distance value dari comparison
-  threshold  Decimal  @db.Decimal(5, 2) // Threshold yang digunakan
-  confidence String?  @db.VarChar(20) // Confidence percentage
-  context    String?  @db.VarChar(50) // 'login', 'verify_face', 'registration'
-  ipAddress  String?  @map("ip_address") @db.VarChar(45) // IPv4 atau IPv6
-  userAgent  String?  @map("user_agent") @db.Text // Browser/client info
-  createdAt  DateTime @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([createdAt])
-  @@index([verified])
-  @@map("face_verification_logs")
-}
-
 model EmailVerificationCode {
   id        Int      @id @default(autoincrement())
   email     String   @db.VarChar(255)
@@ -228,4 +203,19 @@ model FraudDetectionLog {
   @@index([detectionType])
   @@index([createdAt])
   @@map("fraud_detection_logs")
+}
+
+// Catatan tahan-ubah lokal. Lihat services/ledgerService.js
+model LedgerEntry {
+  id        Int      @id @default(autoincrement())
+  reportId  Int      @map("report_id")
+  status    String   @db.VarChar(50)
+  actorId   Int      @map("actor_id")
+  dataHash  String   @map("data_hash") @db.Char(64)
+  prevHash  String   @map("prev_hash") @db.Char(64)
+  hash      String   @unique @db.Char(64)
+  createdAt DateTime @map("created_at")
+
+  @@index([reportId])
+  @@map("ledger_entries")
 }

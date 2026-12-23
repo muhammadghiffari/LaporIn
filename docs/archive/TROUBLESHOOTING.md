@@ -60,7 +60,7 @@ docker start laporin-postgres
 
 **Solution:**
 ```bash
-psql -U postgres -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 ```
 
 ---
@@ -243,7 +243,7 @@ npm install
 
 **Solution:**
 1. Dapatkan test MATIC: https://faucet.polygon.technology/
-   - Pilih Mumbai Testnet
+   - Pilih Amoy Testnet
    - Request test tokens
 2. Pastikan wallet address sesuai dengan PRIVATE_KEY
 

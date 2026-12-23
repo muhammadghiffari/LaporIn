@@ -57,9 +57,7 @@ class HelpScreen extends StatelessWidget {
             title: 'Kontak Support',
             icon: Icons.support_agent,
             children: [
-              _buildContact(context, 'Email', 'support@laporin.com'),
-              _buildContact(context, 'Telepon', '085174200764'),
-              _buildContact(context, 'Jam Layanan', 'Senin - Jumat, 08:00 - 17:00 WIB'),
+              _buildContact(context, 'Bantuan', 'Hubungi pengurus RT/RW Anda'),
             ],
           ),
         ],

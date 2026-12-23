@@ -2,22 +2,22 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const prisma = require('../database/prisma');
-const { authenticate } = require('../middleware/auth');
-const { 
-  encryptFaceDescriptor, 
-  compareFaceDescriptors, 
-  validateFaceDescriptor 
-} = require('../services/faceRecognitionService');
-const { 
-  extractFaceDescriptor, 
-  saveFaceImage,
-  loadModels 
-} = require('../services/faceExtractionService');
+const { rateLimit } = require('express-rate-limit');
+const { authenticate, requireRole, belumDiverifikasi } = require('../middleware/auth');
+const { canAccessRtRw } = require('../utils/permissions');
+const { PETUGAS } = require('../services/reportAccess');
+const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
 
 const router = express.Router();
+const BATAS = {
+  windowMs: 15 * 60 * 1000, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' },
+};
+const batasiPercobaan = rateLimit({ ...BATAS, limit: 30, skipSuccessfulRequests: true });
+const batasiKode = rateLimit({ ...BATAS, limit: 10 }); // setiap permintaan bisa mengirim email
 
 // Statistik warga berdasarkan jenis kelamin
-router.get('/stats/warga', authenticate, async (req, res) => {
+router.get('/stats/warga', authenticate, requireRole(PETUGAS), async (req, res) => {
   try {
     const { period = 'day', rtFilter, rwFilter } = req.query; // 'day', 'week', 'month', rtFilter untuk Admin RW, rwFilter untuk Super Admin
     const idUser = req.user?.userId;
@@ -207,17 +207,10 @@ router.get('/stats/warga', authenticate, async (req, res) => {
 });
 
 // Buat user baru (hierarchical: admin, admin_rw, ketua_rt, sekretaris_rt)
-router.post('/users', async (req, res) => {
+router.post('/users', authenticate, async (req, res) => {
   try {
-    const headerAuth = req.headers.authorization;
-    if (!headerAuth) return res.status(401).json({ error: 'Unauthorized' });
-    const token = headerAuth.split(' ')[1];
-    const tokenTerdekripsi = jwt.verify(token, process.env.JWT_SECRET);
-    const creatorRole = tokenTerdekripsi.role;
-    const creatorId = tokenTerdekripsi.userId;
-    
-    // Import helper functions
-    const { canCreateRole, validateRtRwBoundary, shouldAutoVerify } = require('../utils/userHierarchy');
+    const { role: creatorRole, userId: creatorId } = req.user;
+    const { shouldAutoVerify } = require('../utils/userHierarchy');
     
     // Cek apakah creator bisa membuat user
     if (!canCreateRole(creatorRole, req.body.role)) {
@@ -320,670 +313,61 @@ router.post('/users', async (req, res) => {
 });
 
 // Registrasi user baru (tanpa OTP untuk demo)
-router.post('/register', async (req, res) => {
+router.post('/register', batasiPercobaan, async (req, res) => {
   try {
-    const { email, password, name, role, rt_rw, jenis_kelamin, faceDescriptor } = req.body;
-    
-    // Validasi input wajib
-    if (!email || !password || !name || !role) {
-      return res.status(400).json({ error: 'Email, password, name, dan role wajib diisi' });
+    const { email, password, name, rt_rw, jenis_kelamin } = req.body;
+    if (!email || !password || !name) {
+      return res.status(400).json({ error: 'Email, password, dan name wajib diisi' });
     }
-    
-    // Validasi password minimal 6 karakter
     if (password.length < 6) {
       return res.status(400).json({ error: 'Password minimal 6 karakter' });
     }
-    
-    // Cek apakah email sudah terdaftar
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true }
-    });
-    
-    if (existingUser) {
+    if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
       return res.status(400).json({ error: 'Email sudah terdaftar' });
     }
-    
-    // Hash password
-    const hashPassword = await bcrypt.hash(password, 10);
-    
-    // Prepare user data
-    const userData = {
-      email,
-      passwordHash: hashPassword,
-      name,
-      role,
-      rtRw: rt_rw || null,
-      jenisKelamin: jenis_kelamin || null,
-      isVerified: false, // Warga perlu diverifikasi oleh admin RT/RW
-      // Face descriptor optional (bisa ditambahkan nanti)
-      faceDescriptor: null,
-      faceVerified: false
-    };
-    
-    // Jika ada face descriptor, validate dan encrypt
-    if (faceDescriptor) {
-      if (!validateFaceDescriptor(faceDescriptor)) {
-        return res.status(400).json({ error: 'Invalid face descriptor format' });
-      }
-      userData.faceDescriptor = encryptFaceDescriptor(faceDescriptor);
-      userData.faceVerified = true;
-      userData.faceVerifiedAt = new Date();
-    }
-    
-    // Buat user baru
-    const userBaru = await prisma.user.create({
-      data: userData,
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        rtRw: true,
-        jenisKelamin: true,
-        faceVerified: true,
-        isVerified: true
-      }
-    });
-    
-    const token = jwt.sign(
-      { userId: userBaru.id, role: userBaru.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-    
-    console.log(`[Registration] ✅ User ${userBaru.email} (${userBaru.role}) registered successfully`);
-    
-    res.json({ 
-      token, 
-      user: {
-        id: userBaru.id,
-        email: userBaru.email,
-        name: userBaru.name,
-        role: userBaru.role,
-        rt_rw: userBaru.rtRw,
-        jenis_kelamin: userBaru.jenisKelamin,
-        face_verified: userBaru.faceVerified,
-        is_verified: userBaru.isVerified
-      },
-      faceRegistered: !!userData.faceDescriptor,
-      message: userBaru.role === 'warga' 
-        ? 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.'
-        : 'Registrasi berhasil!'
-    });
-  } catch (error) {
-    console.error('[Registration] Error:', error);
-    res.status(400).json({ error: error.message || 'Gagal melakukan registrasi' });
-  }
-});
 
-// Save face descriptor untuk user yang sudah terdaftar
-router.post('/register-face', authenticate, async (req, res) => {
-  try {
-    const { faceDescriptor } = req.body;
-    const userId = req.user.userId;
-    
-    if (!faceDescriptor) {
-      return res.status(400).json({ error: 'Face descriptor is required' });
-    }
-    
-    if (!validateFaceDescriptor(faceDescriptor)) {
-      return res.status(400).json({ error: 'Invalid face descriptor format' });
-    }
-    
-    // Encrypt face descriptor
-    const encryptedFaceDescriptor = encryptFaceDescriptor(faceDescriptor);
-    
-    // Generate hash dari face descriptor untuk blockchain
-    const { ethers } = require('ethers');
-    const biometricHash = ethers.id(faceDescriptor).substring(0, 20);
-    
-    // Log ke blockchain (async, tidak block response)
-    let blockchainTxHash = null;
-    try {
-      const { logBiometricToBlockchain } = require('../services/blockchainService');
-      blockchainTxHash = await logBiometricToBlockchain(userId, biometricHash, 'register');
-      
-      if (blockchainTxHash) {
-        console.log(`[Face Register] ✅ Biometric registered to blockchain: ${blockchainTxHash}`);
-      }
-    } catch (blockchainError) {
-      console.error('[Face Register] Blockchain error (non-critical):', blockchainError.message);
-    }
-    
-    // Update user dengan face descriptor dan blockchain hash
-    const userUpdated = await prisma.user.update({
-      where: { id: userId },
+    // Mendaftar sendiri selalu menjadi warga. Peran lain dibuat petugas lewat POST /users.
+    const user = await prisma.user.create({
       data: {
-        faceDescriptor: encryptedFaceDescriptor,
-        faceVerified: true,
-        faceVerifiedAt: new Date(),
-        faceBlockchainTxHash: blockchainTxHash
+        email, name, role: 'warga', passwordHash: await bcrypt.hash(password, 10),
+        rtRw: rt_rw || null, jenisKelamin: jenis_kelamin || null, isVerified: false,
       },
-      select: {
-        id: true,
-        email: true,
-        faceVerified: true,
-        faceVerifiedAt: true
-      }
     });
-    
+    // Tanpa token: akun baru bisa dipakai setelah diverifikasi pengurus RT/RW.
     res.json({
-      success: true,
-      message: 'Face descriptor registered successfully',
-      face_verified: userUpdated.faceVerified,
-      face_verified_at: userUpdated.faceVerifiedAt,
-      blockchain_tx_hash: blockchainTxHash,
-      blockchain_verified: !!blockchainTxHash
+      user: { id: user.id, email: user.email, name: user.name, role: user.role, rt_rw: user.rtRw, is_verified: false },
+      message: 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.',
     });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    console.error('[Registration] Error:', error.message);
+    res.status(400).json({ error: 'Gagal melakukan registrasi' });
   }
 });
 
-// Detect face dari foto (untuk real-time detection di mobile, tidak perlu auth)
-router.post('/face/detect', async (req, res) => {
+router.post('/login', batasiPercobaan, async (req, res) => {
   try {
-    const { photo } = req.body; // Base64 image string
-    
-    if (!photo) {
-      return res.status(400).json({ error: 'Foto wajah diperlukan' });
+    const { email, password } = req.body;
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
+      return res.status(400).json({ error: 'Email dan password wajib diisi' });
     }
-
-    // Validate base64 format
-    if (!photo.startsWith('data:image/')) {
-      return res.status(400).json({ error: 'Format foto tidak valid. Harus base64 image.' });
-    }
-
-    // Extract face descriptor dari foto (hanya untuk deteksi, tidak disimpan)
-    try {
-      const faceDescriptor = await extractFaceDescriptor(photo, true);
-      
-      // Return success dengan info deteksi
-      return res.json({
-        detected: true,
-        message: 'Wajah terdeteksi dengan baik',
-        descriptorLength: faceDescriptor.length
-      });
-    } catch (extractError) {
-      // User-friendly error messages
-      const errorMessage = extractError?.message || extractError?.toString() || 'Unknown error';
-      let userMessage = errorMessage;
-      
-      if (errorMessage && typeof errorMessage === 'string') {
-        if (errorMessage.includes('models not found') || errorMessage.includes('models')) {
-          userMessage = 'Sistem pengenalan wajah sedang dalam perbaikan.';
-        } else if (errorMessage.includes('No face detected') || errorMessage.includes('Tidak ada wajah')) {
-          userMessage = 'Tidak ada wajah terdeteksi. Pastikan wajah terlihat jelas dengan pencahayaan cukup.';
-        } else if (errorMessage.includes('Multiple faces') || errorMessage.includes('lebih dari satu')) {
-          userMessage = 'Terdeteksi lebih dari satu wajah. Pastikan hanya satu wajah yang terlihat.';
-        }
-      }
-      
-      return res.status(400).json({ 
-        detected: false,
-        error: userMessage || 'Gagal mendeteksi wajah dari foto.' 
-      });
-    }
-  } catch (error) {
-    console.error('[Face Detect] Error:', error);
-    return res.status(500).json({ 
-      detected: false,
-      error: 'Terjadi kesalahan saat mendeteksi wajah' 
-    });
-  }
-});
-
-// Register face dari foto (upload image, extract embedding otomatis)
-router.post('/face/register', authenticate, async (req, res) => {
-  try {
-    const { photo } = req.body; // Base64 image string
-    const userId = req.user.userId;
-    
-    if (!photo) {
-      return res.status(400).json({ error: 'Foto wajah diperlukan' });
-    }
-
-    // Validate base64 format
-    if (!photo.startsWith('data:image/')) {
-      return res.status(400).json({ error: 'Format foto tidak valid. Harus base64 image.' });
-    }
-
-    console.log(`[Face Register] User ${userId} uploading face photo...`);
-
-    // Extract face descriptor dari foto
-    let faceDescriptor;
-    try {
-      faceDescriptor = await extractFaceDescriptor(photo, true);
-    } catch (extractError) {
-      console.error('[Face Register] Extraction error:', extractError);
-      
-      // User-friendly error messages
-      const errorMessage = extractError?.message || extractError?.toString() || 'Unknown error';
-      let userMessage = errorMessage;
-      
-      if (errorMessage && typeof errorMessage === 'string') {
-        if (errorMessage.includes('models not found') || errorMessage.includes('models')) {
-          userMessage = 'Sistem pengenalan wajah sedang dalam perbaikan. Silakan coba lagi nanti atau hubungi administrator.';
-        } else if (errorMessage.includes('No face detected') || errorMessage.includes('Tidak ada wajah')) {
-          userMessage = 'Tidak ada wajah terdeteksi. Pastikan wajah Anda terlihat jelas di depan kamera dengan pencahayaan yang cukup.';
-        } else if (errorMessage.includes('Multiple faces') || errorMessage.includes('lebih dari satu')) {
-          userMessage = 'Terdeteksi lebih dari satu wajah. Pastikan hanya wajah Anda yang terlihat di kamera.';
-        }
-      }
-      
-      return res.status(400).json({ 
-        error: userMessage || 'Gagal mendeteksi wajah dari foto. Pastikan wajah terlihat jelas dan hanya satu wajah yang terlihat.' 
-      });
-    }
-
-    // Convert descriptor ke JSON string untuk encryption
-    const descriptorJson = JSON.stringify(faceDescriptor);
-    
-    // Validate descriptor
-    if (!validateFaceDescriptor(descriptorJson)) {
-      return res.status(400).json({ error: 'Face descriptor tidak valid setelah ekstraksi' });
-    }
-
-    // Encrypt face descriptor
-    const encryptedFaceDescriptor = encryptFaceDescriptor(descriptorJson);
-
-    // Generate hash dari face descriptor untuk blockchain (bukan data asli)
-    // Hash ini digunakan untuk audit trail di blockchain tanpa membocorkan data biometric
-    const { ethers } = require('ethers');
-    const biometricHash = ethers.id(descriptorJson).substring(0, 20); // Hash 20 karakter untuk efisiensi
-
-    // Optional: Save image to disk (untuk audit/backup)
-    try {
-      const base64Data = photo.replace(/^data:image\/\w+;base64,/, '');
-      const imageBuffer = Buffer.from(base64Data, 'base64');
-      await saveFaceImage(imageBuffer, userId);
-    } catch (saveError) {
-      console.warn('[Face Register] Failed to save image (non-critical):', saveError);
-      // Continue anyway, image saving is optional
-    }
-
-    // Log ke blockchain (async, tidak block response)
-    let blockchainTxHash = null;
-    try {
-      const { logBiometricToBlockchain } = require('../services/blockchainService');
-      blockchainTxHash = await logBiometricToBlockchain(userId, biometricHash, 'register');
-      
-      if (blockchainTxHash) {
-        console.log(`[Face Register] ✅ Biometric registered to blockchain: ${blockchainTxHash}`);
-      } else {
-        console.warn('[Face Register] ⚠️ Blockchain logging failed (non-critical)');
-      }
-    } catch (blockchainError) {
-      console.error('[Face Register] Blockchain error (non-critical):', blockchainError.message);
-      // Continue - blockchain error tidak boleh block registration
-    }
-
-    // Update user dengan face descriptor dan blockchain hash
-    const userUpdated = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        faceDescriptor: encryptedFaceDescriptor,
-        faceVerified: true,
-        faceVerifiedAt: new Date(),
-        faceBlockchainTxHash: blockchainTxHash // Simpan blockchain transaction hash
-      },
-      select: {
-        id: true,
-        email: true,
-        faceVerified: true,
-        faceVerifiedAt: true
-      }
-    });
-
-    console.log(`[Face Register] User ${userId} face registered successfully`);
-
-    res.json({
-      success: true,
-      message: 'Wajah berhasil didaftarkan',
-      face_verified: userUpdated.faceVerified,
-      face_verified_at: userUpdated.faceVerifiedAt,
-      blockchain_tx_hash: blockchainTxHash, // Return blockchain hash untuk verifikasi
-      blockchain_verified: !!blockchainTxHash
-    });
-  } catch (error) {
-    console.error('[Face Register] Error:', error);
-    res.status(400).json({ error: error.message || 'Gagal mendaftarkan wajah' });
-  }
-});
-
-// Verify face dari foto (upload image, extract embedding, compare)
-router.post('/face/verify', authenticate, async (req, res) => {
-  try {
-    const { photo } = req.body; // Base64 image string
-    const userId = req.user.userId;
-    
-    if (!photo) {
-      return res.status(400).json({ error: 'Foto wajah diperlukan' });
-    }
-
-    // Validate base64 format
-    if (!photo.startsWith('data:image/')) {
-      return res.status(400).json({ error: 'Format foto tidak valid. Harus base64 image.' });
-    }
-
-    // Get user face descriptor
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        faceDescriptor: true,
-        faceVerified: true
-      }
-    });
-
-    if (!user || !user.faceDescriptor) {
-      return res.status(400).json({ 
-        error: 'Wajah belum terdaftar. Silakan daftarkan wajah terlebih dahulu di Pengaturan.' 
-      });
-    }
-
-    console.log(`[Face Verify] User ${userId} verifying face...`);
-
-    // Extract face descriptor dari foto
-    let newDescriptor;
-    try {
-      newDescriptor = await extractFaceDescriptor(photo, true);
-    } catch (extractError) {
-      console.error('[Face Verify] Extraction error:', extractError);
-      
-      // User-friendly error messages
-      const errorMessage = extractError?.message || extractError?.toString() || 'Unknown error';
-      let userMessage = errorMessage;
-      
-      if (errorMessage && typeof errorMessage === 'string') {
-        if (errorMessage.includes('models not found') || errorMessage.includes('models')) {
-          userMessage = 'Sistem pengenalan wajah sedang dalam perbaikan. Silakan coba lagi nanti atau hubungi administrator.';
-        } else if (errorMessage.includes('No face detected') || errorMessage.includes('Tidak ada wajah')) {
-          userMessage = 'Tidak ada wajah terdeteksi. Pastikan wajah Anda terlihat jelas di depan kamera dengan pencahayaan yang cukup.';
-        } else if (errorMessage.includes('Multiple faces') || errorMessage.includes('lebih dari satu')) {
-          userMessage = 'Terdeteksi lebih dari satu wajah. Pastikan hanya wajah Anda yang terlihat di kamera.';
-        }
-      }
-      
-      return res.status(400).json({ 
-        error: userMessage || 'Gagal mendeteksi wajah dari foto. Pastikan wajah terlihat jelas dan hanya satu wajah yang terlihat.' 
-      });
-    }
-
-    // Convert descriptor ke JSON string untuk comparison
-    const newDescriptorJson = JSON.stringify(newDescriptor);
-
-    // Compare dengan stored descriptor
-    const comparison = compareFaceDescriptors(user.faceDescriptor, newDescriptorJson);
-
-    // Track verification attempt ke database
-    const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-    const userAgent = req.headers['user-agent'] || null;
-
-    try {
-      await prisma.faceVerificationLog.create({
-        data: {
-          userId: userId,
-          verified: comparison.isMatch,
-          distance: comparison.distance,
-          threshold: comparison.threshold,
-          confidence: comparison.confidence || null,
-          context: 'face_verify',
-          ipAddress: ipAddress,
-          userAgent: userAgent
-        }
-      });
-
-      console.log(`[Face Verify] User ${userId} - Verified: ${comparison.isMatch}, Distance: ${comparison.distance}, Confidence: ${comparison.confidence}%`);
-    } catch (logError) {
-      console.error('[Face Verify] Failed to log verification:', logError);
-      // Don't fail request because of logging error
-    }
-
-    if (!comparison.isMatch) {
-      return res.status(401).json({ 
-        verified: false,
-        error: 'Verifikasi wajah gagal. Wajah tidak cocok dengan yang terdaftar. Pastikan Anda menggunakan akun yang benar dan wajah terlihat jelas.',
-        details: {
-          distance: comparison.distance,
-          threshold: comparison.threshold,
-          confidence: comparison.confidence
-        }
-      });
-    }
-
-    res.json({
-      verified: true,
-      message: 'Verifikasi wajah berhasil',
-      distance: comparison.distance,
-      threshold: comparison.threshold,
-      confidence: comparison.confidence
-    });
-  } catch (error) {
-    console.error('[Face Verify] Error:', error);
-    res.status(400).json({ error: error.message || 'Gagal memverifikasi wajah' });
-  }
-});
-
-// Login user (dengan password atau face verification)
-router.post('/login', async (req, res) => {
-  try {
-    const { email, password, faceDescriptor } = req.body;
-    
-    const user = await prisma.user.findUnique({
-      where: { email },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        rtRw: true,
-        passwordHash: true,
-        faceDescriptor: true,
-        faceVerified: true,
-        isVerified: true // Tambahkan isVerified untuk validasi
-      }
-    });
-    
-    if (!user) {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
-    
-    // VALIDASI: Warga yang belum diverifikasi tidak bisa login
-    if (user.role === 'warga' && !user.isVerified) {
-      return res.status(403).json({ 
+    if (belumDiverifikasi(user)) {
+      return res.status(403).json({
         error: 'Akun Anda belum diverifikasi oleh Admin RT/RW. Silakan hubungi Admin RT/RW untuk melakukan verifikasi akun Anda terlebih dahulu.',
         requiresVerification: true,
-        isVerified: false
+        isVerified: false,
       });
     }
-    
-    // Login dengan face verification (jika user sudah punya face descriptor)
-    if (faceDescriptor && user.faceDescriptor) {
-      if (!validateFaceDescriptor(faceDescriptor)) {
-        return res.status(400).json({ error: 'Invalid face descriptor format' });
-      }
-      
-      const comparison = compareFaceDescriptors(user.faceDescriptor, faceDescriptor);
-      
-      // Track verification attempt ke database
-      const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-      const userAgent = req.headers['user-agent'] || null;
-      
-      try {
-        await prisma.faceVerificationLog.create({
-          data: {
-            userId: user.id,
-            verified: comparison.isMatch,
-            distance: comparison.distance,
-            threshold: comparison.threshold,
-            confidence: comparison.confidence || null,
-            context: 'login',
-            ipAddress: ipAddress,
-            userAgent: userAgent
-          }
-        });
-        
-        console.log(`[Face Verification Login] User ${user.id} (${user.email}) - Verified: ${comparison.isMatch}, Distance: ${comparison.distance}, Confidence: ${comparison.confidence}%`);
-      } catch (logError) {
-        console.error('[Face Verification Login] Failed to log verification:', logError);
-        // Jangan gagal request karena logging error
-      }
-      
-      if (!comparison.isMatch) {
-        return res.status(401).json({ 
-          error: 'Face verification failed', 
-          details: {
-            distance: comparison.distance,
-            threshold: comparison.threshold,
-            confidence: comparison.confidence
-          }
-        });
-      }
-      
-      // VALIDASI: Warga yang belum diverifikasi tidak bisa login (face verification)
-      if (user.role === 'warga' && !user.isVerified) {
-        return res.status(403).json({ 
-          error: 'Akun Anda belum diverifikasi oleh Admin RT/RW. Silakan hubungi Admin RT/RW untuk melakukan verifikasi akun Anda terlebih dahulu.',
-          requiresVerification: true,
-          isVerified: false
-        });
-      }
-      
-      // Face verification successful
-      const token = jwt.sign(
-        { userId: user.id, role: user.role },
-        process.env.JWT_SECRET,
-        { expiresIn: '7d' }
-      );
-      
-      return res.json({ 
-        token, 
-        user: {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
-          rt_rw: user.rtRw
-        },
-        loginMethod: 'face',
-        faceMatch: {
-          distance: comparison.distance,
-          confidence: comparison.confidence
-        }
-      });
-    }
-    
-    // Login dengan password (traditional)
-    if (!password) {
-      return res.status(400).json({ 
-        error: 'Password or face descriptor is required',
-        hasFaceRegistered: !!user.faceDescriptor
-      });
-    }
-    
-    const passwordValid = await bcrypt.compare(password, user.passwordHash);
-    
-    if (!passwordValid) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-    
-    const token = jwt.sign(
-      { userId: user.id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-    
-    // Check if user has face descriptor (wajib verifikasi wajah jika ada)
-    const hasFaceDescriptor = Boolean(user.faceDescriptor) === true;
-    const hasFaceVerified = Boolean(user.faceVerified) === true;
-    
-    console.log(`[Login] User ${user.email}:`, {
-      hasFaceDescriptor,
-      hasFaceVerified,
-      faceDescriptorLength: user.faceDescriptor ? user.faceDescriptor.length : 0
-    });
-    
-    res.json({ 
-      token, 
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        rt_rw: user.rtRw
-      },
-      loginMethod: 'password',
-      hasFaceRegistered: hasFaceDescriptor, // true jika punya face descriptor
-      requiresFaceVerification: hasFaceDescriptor // WAJIB verifikasi wajah jika ada face descriptor
-    });
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
-});
-
-// Face verification saja (untuk user yang sudah login)
-router.post('/verify-face', authenticate, async (req, res) => {
-  try {
-    const { faceDescriptor } = req.body;
-    const userId = req.user.userId;
-    
-    if (!faceDescriptor) {
-      return res.status(400).json({ error: 'Face descriptor is required' });
-    }
-    
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        faceDescriptor: true,
-        faceVerified: true
-      }
-    });
-    
-    if (!user || !user.faceDescriptor) {
-      return res.status(400).json({ error: 'Face descriptor not registered for this user' });
-    }
-    
-    if (!validateFaceDescriptor(faceDescriptor)) {
-      return res.status(400).json({ error: 'Invalid face descriptor format' });
-    }
-    
-    const comparison = compareFaceDescriptors(user.faceDescriptor, faceDescriptor);
-    
-    // Track verification attempt ke database
-    const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-    const userAgent = req.headers['user-agent'] || null;
-    
-    try {
-      await prisma.faceVerificationLog.create({
-        data: {
-          userId: userId,
-          verified: comparison.isMatch,
-          distance: comparison.distance,
-          threshold: comparison.threshold,
-          confidence: comparison.confidence || null,
-          context: 'verify_face',
-          ipAddress: ipAddress,
-          userAgent: userAgent
-        }
-      });
-      
-      console.log(`[Face Verification] User ${userId} - Verified: ${comparison.isMatch}, Distance: ${comparison.distance}, Confidence: ${comparison.confidence}%`);
-    } catch (logError) {
-      console.error('[Face Verification] Failed to log verification:', logError);
-      // Jangan gagal request karena logging error
-    }
-    
     res.json({
-      verified: comparison.isMatch,
-      distance: comparison.distance,
-      threshold: comparison.threshold,
-      confidence: comparison.confidence
+      token: jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' }),
+      user: { id: user.id, email: user.email, name: user.name, role: user.role, rt_rw: user.rtRw },
     });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    console.error('[Login] Error:', error.message);
+    res.status(500).json({ error: 'Gagal masuk' });
   }
 });
 
@@ -1000,7 +384,6 @@ router.get('/me', authenticate, async (req, res) => {
         role: true,
         rtRw: true,
         jenisKelamin: true,
-        faceVerified: true,
         isVerified: true,
         verifiedAt: true
       }
@@ -1017,7 +400,6 @@ router.get('/me', authenticate, async (req, res) => {
       role: user.role,
       rt_rw: user.rtRw,
       jenis_kelamin: user.jenisKelamin,
-      face_verified: user.faceVerified,
       is_verified: user.isVerified,
       verified_at: user.verifiedAt
     });
@@ -1027,21 +409,9 @@ router.get('/me', authenticate, async (req, res) => {
 });
 
 // Hapus user (dibatasi berdasarkan role). Untuk keamanan, hanya admin/admin_rw/ketua_rt/sekretaris_rt.
-router.put('/users/:id', async (req, res) => {
+router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), async (req, res) => {
   try {
-    // Validasi: header Authorization harus ada dan role diizinkan
-    const headerAuth = req.headers.authorization;
-    if (!headerAuth) return res.status(401).json({ error: 'Unauthorized' });
-    const token = headerAuth.split(' ')[1];
-    const tokenTerdekripsi = jwt.verify(token, process.env.JWT_SECRET);
-    const editorRole = tokenTerdekripsi.role;
-    const editorId = tokenTerdekripsi.userId;
-    
-    // Hanya superadmin yang bisa edit user
-    if (editorRole !== 'admin' && editorRole !== 'admin_sistem') {
-      return res.status(403).json({ error: 'Hanya Super Admin yang dapat mengedit user' });
-    }
-    
+    const { role: editorRole, userId: editorId } = req.user;
     const { id } = req.params;
     const { name, email, role, rt_rw, jenis_kelamin } = req.body;
     
@@ -1082,9 +452,6 @@ router.put('/users/:id', async (req, res) => {
         return res.status(400).json({ error: 'Email sudah digunakan oleh user lain' });
       }
     }
-    
-    // Import helper functions
-    const { canCreateRole } = require('../utils/userHierarchy');
     
     // Cek apakah editor bisa membuat user dengan role yang dipilih
     if (!canCreateRole(editorRole, role)) {
@@ -1137,34 +504,21 @@ router.put('/users/:id', async (req, res) => {
   }
 });
 
-router.delete('/users/:id', async (req, res) => {
+router.delete('/users/:id', authenticate, async (req, res) => {
   try {
-    // Validasi: header Authorization harus ada dan role diizinkan
-    const headerAuth = req.headers.authorization;
-    if (!headerAuth) return res.status(401).json({ error: 'Unauthorized' });
-    const token = headerAuth.split(' ')[1];
-    const tokenTerdekripsi = jwt.verify(token, process.env.JWT_SECRET);
-    const daftarRoleDiizinkan = ['admin', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris'];
-    if (!daftarRoleDiizinkan.includes(tokenTerdekripsi.role)) {
+    const target = await prisma.user.findUnique({ where: { id: parseInt(req.params.id) }, select: { id: true, role: true, rtRw: true } });
+    if (!target) return res.status(404).json({ error: 'User tidak ditemukan' });
+    // Aturan yang sama dengan membuat akun: hanya peran di bawahnya, di wilayahnya sendiri.
+    if (!canCreateRole(req.user.role, target.role) || !validateRtRwBoundary(req.user.role, req.user.rtRw, target.rtRw).valid) {
       return res.status(403).json({ error: 'Insufficient permissions' });
     }
-    const { id } = req.params;
-    // Cegah menghapus admin lain kecuali admin sistem
-    if (tokenTerdekripsi.role !== 'admin') {
-      const userTarget = await prisma.user.findUnique({
-        where: { id: parseInt(id) },
-        select: { role: true }
-      });
-      if (userTarget?.role === 'admin') {
-        return res.status(403).json({ error: 'Cannot delete admin' });
-      }
-    }
-    await prisma.user.delete({
-      where: { id: parseInt(id) }
-    });
+    await prisma.user.delete({ where: { id: target.id } });
     res.json({ success: true });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    if (error.code === 'P2003') {
+      return res.status(409).json({ error: 'Akun ini punya laporan atau riwayat, jadi tidak bisa dihapus' });
+    }
+    res.status(400).json({ error: 'Gagal menghapus user' });
   }
 });
 
@@ -1193,7 +547,6 @@ router.get('/users', authenticate, async (req, res) => {
     if (roleUser === 'admin' || roleUser === 'admin_sistem') {
       // Super Admin: lihat semua user (semua role)
       // Tidak ada filter RT/RW - kondisiWhere tetap kosong untuk melihat semua
-      console.log('[Users API] Super Admin: Fetching all users (no RT/RW filter)');
     } else if (roleUser === 'admin_rw') {
       // Admin RW: lihat RT dan warga di RW mereka
       if (currentUser?.rtRw) {
@@ -1260,11 +613,6 @@ router.get('/users', authenticate, async (req, res) => {
     const isWhereEmpty = Object.keys(kondisiWhere).length === 0;
     const finalWhere = isWhereEmpty ? {} : kondisiWhere;
     
-    console.log('[Users API] Role:', roleUser);
-    console.log('[Users API] Is where empty?', isWhereEmpty);
-    console.log('[Users API] Final where clause:', JSON.stringify(finalWhere, null, 2));
-    console.log('[Users API] Query params - limit:', limit, 'offset:', offset);
-    
     const [daftarUser, totalUser] = await Promise.all([
       prisma.user.findMany({
         where: finalWhere,
@@ -1283,17 +631,6 @@ router.get('/users', authenticate, async (req, res) => {
       }),
       prisma.user.count({ where: finalWhere })
     ]);
-    
-    console.log(`[Users API] Found ${daftarUser.length} users (total: ${totalUser})`);
-    if (roleUser === 'admin' || roleUser === 'admin_sistem') {
-      const roleCounts = {};
-      daftarUser.forEach(u => {
-        roleCounts[u.role] = (roleCounts[u.role] || 0) + 1;
-      });
-      console.log('[Users API] Super Admin - Role distribution in this page:', roleCounts);
-      console.log('[Users API] Super Admin - Sample users:', daftarUser.slice(0, 5).map(u => `${u.name} (${u.role})`));
-      console.log('[Users API] Super Admin - Total users in DB:', totalUser);
-    }
     
     res.json({
       data: daftarUser.map(user => ({
@@ -1339,8 +676,10 @@ router.get('/warga/pending-verification', authenticate, async (req, res) => {
     };
     
     // Filter berdasarkan RT/RW (kecuali Super Admin)
-    if (roleUser !== 'admin' && roleUser !== 'admin_sistem' && user?.rtRw) {
-      whereClause.rtRw = user.rtRw;
+    if (roleUser === 'admin_rw') {
+      whereClause.rtRw = { endsWith: `/${user?.rtRw?.split('/')[1] ?? '-'}` };
+    } else if (roleUser !== 'admin' && roleUser !== 'admin_sistem') {
+      whereClause.rtRw = user?.rtRw ?? '-';
     }
     
     const pendingWarga = await prisma.user.findMany({
@@ -1352,8 +691,6 @@ router.get('/warga/pending-verification', authenticate, async (req, res) => {
         rtRw: true,
         jenisKelamin: true,
         createdAt: true,
-        faceVerified: true,
-        faceDescriptor: true, // Tambahkan untuk cek apakah ada face descriptor
         verifiedBy: true,
         verifiedAt: true,
         verificationNotes: true
@@ -1369,7 +706,6 @@ router.get('/warga/pending-verification', authenticate, async (req, res) => {
       rt_rw: warga.rtRw || null, // Pastikan null jika tidak ada
       jenis_kelamin: warga.jenisKelamin || null, // Pastikan null jika tidak ada
       created_at: warga.createdAt.toISOString(), // Convert ke ISO string untuk format yang benar
-      face_verified: warga.faceVerified || (warga.faceDescriptor ? true : false), // Cek faceVerified atau faceDescriptor
       verified_by: warga.verifiedBy || null,
       verified_at: warga.verifiedAt ? warga.verifiedAt.toISOString() : null,
       verification_notes: warga.verificationNotes || null
@@ -1437,7 +773,7 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
     
     // Validasi: Admin RT/RW hanya bisa verifikasi warga di RT/RW mereka (kecuali Super Admin)
     if (roleUser !== 'admin' && roleUser !== 'admin_sistem') {
-      if (!verifier?.rtRw || !warga.rtRw || verifier.rtRw !== warga.rtRw) {
+      if (!canAccessRtRw(roleUser, verifier?.rtRw, warga.rtRw)) {
         return res.status(403).json({ 
           error: 'Anda hanya dapat memverifikasi warga di RT/RW Anda sendiri',
           yourRtRw: verifier?.rtRw,
@@ -1474,7 +810,7 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
       }
     });
     
-    console.log(`[User Verification] User ${idUser} (${roleUser}) ${approved ? 'approved' : 'rejected'} verification for warga ${userId} (${warga.email})`);
+    console.log(`[User Verification] User ${idUser} (${roleUser}) ${approved ? 'approved' : 'rejected'} verification for warga ${userId}`);
     
     res.json({
       success: true,
@@ -1595,7 +931,7 @@ router.patch('/password', authenticate, async (req, res) => {
 });
 
 // Send email verification code (OTP)
-router.post('/send-verification-code', async (req, res) => {
+router.post('/send-verification-code', batasiKode, async (req, res) => {
   try {
     const { email, type = 'registration' } = req.body;
     
@@ -1628,7 +964,7 @@ router.post('/send-verification-code', async (req, res) => {
 });
 
 // Verify email verification code (OTP)
-router.post('/verify-code', async (req, res) => {
+router.post('/verify-code', batasiKode, async (req, res) => {
   try {
     const { email, code, type = 'registration' } = req.body;
     
