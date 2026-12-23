@@ -33,6 +33,14 @@ test('lapor lewat chat, petugas menindaklanjuti, warga melihat hasilnya, catatan
   const warga = await masuk(browser, 'warga1');
   await chat(warga, PESAN);
   await expect(warga.getByTitle('Kirim laporan', { exact: true })).toBeVisible();
+  // Tidak ada tombol yang terpotong tepi panel.
+  expect(await warga.locator('#chat-widget').evaluate((panel) => {
+    const tepi = panel.getBoundingClientRect();
+    return [...panel.querySelectorAll('button')].filter((b) => {
+      const k = b.getBoundingClientRect();
+      return k.left < tepi.left || k.right > tepi.right;
+    }).map((b) => b.innerText || b.title);
+  })).toEqual([]);
   await gambar(warga, 'chat');
   await warga.getByTitle('Kirim laporan', { exact: true }).click();
   await expect(warga.getByText('berhasil dikirim')).toBeVisible();
