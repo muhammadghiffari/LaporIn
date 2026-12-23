@@ -16,6 +16,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Paket sendiri (CommonJS), bukan bagian aplikasi Next.
     "backend/**",
+    "e2e/backend.js",
     "blockchain/**",
     "laporin_app/**",
     ".claude/**",

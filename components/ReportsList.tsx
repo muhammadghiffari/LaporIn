@@ -95,9 +95,6 @@ function ReportsList({ filter }: ReportsListProps) {
         ? reportsData.filter((r: any) => r != null) 
         : [];
       
-      // Debug logging
-      if (reportsData.length > 0) {
-      }
       
       setReports(reportsData);
     } catch (error: any) {
@@ -186,8 +183,8 @@ function ReportsList({ filter }: ReportsListProps) {
           href={`/reports/${report.id}`}
           className="block p-4 bg-white rounded-lg shadow hover:shadow-md transition border border-gray-100 hover:border-gray-200"
         >
-          <div className="flex justify-between items-start">
-            <div className="flex-1">
+          <div className="flex flex-col sm:flex-row justify-between items-start">
+            <div className="flex-1 min-w-0 max-w-full">
               <div className="flex items-start gap-2 mb-1">
                 <h3 className="font-semibold text-lg text-gray-900 flex-1">{report.title}</h3>
                 {report.is_sensitive && (
@@ -204,7 +201,7 @@ function ReportsList({ filter }: ReportsListProps) {
               </p>
               
               {/* Informasi Pelapor - Transparan untuk Semua */}
-              <div className="mt-2 flex items-center gap-3 text-xs text-gray-600">
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-600">
                 {report.user_name && (
                   <div className="flex items-center gap-1">
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -258,7 +255,7 @@ function ReportsList({ filter }: ReportsListProps) {
                 </span>
               </div>
             </div>
-            <div className="text-sm text-gray-500 ml-4 text-right">
+            <div className="text-sm text-gray-600 mt-2 sm:mt-0 sm:ml-4 sm:text-right">
               <div>{new Date(report.created_at).toLocaleDateString('id-ID')}</div>
               <div className="text-xs text-gray-400 mt-1">
                 {new Date(report.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}

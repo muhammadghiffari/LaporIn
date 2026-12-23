@@ -179,7 +179,6 @@ const ROLE_PERMISSIONS = {
     PERMISSIONS.RT_RW_VIEW_MAP,
     PERMISSIONS.DASHBOARD_VIEW_RT_RW,
     PERMISSIONS.CHATBOT_USE,
-    PERMISSIONS.BLOCKCHAIN_VIEW_ALL_LOGS,
   ],
   
   // Warga - Hanya bisa create dan view laporan sendiri

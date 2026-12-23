@@ -7,7 +7,6 @@ class User {
   final String? gender;
   final String? jenisKelamin;
   final bool isVerified;
-  final bool hasFaceRegistered;
 
   User({
     required this.id,
@@ -18,7 +17,6 @@ class User {
     this.gender,
     this.jenisKelamin,
     required this.isVerified,
-    required this.hasFaceRegistered,
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
@@ -31,7 +29,6 @@ class User {
       gender: json['gender'],
       jenisKelamin: json['jenisKelamin'] ?? json['jenis_kelamin'],
       isVerified: json['isVerified'] ?? json['is_verified'] ?? false,
-      hasFaceRegistered: json['hasFaceRegistered'] ?? json['has_face_registered'] ?? false,
     );
   }
 
@@ -45,7 +42,6 @@ class User {
       'gender': gender,
       'jenisKelamin': jenisKelamin,
       'isVerified': isVerified,
-      'hasFaceRegistered': hasFaceRegistered,
     };
   }
 
@@ -58,7 +54,6 @@ class User {
     String? gender,
     String? jenisKelamin,
     bool? isVerified,
-    bool? hasFaceRegistered,
   }) {
     return User(
       id: id ?? this.id,
@@ -69,7 +64,6 @@ class User {
       gender: gender ?? this.gender,
       jenisKelamin: jenisKelamin ?? this.jenisKelamin,
       isVerified: isVerified ?? this.isVerified,
-      hasFaceRegistered: hasFaceRegistered ?? this.hasFaceRegistered,
     );
   }
 }

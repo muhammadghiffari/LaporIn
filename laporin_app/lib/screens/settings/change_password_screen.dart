@@ -114,7 +114,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Password baru minimal 6 karakter',
+                          'Password baru minimal 8 karakter',
                           style: TextStyle(
                             fontSize: 12,
                             color: Colors.blue[700],
@@ -185,8 +185,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                     if (value == null || value.isEmpty) {
                       return 'Password baru wajib diisi';
                     }
-                    if (value.length < 6) {
-                      return 'Password baru minimal 6 karakter';
+                    if (value.length < 8) {
+                      return 'Password baru minimal 8 karakter';
                     }
                     return null;
                   },

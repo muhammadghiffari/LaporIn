@@ -4,7 +4,6 @@ import '../../providers/auth_provider.dart';
 import 'package:flutter/widgets.dart';
 import '../dashboard/dashboard_screen.dart';
 import 'register_screen.dart';
-import 'face_verification_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -29,20 +28,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final authNotifier = ref.read(authProvider.notifier);
-    final needsFaceVerification = await authNotifier.login(
+    await authNotifier.login(
       _emailController.text.trim(),
       _passwordController.text,
     );
 
     if (!mounted) return;
 
-    if (needsFaceVerification) {
-      // User punya face registered, langsung ke face verification screen
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const FaceVerificationScreen()),
-      );
-    } else if (ref.read(authProvider).isAuthenticated) {
-      // User belum punya face registered, langsung ke dashboard
+    if (ref.read(authProvider).isAuthenticated) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const DashboardScreen()),
       );

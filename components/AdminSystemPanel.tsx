@@ -351,6 +351,7 @@ export default function AdminSystemPanel() {
             fullWidth
             size="medium"
             placeholder="Cari nama atau email..."
+            inputProps={{ 'aria-label': 'Cari nama atau email' }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             variant="outlined"

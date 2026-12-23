@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../widgets/responsive_dialog.dart';
-import '../security/face_enrollment_screen.dart';
 import 'edit_profile_screen.dart';
 import 'change_password_screen.dart';
 import 'help_screen.dart';
@@ -16,7 +15,6 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
     final user = authState.user;
-    final hasFaceRegistered = user?.hasFaceRegistered ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -91,59 +89,6 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Security & 2FA
-          const Text(
-            'Keamanan & 2FA',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(
-                    hasFaceRegistered ? Icons.verified_user : Icons.shield_outlined,
-                    color: hasFaceRegistered ? Colors.green : Colors.orange,
-                  ),
-                  title: const Text('Verifikasi Wajah'),
-                  subtitle: Text(
-                    hasFaceRegistered
-                        ? 'Aktif • Login Anda membutuhkan verifikasi wajah'
-                        : 'Belum aktif • Daftarkan wajah untuk keamanan ekstra',
-                  ),
-                  trailing: ElevatedButton(
-                    onPressed: () async {
-                      final result = await Navigator.of(context).push<bool>(
-                        MaterialPageRoute(
-                          builder: (_) => const FaceEnrollmentScreen(),
-                        ),
-                      );
-                      if (result == true) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('2FA wajah berhasil diperbarui.'),
-                            backgroundColor: Colors.green,
-                          ),
-                        );
-                      }
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor:
-                          hasFaceRegistered ? Colors.green[600] : Colors.blue[600],
-                      foregroundColor: Colors.white,
-                    ),
-                    child: Text(hasFaceRegistered ? 'Perbarui' : 'Aktifkan'),
-                  ),
-                ),
-              ],
             ),
           ),
           const SizedBox(height: 24),

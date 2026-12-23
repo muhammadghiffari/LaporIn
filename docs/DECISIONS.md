@@ -9,3 +9,10 @@
 - Satu seeder fiktif menggantikan lima seeder lama; kata sandi acak dan tampil sekali.
 - `public/laporin.apk` dihapus dari berkas sekarang: isinya versi lama dengan masuk wajah.
 - Dokumen lama dipindah ke `docs/archive` dengan peringatan, bukan ditulis ulang satu per satu.
+- Chat menyusun draf tanpa menuntut foto, sama seperti formulir.
+- Log percakapan menyimpan teks yang sudah disamarkan, tidak pernah foto.
+- Penyamaran alamat hanya untuk alamat bernomor rumah; sebelumnya kalimat "jalan rusak di ..." ikut hilang sebelum dibaca asisten.
+- Pengurus RT tidak lagi melihat log hash semua wilayah; hanya admin sistem.
+- `docs/AKSES.md` menjadi acuan yang diuji, supaya dokumen dan kode tidak berbeda.
+- `any` di kode web lama menjadi peringatan, bukan galat; galat lint lain sudah nol.
+- Berkas buatan Flutter (`ios/Flutter`, `GeneratedPluginRegistrant`) dihapus karena memuat folder pribadi anggota tim; Flutter membuatnya lagi.

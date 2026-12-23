@@ -55,39 +55,6 @@ class ApiService {
     return await _dio.post(ApiConfig.register, data: data);
   }
 
-  Future<Response> verifyFace(String faceDescriptor) async {
-    return await _dio.post(ApiConfig.verifyFace, data: {
-      'faceDescriptor': faceDescriptor,
-    });
-  }
-
-  Future<Response> registerFace(String faceDescriptor) async {
-    return await _dio.post(ApiConfig.registerFace, data: {
-      'faceDescriptor': faceDescriptor,
-    });
-  }
-
-  // Detect face dari foto (base64) - untuk real-time detection, tidak perlu auth
-  Future<Response> detectFaceFromPhoto(String photoBase64) async {
-    return await _dio.post(ApiConfig.faceDetect, data: {
-      'photo': photoBase64,
-    });
-  }
-
-  // Register face dari foto (base64) - backend akan extract embedding otomatis
-  Future<Response> registerFaceFromPhoto(String photoBase64) async {
-    return await _dio.post(ApiConfig.faceRegister, data: {
-      'photo': photoBase64,
-    });
-  }
-
-  // Verify face dari foto (base64) - backend akan extract embedding dan compare otomatis
-  Future<Response> verifyFaceFromPhoto(String photoBase64) async {
-    return await _dio.post(ApiConfig.faceVerify, data: {
-      'photo': photoBase64,
-    });
-  }
-
   // Reports
   Future<Response> createReport(Map<String, dynamic> data) async {
     return await _dio.post(ApiConfig.reports, data: data);
