@@ -6,8 +6,7 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY;
 try {
   if (GROQ_API_KEY && GROQ_API_KEY.trim() !== '') {
     const Groq = require('groq-sdk');
-    groq = new Groq({ apiKey: GROQ_API_KEY.trim() });
-    console.log('✅ Groq AI (Fraud Detection) initialized successfully');
+    groq = new Groq({ apiKey: GROQ_API_KEY.trim(), timeout: 10000, maxRetries: 0 });
   } else {
     console.warn('⚠️  GROQ_API_KEY not set - Fraud detection will use rule-based only');
   }
@@ -483,7 +482,6 @@ async function detectAnomaly(newReport, userId) {
  */
 async function runFraudDetection(newReport, userId) {
   try {
-    console.log(`[Fraud Detection] Running fraud detection for user ${userId}...`);
 
     // Run all detection checks in parallel
     const [duplicateResult, spamResult, qualityResult, anomalyResult] = await Promise.all([
@@ -529,7 +527,6 @@ async function runFraudDetection(newReport, userId) {
       result.overallReasons.push(...anomalyResult.anomalies);
     }
 
-    console.log(`[Fraud Detection] Result: ${isFraud ? 'FRAUD DETECTED' : 'CLEAN'} (score: ${fraudScore.toFixed(2)})`);
 
     return result;
 

@@ -211,3 +211,16 @@ export function getRolePermissions(role: string | undefined): string[] {
   return ROLE_PERMISSIONS[role] || [];
 }
 
+
+export const ROLE_LABELS: Record<string, string> = {
+  warga: 'Warga',
+  pengurus: 'Pengurus',
+  sekretaris_rt: 'Sekretaris RT',
+  sekretaris: 'Sekretaris RT',
+  ketua_rt: 'Ketua RT',
+  admin_rw: 'Admin RW',
+  admin: 'Admin Sistem',
+  admin_sistem: 'Admin Sistem',
+};
+
+export const getRoleLabel = (role: string) => ROLE_LABELS[role] ?? role;

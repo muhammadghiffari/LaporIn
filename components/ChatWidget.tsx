@@ -7,7 +7,7 @@ import ReactMarkdown from 'react-markdown';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
 
-type Msg = { role: 'user' | 'assistant'; content: string; reportData?: any; awaitingConfirmation?: boolean; imageUrl?: string; timestamp?: string };
+type Msg = { role: 'user' | 'assistant'; content: string; reportData?: any; awaitingConfirmation?: boolean; imageUrl?: string; keFormulir?: boolean; timestamp?: string };
 
 const createMessage = (msg: Omit<Msg, 'timestamp'> & { timestamp?: string }): Msg => ({
   ...msg,
@@ -43,7 +43,7 @@ const formatTimestampLabel = (date: Date) => {
 const QUICK_SUGGESTIONS = [
   'Cara buat laporan',
   'Status laporan saya',
-  'Apa fungsi blockchain di sini?',
+  'Bagaimana laporan saya dijaga dari perubahan?',
   'Tips membuat laporan yang jelas',
 ];
 
@@ -90,22 +90,6 @@ export default function ChatWidget() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
-
-  // Debug: Log pendingDraft changes
-  useEffect(() => {
-    if (pendingDraft) {
-      console.log('🔍 [ChatWidget] pendingDraft updated:', {
-        hasTitle: !!pendingDraft.title,
-        hasLocation: !!pendingDraft.location,
-        hasDescription: !!pendingDraft.description,
-        hasImage: !!pendingDraft.imageUrl,
-        isEditing: isEditingDraft,
-        loading: loading
-      });
-    } else {
-      console.log('🔍 [ChatWidget] pendingDraft cleared');
-    }
-  }, [pendingDraft, isEditingDraft, loading]);
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
@@ -225,6 +209,7 @@ export default function ChatWidget() {
       const assistantMsg = createMessage({ 
         role: 'assistant' as const, 
         content: data.reply,
+        keFormulir: data.modelMati,
         reportData: data.reportData,
         awaitingConfirmation: data.awaitingConfirmation || data.previewMode
       });
@@ -232,13 +217,6 @@ export default function ChatWidget() {
       
       // SELALU set pendingDraft jika ada reportData (untuk CTA button)
       // User HARUS konfirmasi via button sebelum laporan dikirim
-      console.log('🔍 [ChatWidget] Response data:', {
-        hasReportData: !!data.reportData,
-        reportCreated: data.reportCreated,
-        awaitingConfirmation: data.awaitingConfirmation,
-        previewMode: data.previewMode,
-        reportDataKeys: data.reportData ? Object.keys(data.reportData) : []
-      });
       
       // PRIORITAS: Jika report sudah dibuat (auto-send) tanpa awaitingConfirmation, clear draft dan show success
       if (data.reportCreated && data.reportId && !data.awaitingConfirmation && !data.previewMode) {
@@ -249,17 +227,12 @@ export default function ChatWidget() {
           window.dispatchEvent(
             new CustomEvent('report-created', { 
               detail: { 
-                reportId: data.reportId,
-                blockchainTxHash: data.blockchainTxHash 
+                reportId: data.reportId
               } 
             })
           );
           // Scroll ke top dan refresh
           window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-        console.log('✅ [ChatWidget] Report auto-created:', data.reportId);
-        if (data.blockchainTxHash) {
-          console.log('🔐 [ChatWidget] Blockchain hash:', data.blockchainTxHash);
         }
       }
       // SELALU set pendingDraft jika ada reportData (untuk CTA button)
@@ -277,14 +250,6 @@ export default function ChatWidget() {
         };
         
         setPendingDraft(draftData);
-        console.log('✅ [ChatWidget] Draft SET untuk CTA button:', {
-          title: draftData.title,
-          location: draftData.location,
-          hasImage: !!draftData.imageUrl,
-          awaitingConfirmation: data.awaitingConfirmation,
-          previewMode: data.previewMode,
-          reportCreated: data.reportCreated
-        });
         // Auto-scroll ke draft preview setelah 300ms
         setTimeout(() => {
           endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -292,7 +257,6 @@ export default function ChatWidget() {
       } else {
         // Jika tidak ada reportData, clear draft
         setPendingDraft(null);
-        console.log('❌ [ChatWidget] Tidak ada reportData, draft cleared');
       }
       
       // Jika ada reportData tapi belum auto-create (fallback manual)
@@ -301,13 +265,11 @@ export default function ChatWidget() {
           new CustomEvent('chat-report-data', { detail: data.reportData })
         );
       }
-    } catch (err: any) {
-      const errorMsg = 'Gagal membuat laporan. Silakan coba lagi.';
+    } catch {
       setMessages([
         ...next,
-        createMessage({ role: 'assistant' as const, content: 'Maaf, terjadi kendala. Silakan coba lagi nanti.' }),
+        createMessage({ role: 'assistant' as const, content: 'Maaf, asisten sedang tidak bisa menjawab. Anda tetap bisa mengirim laporan lewat formulir.', keFormulir: true }),
       ]);
-      showError(errorMsg);
     } finally {
       setLoading(false);
     }
@@ -324,7 +286,8 @@ export default function ChatWidget() {
         location: pendingDraft.location,
         category: pendingDraft.category,
         urgency: pendingDraft.urgency,
-        imageUrl: pendingDraft.imageUrl
+        imageUrl: pendingDraft.imageUrl,
+        isSensitive: pendingDraft.isSensitive // draf bertanda rahasia harus terkirim sebagai rahasia
       });
       
       // Tambahkan pesan konfirmasi ke chat
@@ -344,16 +307,11 @@ export default function ChatWidget() {
           window.dispatchEvent(
             new CustomEvent('report-created', { 
               detail: { 
-                reportId: data.id,
-                blockchainTxHash: data.blockchain_tx_hash || data.blockchainTxHash 
+                reportId: data.id
               } 
             })
           );
           window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-        console.log('✅ Report created via button:', data.id);
-        if (data.blockchain_tx_hash || data.blockchainTxHash) {
-          console.log('🔐 Blockchain hash:', data.blockchain_tx_hash || data.blockchainTxHash);
         }
       }
     } catch (err: any) {
@@ -546,6 +504,15 @@ export default function ChatWidget() {
                         >
                           {m.content}
                         </ReactMarkdown>
+                        {m.keFormulir && (
+                          <a
+                            href="/dashboard#formulir"
+                            onClick={() => setOpen(false)}
+                            className="inline-block mt-2 px-3 py-2 rounded-lg bg-blue-700 text-white font-semibold hover:bg-blue-800"
+                          >
+                            Buka formulir
+                          </a>
+                        )}
                       </div>
                     ) : (
                       <div className="space-y-2">

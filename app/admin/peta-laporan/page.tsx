@@ -151,10 +151,8 @@ export default function PetaLaporanPage() {
     const fetchRwList = async () => {
       try {
         const { data } = await api.get('/reports/stats/rw-list');
-        console.log('[PetaLaporan] RW List response:', data);
         if (data && data.rwList) {
           setRwList(data.rwList);
-          console.log('[PetaLaporan] RW List set:', data.rwList);
         } else {
           console.warn('[PetaLaporan] RW List is empty or undefined');
           setRwList([]);
@@ -793,6 +791,55 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
   }, [selectedBoundaryInfo, getBoundaryColors]);
 
   // Map Component
+  const mapOptions = useMemo(() => {
+    const options: google.maps.MapOptions = {
+        disableDefaultUI: false,
+        zoomControl: true,
+        streetViewControl: false,
+        mapTypeControl: true,
+        fullscreenControl: true,
+        styles: [
+          {
+            featureType: 'poi',
+            elementType: 'labels',
+            stylers: [{ visibility: 'off' }]
+          }
+      ],
+    };
+
+    // Untuk superadmin, tidak ada batasan peta (bebas zoom dan pan ke mana saja)
+    // Untuk role lain, gunakan boundary RT/RW jika ada, kalau tidak pakai batas global Cipete
+    if (!isSuperAdmin) {
+      const effectiveBounds = boundaryRestriction || CIPETE_BOUNDS;
+      if (effectiveBounds) {
+        options.restriction = {
+          latLngBounds: effectiveBounds,
+          strictBounds: true,
+        };
+        if (restrictedZoomRange) {
+          options.minZoom = restrictedZoomRange.minZoom;
+          options.maxZoom = restrictedZoomRange.maxZoom;
+        }
+      }
+    }
+    // Superadmin: tidak ada restriction, bebas zoom dan pan
+    return options;
+  }, [boundaryRestriction, restrictedZoomRange, isSuperAdmin]);
+
+  const handleZoomChanged = useCallback(() => {
+    // Superadmin tidak ada batasan zoom
+    if (isSuperAdmin) return;
+    
+    if (!mapRef.current || !restrictedZoomRange) return;
+    const currentZoom = mapRef.current.getZoom();
+    if (typeof currentZoom !== 'number') return;
+    if (currentZoom < restrictedZoomRange.minZoom) {
+      mapRef.current.setZoom(restrictedZoomRange.minZoom);
+    } else if (currentZoom > restrictedZoomRange.maxZoom) {
+      mapRef.current.setZoom(restrictedZoomRange.maxZoom);
+    }
+  }, [isSuperAdmin, restrictedZoomRange]);
+
   const MapComponent = () => {
     if (loadError) {
       return (
@@ -818,67 +865,6 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
 
     const showAllBoundaries = isGlobalSuperAdminView && allBoundaries.length > 0;
 
-    const mapOptions = useMemo(() => {
-      const options: google.maps.MapOptions = {
-          disableDefaultUI: false,
-          zoomControl: true,
-          streetViewControl: false,
-          mapTypeControl: true,
-          fullscreenControl: true,
-          styles: [
-            {
-              featureType: 'poi',
-              elementType: 'labels',
-              stylers: [{ visibility: 'off' }]
-            }
-        ],
-      };
-
-      // Untuk superadmin, tidak ada batasan peta (bebas zoom dan pan ke mana saja)
-      // Untuk role lain, gunakan boundary RT/RW jika ada, kalau tidak pakai batas global Cipete
-      if (!isSuperAdmin) {
-        const effectiveBounds = boundaryRestriction || CIPETE_BOUNDS;
-        if (effectiveBounds) {
-          options.restriction = {
-            latLngBounds: effectiveBounds,
-            strictBounds: true,
-          };
-          if (restrictedZoomRange) {
-            options.minZoom = restrictedZoomRange.minZoom;
-            options.maxZoom = restrictedZoomRange.maxZoom;
-          }
-        }
-      }
-      // Superadmin: tidak ada restriction, bebas zoom dan pan
-      return options;
-    }, [boundaryRestriction, restrictedZoomRange]);
-
-    const handleZoomChanged = useCallback(() => {
-      // Superadmin tidak ada batasan zoom
-      if (isSuperAdmin) return;
-      
-      if (!mapRef.current || !restrictedZoomRange) return;
-      const currentZoom = mapRef.current.getZoom();
-      if (typeof currentZoom !== 'number') return;
-      if (currentZoom < restrictedZoomRange.minZoom) {
-        mapRef.current.setZoom(restrictedZoomRange.minZoom);
-      } else if (currentZoom > restrictedZoomRange.maxZoom) {
-        mapRef.current.setZoom(restrictedZoomRange.maxZoom);
-      }
-    }, [isSuperAdmin, restrictedZoomRange]);
-
-    // Handler untuk zoom changed - hanya untuk restricted zoom, TIDAK sync state
-    const handleZoomChangedWithSync = useCallback(() => {
-      handleZoomChanged();
-      // Jangan sync state - ini akan menyebabkan re-render dan kedip-kedip
-    }, [handleZoomChanged]);
-
-    // Handler untuk center changed - kosongkan, TIDAK sync state
-    const handleCenterChanged = useCallback(() => {
-      // Jangan sync state - ini akan menyebabkan re-render dan kedip-kedip
-      // State hanya di-update oleh useEffect yang mengubah center/zoom secara programmatic
-    }, []);
-
     return (
       <GoogleMap
         mapContainerStyle={containerStyle}
@@ -887,8 +873,7 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
         onClick={handleMapClick}
         onLoad={handleMapLoad}
         onUnmount={handleMapUnmount}
-        onZoomChanged={handleZoomChangedWithSync}
-        onCenterChanged={handleCenterChanged}
+        onZoomChanged={handleZoomChanged}
         options={mapOptions}
       >
         {/* Parent RW boundary */}

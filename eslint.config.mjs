@@ -5,6 +5,8 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // Kode lama memakai any di banyak tempat; peringatan supaya kode baru tidak ikut.
+  { rules: { "@typescript-eslint/no-explicit-any": "warn" } },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
@@ -12,6 +14,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Paket sendiri (CommonJS), bukan bagian aplikasi Next.
+    "backend/**",
+    "blockchain/**",
+    "laporin_app/**",
+    ".claude/**",
   ]),
 ]);
 

@@ -58,8 +58,7 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY;
 try {
   if (GROQ_API_KEY && GROQ_API_KEY.trim() !== '') {
     const Groq = require('groq-sdk');
-    groq = new Groq({ apiKey: GROQ_API_KEY.trim() });
-    console.log('✅ Groq AI (FREE) initialized successfully');
+    groq = new Groq({ apiKey: GROQ_API_KEY.trim(), timeout: 10000, maxRetries: 0 });
   } else {
     console.warn('⚠️ GROQ_API_KEY not set - Get free API key at https://console.groq.com');
   }
@@ -70,6 +69,12 @@ try {
 
 // OpenAI di-skip, pakai Groq saja (GRATIS)
 // FAQ statis dihapus - semua pertanyaan akan di-handle oleh AI dengan konteks lengkap
+
+/** Yang disimpan di log percakapan: teks tanpa data pribadi, tidak pernah foto. */
+const untukLog = (messages) => (Array.isArray(messages) ? messages : []).slice(-12)
+  .map((m) => ({ role: m?.role === 'assistant' ? 'assistant' : 'user', content: redactPII(String(m?.content ?? '').slice(0, 4000)) }));
+
+const MODEL_MATI = 'Maaf, asisten sedang tidak bisa menjawab. Anda tetap bisa mengirim laporan lewat formulir di halaman Dashboard.';
 
 async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
   // VALIDASI: Hanya role "warga" yang bisa membuat laporan
@@ -401,7 +406,6 @@ router.post('/', authenticate, async (req, res) => {
     // Sesi baru jika: newSession = true ATAU messages.length <= 1 (hanya initial message)
     const isNewSession = newSession || messages.length <= 1;
     if (isNewSession) {
-      console.log('🔄 Sesi baru terdeteksi - reset draft untuk user:', idUser);
       daftarDraftLaporan.delete(idUser);
     }
     
@@ -410,14 +414,12 @@ router.post('/', authenticate, async (req, res) => {
     if (latitude && longitude) {
       try {
         const { reverseGeocode, reverseGeocodeOSM } = require('../services/geocodingService');
-        console.log('📍 GPS location detected:', { latitude, longitude });
         // Coba Google Maps dulu, fallback ke OSM
         gpsLocation = await reverseGeocode(latitude, longitude);
         if (!gpsLocation) {
           gpsLocation = await reverseGeocodeOSM(latitude, longitude);
         }
         if (gpsLocation) {
-          console.log('✅ Location extracted from GPS:', gpsLocation);
         } else {
           console.warn('⚠️ Failed to extract location from GPS');
         }
@@ -558,9 +560,6 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
       // 2. Jika AI confidence > 0.7 → gunakan hasil AI
       if (aiResult && aiResult.confidence > 0.7) {
         intent = aiResult;
-        if (process.env.NODE_ENV === 'development') {
-          console.log('🤖 AI NLP Intent (confidence > 0.7):', intent);
-        }
       } else {
         // 3. Jika AI tidak yakin atau gagal → fallback ke keyword-based
         const keywordResult = detectIntent(pesanUserTerakhir);
@@ -571,15 +570,9 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
             ...aiResult,
             confidence: Math.min(0.95, (aiResult.confidence + keywordResult.confidence) / 2 + 0.1)
           };
-          if (process.env.NODE_ENV === 'development') {
-            console.log('✅ AI + Keyword setuju, boosted confidence:', intent);
-          }
         } else {
           // Jika berbeda, prioritaskan keyword untuk keamanan (lebih konservatif)
           intent = keywordResult;
-          if (process.env.NODE_ENV === 'development') {
-            console.log('🔍 Keyword-based Intent (AI tidak yakin atau berbeda):', intent);
-          }
         }
       }
     } catch (error) {
@@ -596,20 +589,12 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
     const draftTertunda = ambilDraftTertunda(idUser);
    
     // Log untuk debugging
-    if (draftTertunda) {
-      console.log('📋 Draft ditemukan untuk user:', idUser, {
-        title: draftTertunda.reportData?.title,
-        location: draftTertunda.reportData?.location,
-        hasImage: !!draftTertunda.reportData?.imageUrl
-      });
-    }
     // PENTING: Cek apakah ada draft yang menunggu foto (pendingPhoto)
     const draftPendingPhoto = draftTertunda && draftTertunda.reportData?.pendingPhoto;
     const hasImageInMessage = messages[messages.length - 1]?.imageUrl || messages[messages.length - 1]?.image_url;
    
     // Jika ada draft yang menunggu foto DAN user kirim foto, gabungkan foto dengan draft
     if (draftPendingPhoto && hasImageInMessage) {
-      console.log('📷 User mengirim foto untuk draft yang menunggu foto');
      
       const imageUrl = messages[messages.length - 1]?.imageUrl || messages[messages.length - 1]?.image_url;
       const reportDataDenganFoto = {
@@ -628,7 +613,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
           data: {
             userId: idUser,
             userRole: roleUser,
-            messages: messages,
+            messages: untukLog(messages),
             detectedIntent: 'CREATE_REPORT',
             aiModelUsed: 'rule-based',
             responseTimeMs: waktuRespon
@@ -667,18 +652,9 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
     // Jika ada laporan baru di pesan (masalah + lokasi + request) ATAU ada gambar dengan request, ini adalah LAPORAN BARU, bukan konfirmasi
     const isNewReport = hasNewReportInMessage || (hasImageInMessage && /(buatin|buatkan|bikin|tolong buat|bisa buat|minta buat|laporan|report)/i.test(pesanUserTerakhir));
    
-    console.log('🔍 Cek konfirmasi vs laporan baru:', {
-      pesan: pesanUserTerakhir.substring(0, 100),
-      isKonfirmasi: polaKonfirmasi.test(pesanKecil),
-      isNewReport,
-      hasNewReportInMessage,
-      hasImageInMessage,
-      draftAda: !!draftTertunda
-    });
    
     if (polaKonfirmasi.test(pesanKecil) && !isNewReport && draftTertunda) {
       // HANYA jika ini benar-benar konfirmasi (tidak ada laporan baru di pesan DAN draft sudah ada)
-      console.log('✅ Konfirmasi terdeteksi (bukan laporan baru, draft ada):', pesanKecil);
      
       // PERBAIKAN: Cek apakah draft sudah pernah dikirim (prevent duplicate)
       if (!draftTertunda.reportData) {
@@ -687,11 +663,6 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
         });
       }
      
-      console.log('✅ Mengirim draft laporan (konfirmasi user):', {
-        title: draftTertunda.reportData?.title,
-        location: draftTertunda.reportData?.location,
-        hasImage: !!draftTertunda.reportData?.imageUrl
-      });
       
       // Hapus draft SEBELUM membuat laporan untuk mencegah duplikasi
       const reportDataToCreate = draftTertunda.reportData;
@@ -732,7 +703,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
           data: {
             userId: idUser,
             userRole: roleUser,
-            messages: messages,
+            messages: untukLog(messages),
             detectedIntent: 'CANCEL_DRAFT',
             aiModelUsed: modelAIDigunakan,
             responseTimeMs: waktuRespon
@@ -765,7 +736,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
               data: {
                 userId: idUser,
                 userRole: roleUser,
-                messages: messages,
+                messages: untukLog(messages),
                 detectedIntent: 'ASK_STATS',
                 aiModelUsed: 'rule-based',
                 responseTimeMs: waktuRespon
@@ -793,7 +764,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
               data: {
                 userId: idUser,
                 userRole: roleUser,
-                messages: messages,
+                messages: untukLog(messages),
                 detectedIntent: 'ASK_STATS',
                 aiModelUsed: 'rule-based',
                 responseTimeMs: waktuRespon
@@ -821,7 +792,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
             data: {
               userId: idUser,
               userRole: roleUser,
-              messages: messages,
+              messages: untukLog(messages),
               detectedIntent: 'ASK_STATS',
               aiModelUsed: 'rule-based',
               responseTimeMs: waktuRespon
@@ -855,7 +826,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
             data: {
               userId: idUser,
               userRole: roleUser,
-              messages: messages,
+              messages: untukLog(messages),
               detectedIntent: 'ASK_STATS',
               aiModelUsed: 'rule-based',
               responseTimeMs: waktuRespon
@@ -882,7 +853,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
             data: {
               userId: idUser,
               userRole: roleUser,
-              messages: messages,
+              messages: untukLog(messages),
               detectedIntent: 'ASK_STATS',
               aiModelUsed: 'rule-based',
               responseTimeMs: waktuRespon
@@ -910,7 +881,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
             data: {
               userId: idUser,
               userRole: roleUser,
-              messages: messages,
+              messages: untukLog(messages),
               detectedIntent: 'ASK_STATS',
               aiModelUsed: 'rule-based',
               responseTimeMs: waktuRespon
@@ -944,7 +915,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
           data: {
             userId: idUser,
             userRole: roleUser,
-            messages: messages,
+            messages: untukLog(messages),
             detectedIntent: 'ASK_CAPABILITY',
             aiModelUsed: 'rule-based',
             responseTimeMs: waktuRespon
@@ -979,7 +950,7 @@ Ada yang bisa saya bantu?`;
             data: {
               userId: idUser,
               userRole: roleUser,
-              messages: messages,
+              messages: untukLog(messages),
               detectedIntent: 'ASK_IDENTITY',
               aiModelUsed: 'rule-based',
               responseTimeMs: waktuRespon
@@ -1001,7 +972,7 @@ Ada yang bisa saya bantu?`;
           data: {
             userId: idUser,
             userRole: roleUser,
-            messages: messages,
+            messages: untukLog(messages),
             detectedIntent: 'ASK_IDENTITY',
             aiModelUsed: 'rule-based',
             responseTimeMs: waktuResponUser
@@ -1047,7 +1018,7 @@ Ada yang bisa saya bantu?`;
               data: {
                 userId: idUser,
                 userRole: roleUser,
-                messages: messages,
+                messages: untukLog(messages),
                 detectedIntent: 'ASK_HELP',
                 aiModelUsed: 'rule-based',
                 responseTimeMs: waktuRespon
@@ -1090,7 +1061,7 @@ Ada yang bisa saya bantu?`;
               data: {
                 userId: idUser,
                 userRole: roleUser,
-                messages: messages,
+                messages: untukLog(messages),
                 detectedIntent: 'ASK_HELP',
                 aiModelUsed: 'rule-based',
                 responseTimeMs: waktuRespon
@@ -1122,7 +1093,7 @@ Ada yang bisa saya bantu?`;
    
     // Deteksi masalah yang lebih lengkap (termasuk serpihan kaca, tawuran, bansos, dll)
     const hasProblemKeyword = /(lampu|jalan|got|selokan|rusak|mati|bocor|mampet|masalah|pohon|runtuh|tumbang|roboh|mengganggu|ganggu|perbaiki|tolong perbaiki|ada masalah|menggangu aktivitas|serpihan|kaca|beling|pecahan|tawuran|perkelahian|kejahatan|pencurian|vandalisme|sampah|menumpuk|banjir|kebocoran|kebakaran|darurat|bahaya|mengancam|terdapat|ada|bansos|sembako|bantuan|belum.*diterima|belum.*dapet|tidak.*diterima|tidak.*dapet|knp.*blm|kenapa.*belum|ingin.*melapor|mau.*lapor|tolong.*lapor|butuh.*lapor|perlu.*lapor)/i.test(lastUserMsg);
-    const hasLocationKeyword = /(di|dekat|depan|blok|jalan|jl|rt|rw|portal|pos|itu|ini|situ|area|lapangan|taman|basket|sigma|futsal|depan|belakang|samping|sekitar|nomor|no|cihuy|blok c)/i.test(lastUserMsg);
+    const hasLocationKeyword = /\b(di|dekat|depan|blok|jalan|jl|rt|rw|portal|pos|area|lapangan|taman|basket|sigma|futsal|depan|belakang|samping|sekitar|nomor|no|cihuy|blok c)(?![a-z])/i.test(lastUserMsg);
     const hasRequestKeyword = /(tolong|bisa|lapor|ingin lapor|minta|perbaiki|tolong perbaiki|buatin laporan|buatkan laporan|kirim|buat|bikin|ingin dibuatkan)/i.test(lastUserMsg);
    
     // JANGAN create report jika:
@@ -1136,15 +1107,6 @@ Ada yang bisa saya bantu?`;
     const hasImageInLastMsg = !!(lastMessageWithImage?.imageUrl || lastMessageWithImage?.image_url);
     const hasImageInPrevMsgs = messages.slice(-3, -1).some(m => m.imageUrl || m.image_url);
    
-    console.log('🔍 Cek gambar:', {
-      hasImageInLastMsg,
-      hasImageInPrevMsgs,
-      lastMessage: lastMessageWithImage ? {
-        hasImageUrl: !!lastMessageWithImage.imageUrl,
-        hasImage_url: !!lastMessageWithImage.image_url,
-        content: lastMessageWithImage.content?.substring(0, 50)
-      } : 'no message'
-    });
    
     // PERBAIKAN: Jangan langsung CREATE_REPORT jika informasi kurang lengkap
     // Harus ada MASALAH + LOKASI + REQUEST yang jelas, atau eksplisit "buat laporan"
@@ -1206,7 +1168,7 @@ Ada yang bisa saya bantu?`;
             data: {
               userId: idUser,
               userRole: roleUser,
-              messages: messages,
+              messages: untukLog(messages),
               detectedIntent: 'CREATE_REPORT',
               aiModelUsed: 'clarification',
               responseTimeMs: waktuRespon
@@ -1246,7 +1208,7 @@ Ada yang bisa saya bantu?`;
             data: {
               userId: idUser,
               userRole: roleUser,
-              messages: messages,
+              messages: untukLog(messages),
               detectedIntent: 'CREATE_REPORT',
               aiModelUsed: 'access-denied',
               responseTimeMs: waktuRespon
@@ -1413,7 +1375,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 max_tokens: 500,
               });
               aiResponse = completion.choices?.[0]?.message?.content || '';
-              console.log('✅ Groq generated report data successfully');
             } catch (groqError) {
               console.error('❌ Groq API error:', groqError.message);
               // Groq failed, will use manual fallback
@@ -1558,7 +1519,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
                 ).join(' ');
                 finalLocation = `Jl ${namaJalanFormatted} No ${nomor}` + (user.rt_rw ? `, ${user.rt_rw}` : '');
-                console.log('📍 Location extracted from message (post-processing):', finalLocation);
               }
             } else {
               // Pattern 2: "jl [multiple words] blok [x] nomor [angka]" - cek di lastUserMsg dulu
@@ -1586,7 +1546,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   }
                   if (nomor) locationParts.push(`No ${nomor}`);
                   finalLocation = locationParts.join(', ') + (user.rt_rw ? `, ${user.rt_rw}` : '');
-                  console.log('📍 Location extracted from message (post-processing full):', finalLocation);
                 }
               } else {
                 // Fallback ke RT/RW jika tidak ada lokasi spesifik
@@ -1598,13 +1557,12 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           // FINAL VALIDATION: Pastikan location tidak pernah "Alamat" atau "[alamat]"
           const finalLocationPatterns = ['alamat', 'lokasi', 'tempat', 'tidak disebutkan', 'unknown', '\\[alamat\\]', '\\[lokasi\\]'];
           const isFinalLocationGeneric = finalLocationPatterns.some(pattern => {
-            const regex = new RegExp(pattern.replace(/\\/g, ''), 'i');
+            const regex = new RegExp(pattern, 'i');
             return regex.test(finalLocation);
           });
          
           if (isFinalLocationGeneric || finalLocation.toLowerCase() === 'alamat' || finalLocation.toLowerCase().includes('[alamat]')) {
             // Jika masih generic, coba extract sekali lagi dari lastUserMsg dengan lebih agresif
-            console.log('⚠️ Location masih generic, coba extract lagi dengan lebih agresif');
            
             // PRIORITAS 1: Pattern khusus untuk "di jl [nama jalan]" atau "jl [nama jalan]"
             // PERBAIKAN: Pattern lebih spesifik untuk menangkap nama jalan setelah "jl"
@@ -1625,7 +1583,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
              
               // Validasi: nama jalan harus lebih dari 1 karakter dan bukan kata generic
               if (namaJalan && namaJalan.length > 1 && !finalLocationPatterns.some(p => {
-                const regex = new RegExp(p.replace(/\\/g, ''), 'i');
+                const regex = new RegExp(p, 'i');
                 return regex.test(namaJalan);
               })) {
                 const namaJalanFormatted = namaJalan.split(/\s+/).map(word =>
@@ -1633,7 +1591,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 ).join(' ');
                 finalLocation = `Jl ${namaJalanFormatted}`;
                 finalLocation += user.rt_rw ? `, ${user.rt_rw}` : '';
-                console.log('✅ Location extracted dengan pattern jl khusus:', finalLocation);
               }
             }
            
@@ -1645,7 +1602,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                
                 // Validasi: loc harus lebih dari 1 karakter dan bukan kata generic
                 if (loc && loc.length > 1 && !finalLocationPatterns.some(p => {
-                  const regex = new RegExp(p.replace(/\\/g, ''), 'i');
+                  const regex = new RegExp(p, 'i');
                   return regex.test(loc);
                 })) {
                   const locFormatted = loc.split(/\s+/).map(word =>
@@ -1653,7 +1610,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   ).join(' ');
                   finalLocation = locFormatted;
                   finalLocation += user.rt_rw ? `, ${user.rt_rw}` : '';
-                  console.log('✅ Location extracted dengan pattern agresif:', finalLocation);
                 }
               }
             }
@@ -1668,7 +1624,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   const nlpLocation = intent.entities.location.trim();
                   // Validasi: location dari NLP harus lebih dari 1 karakter dan bukan generic
                   if (nlpLocation && nlpLocation.length > 1 && !finalLocationPatterns.some(p => {
-                    const regex = new RegExp(p.replace(/\\/g, ''), 'i');
+                    const regex = new RegExp(p, 'i');
                     return regex.test(nlpLocation);
                   })) {
                     // Format location dari NLP (bisa "jl digidaw" atau "digidaw")
@@ -1682,24 +1638,21 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                     ).join(' ');
                     finalLocation = formattedLocation;
                     finalLocation += user.rt_rw ? `, ${user.rt_rw}` : '';
-                    console.log('✅ Location extracted dari NLP entities:', finalLocation);
                   }
                 }
               } catch (err) {
                 // Intent mungkin tidak tersedia di scope ini, skip
-                console.log('⚠️ Intent tidak tersedia untuk NLP entities fallback');
               }
             }
            
             // Jika masih generic setelah semua usaha, gunakan RT/RW
             const stillGenericAfterAggressive = finalLocationPatterns.some(pattern => {
-              const regex = new RegExp(pattern.replace(/\\/g, ''), 'i');
+              const regex = new RegExp(pattern, 'i');
               return regex.test(finalLocation);
             });
            
             if (stillGenericAfterAggressive || finalLocation.toLowerCase() === 'alamat' || finalLocation.toLowerCase().includes('[alamat]')) {
               finalLocation = user.rt_rw || 'Lokasi tidak disebutkan';
-              console.log('⚠️ Location fallback ke RT/RW setelah semua usaha:', finalLocation);
             }
           }
          
@@ -1710,14 +1663,12 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             finalLocation.toLowerCase().includes('[alamat]') ||
             (finalLocation.toLowerCase().includes('alamat') && !finalLocation.toLowerCase().includes('jalan'))
           )) {
-            console.log('🚨 CRITICAL: finalLocation masih "Alamat", force replace dengan RT/RW');
             finalLocation = user.rt_rw || 'Lokasi tidak disebutkan';
           }
          
           // PRIORITAS: Gunakan GPS location jika tersedia (lebih akurat)
           if (gpsLocation) {
             reportData.location = gpsLocation + (user.rt_rw ? `, ${user.rt_rw}` : '');
-            console.log('✅ Using GPS location:', reportData.location);
           } else {
             reportData.location = finalLocation;
           }
@@ -1728,7 +1679,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             reportData.location.toLowerCase().includes('[alamat]') ||
             (reportData.location.toLowerCase().includes('alamat') && !reportData.location.toLowerCase().includes('jalan'))
           )) {
-            console.log('🚨 CRITICAL: reportData.location masih "Alamat" setelah assign, force replace');
             reportData.location = user.rt_rw || 'Lokasi tidak disebutkan';
           }
           // Cek apakah ini benar-benar laporan atau hanya ucapan (terima kasih, dll)
@@ -1758,54 +1708,8 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           // Note: lastMessageWithImage, hasImageInLast, hasImageInPrev, hasImage, messageWithImage sudah dideklarasikan di atas (line 697-701)
           if (hasImage && messageWithImage) {
             reportData.imageUrl = messageWithImage.imageUrl || messageWithImage.image_url;
-            console.log('📷 Image ditemukan dan ditambahkan ke reportData:', !!reportData.imageUrl);
           }
-          // VALIDASI FOTO: Jika laporan dibuat TANPA foto, minta foto terlebih dahulu
           const hasValidTitle = reportData.title && reportData.title.length > 3;
-          if (hasValidTitle && !hasImage) {
-            // Ada laporan yang valid tapi TIDAK ada foto - minta foto terlebih dahulu
-            console.log('⚠️ Laporan valid tapi TIDAK ada foto, minta foto terlebih dahulu');
-           
-            // Simpan draft sementara untuk konteks (tapi jangan tampilkan ke user)
-            simpanDraftTertunda(idUser, {
-              ...reportData,
-              pendingPhoto: true, // Flag bahwa ini menunggu foto
-              originalMessage: lastUserMsg
-            });
-           
-            // Catat percakapan
-            const waktuRespon = Date.now() - waktuMulai;
-            try {
-              await prisma.chatbotConversation.create({
-                data: {
-                  userId: idUser,
-                  userRole: roleUser,
-                  messages: messages,
-                  detectedIntent: 'CREATE_REPORT',
-                  aiModelUsed: modelAIDigunakan,
-                  responseTimeMs: waktuRespon
-                }
-              });
-            } catch (errorLog) {
-              console.error('⚠️ Failed to log conversation:', errorLog.message);
-            }
-           
-            // Minta foto dengan pesan yang ramah
-            const balasanMintaFoto = `Baik ${userTerformat.name}! 😊 Saya sudah memahami laporan Anda:\n\n` +
-              `📝 **${reportData.title}**\n` +
-              `📍 **Lokasi:** ${reportData.location}\n\n` +
-              `📷 **Untuk melengkapi laporan, mohon kirimkan foto bukti masalahnya terlebih dahulu.**\n\n` +
-              `Foto bukti sangat penting untuk membantu pengurus RT/RW memahami kondisi masalah dengan lebih jelas. Setelah foto dikirim, saya akan segera membuatkan draft laporan untuk Anda. 🙏`;
-           
-            return res.json({
-              reply: balasanMintaFoto,
-              awaitingPhoto: true,
-              reportPreview: {
-                title: reportData.title,
-                location: reportData.location
-              }
-            });
-          }
           // Siapkan draft laporan (tidak langsung kirim tanpa konfirmasi)
           // Jalankan hanya jika ada title yang valid ATAU looksLikeReport dengan masalah jelas
           // TAPI JANGAN jika ini pertanyaan kemampuan atau negasi
@@ -1890,7 +1794,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
                 ).join(' ');
                 extractedLocation = `Jl ${namaJalanFormatted} No ${nomor}`;
-                console.log('📍 Location extracted (simple pattern):', extractedLocation);
               }
             }
            
@@ -1920,7 +1823,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   }
                 if (nomor) locationParts.push(`No ${nomor}`);
                 extractedLocation = locationParts.join(', ');
-                  console.log('📍 Location extracted (full pattern):', extractedLocation);
                 }
               }
             }
@@ -1949,7 +1851,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   }
                   if (nomor) locationParts.push(`No ${nomor}`);
                   extractedLocation = locationParts.join(', ');
-                  console.log('📍 Location extracted (alt pattern):', extractedLocation);
                 }
               }
             }
@@ -2096,7 +1997,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 if (geocodeResult) {
                   // Alamat valid, bisa dapat lat/lng untuk validasi lebih lanjut
                   locationValidated = true;
-                  console.log('✅ Location validated via forward geocoding:', geocodeResult.formatted);
                  
                   // Note: RT/RW boundary validation dihapus karena field tidak ada di schema saat ini
                   // Jika diperlukan di masa depan, tambahkan field rtRwLatitude, rtRwLongitude, dll ke schema
@@ -2111,18 +2011,15 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
               }
              
               reportData.location = extractedLocation + (user.rtRw ? `, ${user.rtRw}` : '');
-              console.log('✅ Location set dari extracted:', reportData.location);
             } else if (reportData.location && !isReportDataLocationGeneric &&
                        reportData.location !== 'Lokasi tidak disebutkan' &&
                        reportData.location !== 'Alamat' &&
                        !reportData.location.toLowerCase().includes('alamat') &&
                        !reportData.location.toLowerCase().includes('[alamat]')) {
               // reportData.location sudah valid, tidak perlu diubah
-              console.log('✅ Location sudah valid dari AI:', reportData.location);
             } else {
               // Fallback: gunakan RT/RW atau "Lokasi tidak disebutkan"
               reportData.location = user.rt_rw || 'Lokasi tidak disebutkan';
-              console.log('⚠️ Location fallback ke RT/RW:', reportData.location);
             }
            
             // Simpan warning ke reportData untuk ditampilkan ke user
@@ -2136,7 +2033,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             const isSensitive = detectSensitiveReport(fullMessageText);
             if (isSensitive) {
               reportData.isSensitive = true;
-              console.log('🔒 [Chat] Laporan terdeteksi sebagai SENSITIF/RAHASIA');
             }
           }
          
@@ -2149,7 +2045,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           // PRIORITAS: Gunakan GPS location jika tersedia (lebih akurat)
           if (gpsLocation && (!reportData.location || reportData.location === 'Lokasi tidak disebutkan' || reportData.location === 'Alamat' || reportData.location.toLowerCase() === 'alamat')) {
             reportData.location = gpsLocation + (user.rt_rw ? `, ${user.rt_rw}` : '');
-            console.log('✅ Using GPS location (priority):', reportData.location);
           }
           
           // Cek lokasi valid (bukan generic) - pastikan lokasi sudah di-extract
@@ -2166,7 +2061,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
                 ).join(' ');
                 reportData.location = `Jl ${namaJalanFormatted} No ${nomor}` + (user.rt_rw ? `, ${user.rt_rw}` : '');
-                console.log('📍 Lokasi di-extract dari pesan (simple pattern):', reportData.location);
               }
             } else {
               // Pattern 2: "jl [multiple words] blok [x] nomor [angka]" - PERBAIKAN: tambahkan "nomr", gunakan greedy +
@@ -2188,7 +2082,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   }
                 if (nomor) locationParts.push(`No ${nomor}`);
                   reportData.location = locationParts.join(', ') + (user.rt_rw ? `, ${user.rt_rw}` : '');
-                  console.log('📍 Lokasi di-extract dari pesan (full pattern):', reportData.location);
                 }
               }
             }
@@ -2211,9 +2104,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           if (!reportData.isSensitive) {
             const fullMessageText = `${lastUserMsg} ${reportData.description || ''} ${reportData.title || ''}`;
             reportData.isSensitive = detectSensitiveReport(fullMessageText);
-            if (reportData.isSensitive) {
-              console.log('🔒 [Chat] Laporan terdeteksi sebagai SENSITIF/RAHASIA dari pesan user');
-            }
           }
          
           // Informasi lengkap: title + description + lokasi valid (GPS atau text)
@@ -2226,25 +2116,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           const canAutoSend = mintaKirimLangsung; // HANYA jika user minta kirim langsung
          
           // Log untuk debugging - DETAIL
-          console.log('🔍 Draft creation check:', {
-            mintaKirimLangsung,
-            hasImageInReportData,
-            hasImage: hasImage,
-            hasProblemKeyword,
-            hasLocationKeyword,
-            hasProblemAndLocation,
-            hasValidTitle,
-            hasValidLocation,
-            hasValidDescription,
-            informasiLengkap,
-            willAutoSend: canAutoSend,
-            willCreateDraft: !canAutoSend,
-            imageUrl: reportData.imageUrl ? 'present' : 'missing',
-            location: reportData.location,
-            title: reportData.title,
-            description: reportData.description?.substring(0, 50) + '...',
-            lastUserMsg: lastUserMsg.substring(0, 100)
-          });
          
           // PERBAIKAN: JANGAN create report jika ini pertanyaan kemampuan, negasi, atau user belum memberikan informasi lengkap
           // Skip jika:
@@ -2252,12 +2123,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           // 2. Ada negasi (belum minta, tidak minta, saya belum, dll)
           // 3. Informasi tidak lengkap (tidak ada masalah + lokasi + request)
           if (isQuestion || hasNegation || !informasiLengkap) {
-            console.log('⚠️ Skip draft creation:', {
-              isQuestion,
-              hasNegation,
-              informasiLengkap,
-              reason: isQuestion ? 'pertanyaan kemampuan' : hasNegation ? 'ada negasi' : 'informasi tidak lengkap'
-            });
             // Lanjut ke AI general response tanpa membuat draft
           } else {
             try {
@@ -2276,7 +2141,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 // SELALU BUAT DRAFT DULU - user harus konfirmasi via button
                 // Auto-send HANYA jika user eksplisit minta "kirim langsung"
                 if (canAutoSend && mintaKirimLangsung) {
-                  console.log('🚀 AUTO-SEND (user minta kirim langsung)');
                  
                   // Pastikan description ada (jika belum ada, gunakan pesan user)
                   if (!reportData.description || reportData.description.length < 5) {
@@ -2293,7 +2157,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                       data: {
                         userId: idUser,
                         userRole: roleUser,
-                        messages: messages,
+                        messages: untukLog(messages),
                         detectedIntent: intentTerdeteksi || 'CREATE_REPORT',
                         aiModelUsed: modelAIDigunakan,
                         responseTimeMs: waktuRespon
@@ -2316,27 +2180,13 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 }
                
                 // SELALU BUAT DRAFT - user harus konfirmasi via button
-                console.log('📋 Creating draft (user harus konfirmasi via button)', {
-                  title: reportData.title,
-                  location: reportData.location,
-                  hasImage: !!reportData.imageUrl,
-                  hasValidTitle,
-                  hasValidLocation,
-                  hasImageInReportData
-                });
                
                 // Pastikan imageUrl tersimpan di draft
                 if (hasImage && messageWithImage && !reportData.imageUrl) {
                   reportData.imageUrl = messageWithImage.imageUrl || messageWithImage.image_url;
-                  console.log('📷 Menambahkan imageUrl ke draft:', !!reportData.imageUrl);
                 }
                
                 simpanDraftTertunda(idUser, reportData);
-                console.log('💾 [Chat] Draft disimpan untuk userId:', idUser, {
-                  title: reportData.title,
-                  location: reportData.location,
-                  hasImage: !!reportData.imageUrl
-                });
                 // Catat percakapan untuk training data
                 const waktuResponDraft = Date.now() - waktuMulai;
                 try {
@@ -2344,7 +2194,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                     data: {
                       userId: idUser,
                       userRole: roleUser,
-                      messages: messages,
+                      messages: untukLog(messages),
                       detectedIntent: intentTerdeteksi || 'CREATE_REPORT',
                       aiModelUsed: modelAIDigunakan,
                       responseTimeMs: waktuResponDraft
@@ -2354,20 +2204,9 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   console.error('⚠️ Failed to log conversation:', errorLog.message);
                 }
                 // Response singkat untuk draft - SELALU sertakan reportData untuk CTA button
-                console.log('📤 [Chat] Mengirim response draft dengan CTA button:', {
-                  hasReportData: !!reportData,
-                  title: reportData.title,
-                  location: reportData.location,
-                  hasImage: !!reportData.imageUrl,
-                  userId: idUser
-                });
                
                 // Verifikasi draft tersimpan
                 const draftVerifikasi = ambilDraftTertunda(idUser);
-                console.log('✅ [Chat] Verifikasi draft tersimpan:', {
-                  hasDraft: !!draftVerifikasi,
-                  draftTitle: draftVerifikasi?.reportData?.title
-                });
                
                 // Tambahkan info sensitif jika laporan terdeteksi sebagai sensitif
                 let replyMessage = `Baik ${userTerformat.name}! 😊 Saya sudah membuatkan draft laporan untuk Anda:\n\n` +
@@ -2393,7 +2232,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
               // PRIORITAS: Jika ada GPS location + masalah + request, langsung buat draft
               if ((hasImageInReportData && hasProblemKeyword && (hasLocationKeyword || hasLocationFromGPS) && hasRequestKeyword && (hasValidLocation || hasLocationFromGPS) && !isQuestion && !hasNegation) ||
                   (hasProblemKeyword && hasLocationFromGPS && hasRequestKeyword && !isQuestion && !hasNegation)) {
-                console.log('📋 Membuat draft meskipun title belum perfect (ada gambar + masalah + lokasi + request)');
                
                 // Buat title sederhana dari masalah
                 if (!reportData.title || reportData.title.length <= 3) {
@@ -2413,7 +2251,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 // PRIORITAS: Gunakan GPS location jika tersedia
                 if (gpsLocation && (!reportData.location || reportData.location === 'Lokasi tidak disebutkan' || reportData.location === 'Alamat')) {
                   reportData.location = gpsLocation + (user.rt_rw ? `, ${user.rt_rw}` : '');
-                  console.log('✅ Using GPS location for draft:', reportData.location);
                 }
                
                 // Simpan draft
@@ -2426,7 +2263,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                     data: {
                       userId: idUser,
                       userRole: roleUser,
-                      messages: messages,
+                      messages: untukLog(messages),
                       detectedIntent: 'CREATE_REPORT',
                       aiModelUsed: 'rule-based',
                       responseTimeMs: waktuResponDraft
@@ -2457,17 +2294,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
               }
              
               // Jika tidak ada gambar + masalah + lokasi, skip dan lanjut ke AI chat
-              console.log('⚠️ Report tidak dibuat, lanjut ke AI general chat:', {
-                shouldSkipCreateReport,
-                hasValidTitle,
-                hasClearProblem,
-                looksLikeReport,
-                hasExplicitCreateRequest,
-                prevMessagesHaveProblem,
-                hasImageInReportData,
-                hasProblemKeyword,
-                hasLocationKeyword
-              });
               }
             } catch (aiError) {
               // Fallback jika AI error - lanjut ke AI general chat atau manual fallback
@@ -2524,11 +2350,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           }
         ];
        
-        console.log('📤 Sending to Groq:', {
-          messagesCount: pesanAI.length,
-          lastUserMessage: promptUser.substring(0, 100),
-          systemPromptLength: promptSistem.content.length
-        });
        
         const hasil = await groq.chat.completions.create({
           model: 'llama-3.1-8b-instant', // Fast & free, active model
@@ -2541,13 +2362,11 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
         });
         balasanAI = hasil.choices?.[0]?.message?.content || '';
         if (balasanAI) {
-          console.log('✅ Groq chat response successful, length:', balasanAI.length);
         } else {
           console.warn('⚠️ Groq returned empty response');
         }
       } catch (errorGroq) {
         console.error('❌ Groq API error:', errorGroq.message);
-        console.error('❌ Groq error details:', JSON.stringify(errorGroq.response || errorGroq, null, 2));
         // Groq failed, will retry with simpler prompt
       }
     }
@@ -2560,7 +2379,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           data: {
             userId: idUser,
             userRole: roleUser,
-            messages: messages,
+            messages: untukLog(messages),
             detectedIntent: intentTerdeteksi || intent.intent || 'GENERAL_CHAT',
             aiModelUsed: modelAIDigunakan,
             responseTimeMs: waktuRespon
@@ -2579,10 +2398,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
         responseData.reportData = draftAI.reportData;
         responseData.previewMode = true;
         responseData.awaitingConfirmation = true;
-        console.log('📋 [Chat] Menyertakan draft reportData dalam AI general response:', {
-          title: draftAI.reportData.title,
-          location: draftAI.reportData.location
-        });
       }
      
       return res.json(responseData);
@@ -2620,14 +2435,13 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
        
         const balasanRetry = hasilRetry.choices?.[0]?.message?.content || '';
         if (balasanRetry) {
-          console.log('✅ Groq retry successful');
           const waktuRespon = Date.now() - waktuMulai;
           try {
             await prisma.chatbotConversation.create({
               data: {
                 userId: idUser,
                 userRole: roleUser,
-                messages: messages,
+                messages: untukLog(messages),
                 detectedIntent: intentTerdeteksi || 'GENERAL_CHAT',
                 aiModelUsed: 'groq-retry',
                 responseTimeMs: waktuRespon
@@ -2646,10 +2460,6 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
             responseData.reportData = draftRetry.reportData;
             responseData.previewMode = true;
             responseData.awaitingConfirmation = true;
-            console.log('📋 [Chat Retry] Menyertakan draft reportData:', {
-              title: draftRetry.reportData.title,
-              location: draftRetry.reportData.location
-            });
           }
          
           return res.json(responseData);
@@ -2666,7 +2476,7 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
         data: {
           userId: idUser,
           userRole: roleUser,
-          messages: messages,
+          messages: untukLog(messages),
           detectedIntent: intentTerdeteksi || 'ERROR',
           aiModelUsed: 'fallback',
           responseTimeMs: waktuRespon
@@ -2678,27 +2488,19 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
    
     // Cek apakah ada draft yang sudah dibuat sebelumnya
     const draftFallback = ambilDraftTertunda(idUser);
-    const responseData = {
-      reply: `Maaf ${userTerformat.name}, terjadi kendala saat memproses permintaan Anda. Silakan coba lagi sebentar atau gunakan fitur di Dashboard untuk akses langsung. Jika masalah berlanjut, hubungi administrator.`
-    };
+    const responseData = { reply: MODEL_MATI, modelMati: true };
    
     // SELALU sertakan reportData jika ada draft
     if (draftFallback && draftFallback.reportData) {
       responseData.reportData = draftFallback.reportData;
       responseData.previewMode = true;
       responseData.awaitingConfirmation = true;
-      console.log('📋 [Chat Fallback] Menyertakan draft reportData:', {
-        title: draftFallback.reportData.title,
-        location: draftFallback.reportData.location
-      });
     }
    
     return res.json(responseData);
   } catch (e) {
     // Jangan gagal total: balas fallback 200 agar UI tetap jalan
     console.error('❌ Chat route error:', e.message);
-    console.error('❌ Error stack:', e.stack);
-    console.error('❌ Request body:', JSON.stringify(req.body, null, 2));
    
     // Coba sekali lagi dengan AI jika masih bisa
     if (groq && req.body?.messages) {
@@ -2721,7 +2523,6 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
        
         const emergencyReply = emergencyResponse.choices?.[0]?.message?.content || '';
         if (emergencyReply) {
-          console.log('✅ Emergency AI response successful');
          
           // Cek apakah ada draft yang sudah dibuat sebelumnya
           const draftEmergency = ambilDraftTertunda(req.user?.userId || idUser);
@@ -2732,10 +2533,6 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
             responseData.reportData = draftEmergency.reportData;
             responseData.previewMode = true;
             responseData.awaitingConfirmation = true;
-            console.log('📋 [Chat Emergency] Menyertakan draft reportData:', {
-              title: draftEmergency.reportData.title,
-              location: draftEmergency.reportData.location
-            });
           }
          
           return res.json(responseData);
@@ -2746,7 +2543,6 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
     }
    
     // Fallback terakhir dengan pesan yang lebih informatif
-    const errorReply = `Maaf, terjadi kendala saat memproses permintaan Anda. Silakan coba lagi atau gunakan fitur di Dashboard. Jika masalah berlanjut, hubungi administrator.`;
    
     // Catat percakapan error
     try {
@@ -2754,7 +2550,7 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
         data: {
           userId: req.user?.userId || null,
           userRole: req.user?.role || 'unknown',
-          messages: req.body?.messages || [],
+          messages: untukLog(req.body?.messages),
           detectedIntent: 'ERROR',
           aiModelUsed: 'error-fallback',
           responseTimeMs: Date.now() - waktuMulai
@@ -2764,7 +2560,7 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. User: ${userTerfo
       // Ignore logging errors
     }
    
-    res.json({ reply: errorReply });
+    res.json({ reply: MODEL_MATI, modelMati: true });
   }
 });
 

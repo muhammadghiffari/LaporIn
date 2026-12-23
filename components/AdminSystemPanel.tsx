@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import api from '@/lib/api';
 import useAuthStore from '@/store/authStore';
+import { ROLE_LABELS } from '@/lib/permissions';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from '@/components/Toast';
 import {
@@ -43,16 +44,6 @@ interface UserRow {
   jenis_kelamin?: string;
   created_at: string;
 }
-
-const ROLE_LABELS: Record<string, string> = {
-  warga: 'Warga',
-  pengurus: 'Pengurus',
-  sekretaris_rt: 'Sekretaris RT',
-  sekretaris: 'Sekretaris',
-  ketua_rt: 'Ketua RT',
-  admin_rw: 'Admin RW',
-  admin: 'Admin Sistem',
-};
 
 export default function AdminSystemPanel() {
   const { user } = useAuthStore();
@@ -119,10 +110,8 @@ export default function AdminSystemPanel() {
       params.set('limit', itemsPerPage.toString());
       params.set('offset', ((page - 1) * itemsPerPage).toString());
       
-      console.log('[Frontend] Fetching users with params:', params.toString());
       const { data } = await api.get(`/auth/users?${params.toString()}`);
       
-      console.log('[Frontend] Received data:', data);
       
       // Handle both array and object response
       if (Array.isArray(data)) {
@@ -131,7 +120,6 @@ export default function AdminSystemPanel() {
       } else if (data && data.data) {
         setUsers(data.data);
         setTotalPages(Math.ceil((data.total || data.data.length) / itemsPerPage) || 1);
-        console.log(`[Frontend] Total users: ${data.total}, Current page: ${data.page}, Users in this page: ${data.data.length}`);
       } else {
         setUsers([]);
         setTotalPages(1);

@@ -14,6 +14,7 @@ export default function Layout({ children }: LayoutProps) {
 
   // Fix hydration mismatch: hanya render setelah client mount
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- menandai sudah di browser
     setMounted(true);
   }, []);
 

@@ -1087,7 +1087,7 @@ export default function DashboardPage() {
               </div>
               <ReportsList filter={isWarga ? {} : undefined} />
             </div>
-            <div>
+            <div id="formulir" className="scroll-mt-20">
               <h2 className="text-2xl font-bold mb-6 text-gray-900">Buat Laporan Baru</h2>
               <CreateReportForm />
             </div>
