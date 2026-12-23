@@ -18,7 +18,9 @@ async function masuk(browser: Browser, akun: string): Promise<Page> {
 
 /** `GAMBAR=1 npm run e2e` memperbarui gambar di README. */
 const gambar = async (page: Page, nama: string) => {
-  if (process.env.GAMBAR) await page.screenshot({ path: `docs/screenshots/${nama}.png` });
+  if (!process.env.GAMBAR) return;
+  await page.waitForTimeout(1000); // animasi selesai
+  await page.screenshot({ path: `docs/screenshots/${nama}.png` });
 };
 
 async function chat(page: Page, pesan: string) {
@@ -46,9 +48,9 @@ test('lapor lewat chat, petugas menindaklanjuti, warga melihat hasilnya, catatan
   await gambar(petugas, 'pengurus');
   await petugas.getByRole('button', { name: 'Mulai proses' }).click();
   // Halaman warga ikut berubah tanpa dimuat ulang.
-  await expect(warga.getByText('Sedang diproses').first()).toBeVisible();
+  await expect(warga.getByText('Sedang diproses', { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await petugas.getByRole('button', { name: 'Tandai selesai' }).click();
-  await expect(warga.getByText('Selesai').first()).toBeVisible();
+  await expect(warga.getByText('Selesai', { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(warga.getByText('sama dengan 3 catatan')).toBeVisible();
   await gambar(warga, 'catatan');
 
@@ -69,4 +71,36 @@ test('model mati: chat mengarahkan ke formulir dan laporan tetap terkirim', asyn
   await warga.getByRole('textbox', { name: 'Lokasi' }).fill('Balai Warga Contoh');
   await warga.getByRole('button', { name: /Kirim Laporan/ }).click();
   await expect(warga.getByRole('link', { name: 'Got mampet dekat balai' }).first()).toBeVisible();
+});
+
+test('ponsel 390 px dan papan ketik: masuk dan melapor tanpa tetikus, tidak ada halaman yang melebar', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  const tab = async (nama: string) => {
+    for (let i = 0; i < 80; i++) {
+      await page.keyboard.press('Tab');
+      const label = await page.evaluate(() => {
+        const e = document.activeElement as HTMLInputElement | null;
+        return e?.labels?.[0]?.innerText || e?.innerText || e?.getAttribute('aria-label') || '';
+      });
+      if (label.trim().startsWith(nama)) return;
+    }
+    throw new Error(`"${nama}" tidak bisa dicapai dengan Tab`);
+  };
+  await page.goto('/login');
+  await tab('Email'); await page.keyboard.type('warga5@example.com');
+  await tab('Password'); await page.keyboard.type(process.env.E2E_PASSWORD!);
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/dashboard');
+  await expect(page.getByLabel('Judul Laporan')).toBeVisible();
+  await tab('Judul Laporan'); await page.keyboard.type('Pagar taman lepas');
+  await tab('Deskripsi'); await page.keyboard.type('Pagar taman bermain lepas dan ujungnya tajam.');
+  await tab('Lokasi'); await page.keyboard.type('Taman Contoh');
+  await tab('Kirim Laporan'); await page.keyboard.press('Enter');
+  await expect(page.getByRole('link', { name: 'Pagar taman lepas' }).first()).toBeVisible();
+
+  for (const alamat of ['/dashboard', '/laporan', '/reports/1', '/pengaturan', '/login', '/register']) {
+    await page.goto(alamat);
+    await page.waitForLoadState('networkidle');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), alamat).toBeLessThanOrEqual(390);
+  }
 });

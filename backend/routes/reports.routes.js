@@ -50,6 +50,9 @@ const formatLaporan = (laporan) => ({
   rt_rw: laporan.user?.rtRw ?? null,
 });
 
+const KATEGORI = ['infrastruktur', 'sosial', 'administrasi', 'bantuan'];
+const URGENSI = ['low', 'medium', 'high'];
+
 // Reverse geocoding: Convert lat/lng to address
 router.post('/reverse-geocode', authenticate, async (req, res) => {
   try {
@@ -80,7 +83,7 @@ router.post('/reverse-geocode', authenticate, async (req, res) => {
 // Buat laporan baru
 router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), async (req, res) => {
   try {
-    const { title, description, location, imageUrl, latitude, longitude, isSensitive } = req.body;
+    const { title, description, location, imageUrl, latitude, longitude, isSensitive, category, urgency } = req.body;
     
     if (![title, description].every((t) => typeof t === 'string' && t.trim()) || title.length > 255) {
       return res.status(400).json({ error: 'Judul (maksimal 255 huruf) dan deskripsi wajib diisi' });
@@ -253,8 +256,9 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
       latitude: latitude ? parseFloat(latitude) : null, // Save GPS coordinates
       longitude: longitude ? parseFloat(longitude) : null, // Save GPS coordinates
       imageUrl: fotoBersih, // Tanpa lokasi dan data kamera
-      category: hasilAI.category,
-      urgency: hasilAI.urgency,
+      // Draf chat yang sudah disetujui warga menang atas tebakan otomatis.
+      category: KATEGORI.includes(category) ? category : hasilAI.category,
+      urgency: URGENSI.includes(urgency) ? urgency : hasilAI.urgency,
       aiSummary: hasilAI.summary,
       isSensitive: isSensitive === true || isSensitive === 'true', // Laporan sensitif/rahasia
     };

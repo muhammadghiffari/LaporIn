@@ -62,3 +62,12 @@ test('alamat rumah, email, dan telepon disamarkan, tetapi masalah di jalan tetap
   expect(redactPII(`Jl. Mawar Contoh No 12, warga1@example.com, 0812${'0'.repeat(8)}`)).toBe('[alamat], [email], [telp]');
   expect(redactPII('jalan rusak di depan balai warga')).toBe('jalan rusak di depan balai warga');
 });
+
+test('laporan memakai kategori dan urgensi draf yang disetujui warga; nilai asing diabaikan', async () => {
+  const u = await buatUser();
+  const kirim = (lain) => request(app).post('/api/reports').set('Authorization', u.auth).send({ ...DRAF, ...lain });
+  expect((await kirim({ category: 'sosial', urgency: 'high' })).body).toMatchObject({ category: 'sosial', urgency: 'high' });
+  const asing = (await kirim({ category: '<b>', urgency: 'gawat' })).body;
+  expect(['low', 'medium', 'high']).toContain(asing.urgency);
+  expect(asing.category).toBe('infrastruktur');
+});
