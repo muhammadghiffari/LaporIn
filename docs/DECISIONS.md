@@ -16,3 +16,10 @@
 - `docs/AKSES.md` menjadi acuan yang diuji, supaya dokumen dan kode tidak berbeda.
 - `any` di kode web lama menjadi peringatan, bukan galat; galat lint lain sudah nol.
 - Berkas buatan Flutter (`ios/Flutter`, `GeneratedPluginRegistrant`) dihapus karena memuat folder pribadi anggota tim; Flutter membuatnya lagi.
+- Isi laporan tidak pernah berubah sesudah dibuat, jadi setiap baris catatan harus cocok dengan isi sekarang, bukan hanya baris terakhir.
+- Laporan yang dibatalkan tidak bisa dibuka lagi; warga membuat laporan baru.
+- Laporan rahasia dari formulir tidak pernah dikirim ke model, walaupun pemeriksaan spam jadi lebih sederhana.
+- Angka di chat dan statistik mengikuti hak lihat yang sama dengan daftar laporan. Petugas tanpa RT/RW mendapat nol, bukan seluruh kota.
+- Format RT/RW diperiksa di server (`RT001/RW001`), karena nilai seperti `%` bisa cocok dengan semua wilayah.
+- `backend/setup.sh` dihapus: isinya membuat `.env` tanpa kunci wajib; `npm run secrets` menggantikannya.
+- Dibiarkan dari tinjauan: sesama admin sistem bisa saling menghapus akun.

@@ -8,8 +8,9 @@ const { canUseBlockchain, getReportBlockchainLogs, getAllBlockchainLogs } = requ
 const { runFraudDetection } = require('../services/fraudDetectionService');
 const { createReport, changeStatus } = require('../services/reportService');
 const { verifyReport } = require('../services/ledgerService');
+const { daftarDraftLaporan } = require('../services/draftLaporan');
 const { cleanPhoto, PhotoError } = require('../services/photoService');
-const { PETUGAS, canViewReport, visibleReportsWhere, emitReport } = require('../services/reportAccess');
+const { PETUGAS, canViewReport, visibleReportsWhere, wilayahWhere, emitReport } = require('../services/reportAccess');
 const { forwardGeocode } = require('../services/geocodingService'); // Untuk convert alamat ke koordinat di map
 
 const router = express.Router();
@@ -230,7 +231,8 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
     
     // Proses dengan AI untuk mendapatkan kategori dan urgensi
     const teksLengkap = `${title}. ${description}`;
-    const hasilAI = await processReport(teksLengkap);
+    const rahasia = isSensitive === true || isSensitive === 'true';
+    const hasilAI = await processReport(teksLengkap, rahasia);
     
     // Run Fraud Detection (non-blocking, async)
     let fraudResult = null;
@@ -238,6 +240,7 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
       fraudResult = await runFraudDetection({
         title,
         description,
+        rahasia,
         location: finalLocation,
         latitude: latitude ? parseFloat(latitude) : null,
         longitude: longitude ? parseFloat(longitude) : null
@@ -264,6 +267,7 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
     };
     
     const laporan = await createReport({ userId: idUser, data: reportDataToSave });
+    daftarDraftLaporan.delete(idUser); // draf chat, bila ada, sudah terkirim
     
     // Log fraud detection results
     if (fraudResult) {
@@ -663,7 +667,7 @@ router.get('/map', authenticate, async (req, res) => {
         const isGeneric = genericKeywords.some(keyword => locationLower === keyword || locationLower.startsWith(`${keyword} `));
         
         if (isGeneric || report.location.trim().length < 3) {
-          console.log(`[Map] Skipping geocoding for report ${report.id}: location too generic or short - "${report.location}"`);
+          console.log(`[Map] Skipping geocoding for report ${report.id}: location too generic or short`);
         } else {
           try {
             let enhancedLocation = report.location;
@@ -678,12 +682,12 @@ router.get('/map', authenticate, async (req, res) => {
               lat = geocodeResult.lat;
               lng = geocodeResult.lng;
               geocodeConfidence = geocodeResult.confidence;
-              console.log(`[Map] ✅ Geocoded report ${report.id}: "${report.location}" -> (${lat}, ${lng}) [${geocodeResult.confidence}]`);
+              console.log(`[Map] ✅ Geocoded report ${report.id} [${geocodeResult.confidence}]`);
             } else {
-              console.log(`[Map] ❌ No geocoding result for report ${report.id}: "${report.location}"`);
+              console.log(`[Map] ❌ No geocoding result for report ${report.id}`);
             }
           } catch (error) {
-            console.warn(`[Map] Failed to geocode location for report ${report.id}:`, report.location, error.message);
+            console.warn(`[Map] Failed to geocode location for report ${report.id}:`, error.message);
           }
         }
       }
@@ -1313,106 +1317,9 @@ router.get('/stats/rt-list', authenticate, requireRole(PETUGAS), async (req, res
 router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
   try {
     const { period = 'day', rtFilter, rwFilter } = req.query; // 'day', 'week', 'month', rtFilter untuk Admin RW, rwFilter untuk Super Admin
-    const idUser = req.user.userId;
-    const roleUser = req.user.role;
-    
-    // Get user untuk filter RT/RW
-    const user = await prisma.user.findUnique({
-      where: { id: idUser },
-      select: { rtRw: true }
-    });
-    const rtRwUser = user?.rtRw;
-    
-    // Build filter untuk reports berdasarkan role
-    let reportFilter = '';
-    let reportFilterParams = [];
-    
-    if (roleUser === 'admin' || roleUser === 'admin_sistem') {
-      // Super Admin: bisa filter per RW atau RT
-      if (rtFilter && rwFilter) {
-        // Filter per RT tertentu dalam RW tertentu
-        reportFilter = `AND users.rt_rw = $1`;
-        reportFilterParams = [`${rtFilter}/${rwFilter}`];
-      } else if (rwFilter) {
-        // Filter semua RT dalam RW tertentu
-        reportFilter = `AND users.rt_rw LIKE $1`;
-        reportFilterParams = [`%/${rwFilter}`];
-      } else {
-        // Tidak ada filter: lihat semua
-        reportFilter = '';
-      }
-    } else if (roleUser === 'admin_rw') {
-      // Admin RW: filter berdasarkan RW mereka, atau RT tertentu jika rtFilter diberikan
-      if (rtFilter && rtRwUser) {
-        // Filter per RT tertentu dalam RW
-        const rwPart = rtRwUser.split('/')[1]; // Ambil bagian RW
-        reportFilter = `AND (users.rt_rw = $1 OR users.rt_rw LIKE $2)`;
-        reportFilterParams = [`${rtFilter}/${rwPart}`, `${rtFilter}/${rwPart}`];
-      } else if (rtRwUser) {
-        // Filter semua RT dalam RW mereka
-        const rwPart = rtRwUser.split('/')[1];
-        reportFilter = `AND users.rt_rw LIKE $1`;
-        reportFilterParams = [`%/${rwPart}`];
-      }
-    } else if (['ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'].includes(roleUser)) {
-      // Ketua RT/Sekretaris RT: filter berdasarkan RT/RW mereka
-      if (rtRwUser) {
-        reportFilter = `AND users.rt_rw = $1`;
-        reportFilterParams = [rtRwUser];
-      }
-    }
-    
-    // Build where clause untuk Prisma query berdasarkan filter
-    let whereClause = {};
-    
-    if (roleUser === 'admin' || roleUser === 'admin_sistem') {
-      // Super Admin: bisa filter per RW atau RT
-      if (rtFilter && rwFilter) {
-        // Filter per RT tertentu dalam RW tertentu
-        whereClause = {
-          user: { rtRw: `${rtFilter}/${rwFilter}` }
-        };
-      } else if (rwFilter) {
-        // Filter semua RT dalam RW tertentu
-        whereClause = {
-          user: { 
-            rtRw: { 
-              contains: `/${rwFilter}`,
-              mode: 'insensitive'
-            } 
-          }
-        };
-      }
-      // Jika tidak ada filter: lihat semua (default untuk superadmin)
-    } else if (roleUser === 'admin_rw') {
-      // Admin RW: filter berdasarkan RW mereka, atau RT tertentu jika rtFilter diberikan
-      if (rtFilter && rtRwUser) {
-        // Filter per RT tertentu dalam RW
-        const rwPart = rtRwUser.split('/')[1];
-        whereClause = {
-          user: { rtRw: `${rtFilter}/${rwPart}` }
-        };
-      } else if (rtRwUser) {
-        // Filter semua RT dalam RW mereka
-        const rwPart = rtRwUser.split('/')[1];
-        whereClause = {
-          user: { 
-            rtRw: { 
-              contains: `/${rwPart}`,
-              mode: 'insensitive'
-            } 
-          }
-        };
-      }
-    } else if (['ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'].includes(roleUser)) {
-      // Ketua RT/Sekretaris RT: filter berdasarkan RT/RW mereka
-      if (rtRwUser) {
-        whereClause = {
-          user: { rtRw: rtRwUser }
-        };
-      }
-    }
-    
+    const rtRwUser = req.user.rtRw;
+    const whereClause = { user: wilayahWhere(req.user, req.query) };
+
     // Jendela waktu dinamis berdasarkan periode
     const timeWindowDays = period === 'day' ? 30 : period === 'week' ? 84 : 365;
     const timeWindowMs = timeWindowDays * 24 * 60 * 60 * 1000;
@@ -1889,7 +1796,7 @@ router.post('/:id/cancel', authenticate, muatLaporan, async (req, res) => {
     
     const laporanTerupdate = {
       ...await changeStatus({
-        reportId: laporan.id, status: 'cancelled', userId: req.user.userId,
+        reportId: laporan.id, status: 'cancelled', dari: ['pending'], userId: req.user.userId,
         notes: reason || 'Laporan dibatalkan oleh pengguna',
         cancellationReason: reason || 'Dibatalkan oleh pengguna',
       }),

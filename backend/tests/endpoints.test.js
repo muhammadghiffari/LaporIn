@@ -44,6 +44,7 @@ test.each(TABEL)('%s', async (endpoint, ...kolom) => {
   for (const [i, role] of PERAN.entries()) {
     const status = await panggil(endpoint, role);
     expect(status).not.toBe(401);
+    expect(status).toBeLessThan(500);
     hasil[role] = status !== 403 ? 'ya' : kolom[i] === 'sendiri' && (await panggil(endpoint, role, true)) !== 403 ? 'sendiri' : '-';
   }
   expect(hasil).toEqual(Object.fromEntries(PERAN.map((r, i) => [r, kolom[i]])));

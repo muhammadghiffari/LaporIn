@@ -1,7 +1,7 @@
 const request = require('supertest');
 const sharp = require('sharp');
 const { startFakeGroq, DRAF } = require('./helpers/fakeGroq');
-const { prisma, buatUser } = require('./helpers/factory');
+const { prisma, buatUser, buatLaporan } = require('./helpers/factory');
 
 let groq, app;
 const PESAN = 'tolong buatkan laporan lampu jalan mati di gang melati contoh';
@@ -70,4 +70,61 @@ test('laporan memakai kategori dan urgensi draf yang disetujui warga; nilai asin
   const asing = (await kirim({ category: '<b>', urgency: 'gawat' })).body;
   expect(['low', 'medium', 'high']).toContain(asing.urgency);
   expect(asing.category).toBe('infrastruktur');
+});
+
+test('yang dikirim ke model: tanpa nama, email, telepon, dan alamat bernomor', async () => {
+  const u = await buatUser({ name: 'Nama Karangan' });
+  const nomor = `812${'3'.repeat(8)}`;
+  const pribadi = [`+62${nomor}`, `62${nomor}`, `0${nomor}`, 'warga9@example.com', 'Mawar Contoh No 12', 'Nama Karangan'];
+  const pesan = `lampu jalan mati di Jl. Mawar Contoh No 12, hubungi +62${nomor} atau 62${nomor} atau 0${nomor} atau warga9@example.com, tolong buatkan laporan`;
+  groq.state.diterima.length = 0;
+  await request(app).post('/api/chat').set('Authorization', u.auth).send({ messages: [
+    { role: 'user', content: pesan }, { role: 'assistant', content: `Baik Nama Karangan, ${pesan}` }, { role: 'user', content: pesan },
+  ] });
+  await request(app).post('/api/nlp/intent').set('Authorization', u.auth).send({ text: `${pesan}!`, context: pesan });
+  await request(app).post('/api/reports').set('Authorization', u.auth).send({ title: 'Lampu mati', description: pesan, location: 'Gang Contoh' });
+  expect(groq.state.diterima.length).toBeGreaterThan(2);
+  for (const p of pribadi) expect(groq.state.diterima.filter((b) => b.includes(p))).toEqual([]);
+  const log = JSON.stringify(await prisma.chatbotConversation.findMany({ where: { userId: u.id } }));
+  for (const p of pribadi.slice(0, 5)) expect(log).not.toContain(p);
+});
+
+test('laporan rahasia dari formulir tidak dikirim ke model', async () => {
+  const u = await buatUser();
+  groq.state.diterima.length = 0;
+  const r = await request(app).post('/api/reports').set('Authorization', u.auth)
+    .send({ title: 'Masalah keluarga', description: 'Tetangga saya mengalami masalah di rumahnya', location: 'Gang Contoh', isSensitive: true });
+  expect(r.status).toBeLessThan(300);
+  expect(groq.state.diterima).toEqual([]);
+});
+
+test('sesudah draf dikirim, draf itu tidak ditawarkan lagi', async () => {
+  const u = await buatUser();
+  const { body } = await chat(u, PESAN);
+  await request(app).post('/api/reports').set('Authorization', u.auth).send(body.reportData);
+  const lagi = await request(app).post('/api/chat').set('Authorization', u.auth)
+    .send({ messages: [{ role: 'user', content: PESAN }, { role: 'assistant', content: 'Terkirim' }, { role: 'user', content: 'terima kasih' }] });
+  expect(lagi.body.reportData).toBeUndefined();
+});
+
+test('laporan yang memuat kata "sisa" tetap menjadi draf, bukan statistik', async () => {
+  const { body } = await chat(await buatUser(), 'sisa lampu pecah berserakan di gang melati contoh, tolong buatkan laporan');
+  expect(body.reportData).toBeDefined();
+});
+
+describe('angka di chat mengikuti hak lihat', () => {
+  const RT = `RT${String(Date.now()).slice(-3)}/RW777`;
+  const LAIN = 'RT001/RW778';
+  beforeAll(async () => {
+    const [a, b, c] = [await buatUser({ rtRw: RT }), await buatUser({ rtRw: LAIN }), await buatUser({ rtRw: RT })];
+    await buatLaporan(a); await buatLaporan(a, { isSensitive: true }); await buatLaporan(b); await buatLaporan(c);
+  });
+  test.each([['warga', 2], ['pengurus', 3], ['ketua_rt', 3], ['admin_rw', 3]])('%s: %i laporan', async (role, jumlah) => {
+    const u = await buatUser({ role, rtRw: RT });
+    expect((await chat(u, 'berapa total laporan?')).body.reply).toMatch(new RegExp(`\\*\\*${jumlah}\\*\\*`));
+  });
+  test('jumlah warga hanya dari wilayahnya', async () => {
+    const u = await buatUser({ role: 'pengurus', rtRw: LAIN });
+    expect((await chat(u, 'berapa warga terdaftar?')).body.reply).toContain('**1** warga');
+  });
 });

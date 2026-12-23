@@ -19,12 +19,13 @@ function jawab(messages) {
 }
 
 async function startFakeGroq(port = 0) {
-  const state = { mati: false, permintaan: 0 };
+  const state = { mati: false, permintaan: 0, diterima: [] };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       state.permintaan += 1;
+      state.diterima.push(body);
       if (state.mati) { res.writeHead(500).end('{}'); return; }
       const content = jawab(JSON.parse(body).messages);
       res.writeHead(200, { 'Content-Type': 'application/json' });

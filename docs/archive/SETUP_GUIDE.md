@@ -285,16 +285,16 @@ curl http://localhost:3001/api/health
 # Test login (gunakan credential dari seed)
 curl -X POST http://localhost:3001/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"warga1@example.com","password":"Warga123!"}'
+  -d '{"email":"warga1@example.com","password":"<dari npm run seed>"}'
 ```
 
 ### 7.2 Test Frontend
 
 1. Buka browser: http://localhost:3000
 2. Login dengan salah satu akun seed:
-   - **Warga**: `warga1@example.com` / `Warga123!`
-   - **Admin Sistem**: `adminsistem@example.com` / `AdminSistem123!`
-   - **Pengurus**: `pengurus@example.com` / `Pengurus123!`
+   - **Warga**: `warga1@example.com` / `<dari npm run seed>`
+   - **Admin Sistem**: `adminsistem@example.com` / `<dari npm run seed>`
+   - **Pengurus**: `pengurus@example.com` / `<dari npm run seed>`
 
 ### 7.3 Test Features
 

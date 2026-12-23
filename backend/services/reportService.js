@@ -22,13 +22,16 @@ async function createReport({ userId, data }) {
   return report;
 }
 
-async function changeStatus({ reportId, status, notes, userId, cancellationReason }) {
+/** `dari`: status yang boleh diubah. Laporan yang dibatalkan sudah selesai. */
+async function changeStatus({ reportId, status, notes, userId, cancellationReason, dari = ['pending', 'in_progress', 'resolved', 'rejected'] }) {
   const { report, history, entry } = await prisma.$transaction(async (tx) => {
-    const report = await tx.report.update({
-      where: { id: reportId }, data: { status, ...(cancellationReason && { cancellationReason }) },
+    const { count } = await tx.report.updateMany({
+      where: { id: reportId, status: { in: dari } }, data: { status, ...(cancellationReason && { cancellationReason }) },
     });
+    if (!count) throw new Error('Status laporan ini sudah berubah atau tidak bisa diubah lagi');
+    const report = await tx.report.findUnique({ where: { id: reportId } });
     const history = await tx.reportStatusHistory.create({ data: { reportId, status, notes, updatedBy: userId } });
-    return { report, history, entry: await appendEntry(tx, report, userId) };
+    return { report, history, entry: await appendEntry(tx, report, userId, notes) };
   });
   titipkanKeJaringanUji(entry, (blockchainTxHash) =>
     prisma.reportStatusHistory.update({ where: { id: history.id }, data: { blockchainTxHash } }));

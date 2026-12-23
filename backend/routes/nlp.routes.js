@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { redactPII } = require('../utils/redactPII');
 const { authenticate } = require('../middleware/auth');
 router.use(authenticate);
 
@@ -84,7 +85,8 @@ const intentCache = new Map();
 const CACHE_TTL = 5 * 60 * 1000; // 5 menit
 
 // NLP dengan Groq AI untuk semantic understanding
-async function detectIntentWithAI(text, context = '') {
+async function detectIntentWithAI(teksAsli, konteksAsli = '') {
+  const [text, context] = [redactPII(teksAsli), redactPII(konteksAsli)];
   if (!groq) {
     return null; // Fallback ke keyword-based
   }
@@ -319,15 +321,6 @@ function classifyReport(title = '', description = '') {
   if (URGENCY_MAP.high.some((k) => text.includes(k))) urgency = 'high';
   else if (URGENCY_MAP.medium.some((k) => text.includes(k))) urgency = 'medium';
   return { category, urgency, confidence: 0.6 };
-}
-
-// PII redaction sederhana
-function redactPII(text = '') {
-  return text
-    .replace(/\b[\w.-]+@[\w.-]+\.\w+\b/g, '[email]')
-    .replace(/\b(\+62|0)(\d[\s-]?){8,13}\b/g, '[telp]')
-    // Hanya alamat dengan nomor rumah; 'jalan rusak di depan balai' harus tetap terbaca oleh asisten.
-    .replace(/\b(Jl\.?|Jalan)\s+[A-Za-z .-]+?\s*\d+[A-Za-z]?\b/gi, '[alamat]');
 }
 
 // Enhanced intent detection dengan AI + keyword fallback

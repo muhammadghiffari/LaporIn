@@ -74,7 +74,7 @@ npm run dev
 
 **Login dengan:**
 - Email: `warga1@example.com`
-- Password: `Warga123!`
+- Password: `<dari npm run seed>`
 
 ---
 

@@ -1,3 +1,4 @@
+const { redactPII } = require('../utils/redactPII');
 const prisma = require('../database/prisma');
 
 // Groq AI untuk content analysis (fraud detection)
@@ -220,7 +221,7 @@ async function detectSpamReport(newReport, userId) {
     const text = `${title} ${description}`.toLowerCase();
     
     // AI Content Analysis dengan Groq (jika tersedia)
-    if (groq && description && description.trim().length > 20) {
+    if (groq && !newReport.rahasia && description && description.trim().length > 20) {
       try {
         const aiAnalysis = await groq.chat.completions.create({
           model: 'llama-3.1-8b-instant',
@@ -229,7 +230,7 @@ async function detectSpamReport(newReport, userId) {
             content: `Analisis laporan warga untuk mendeteksi spam/fake. Return JSON: {"isSpam": boolean, "confidence": 0-1, "reason": "string"}`
           }, {
             role: 'user',
-            content: `Judul: ${title}\nDeskripsi: ${description}\n\nApakah ini spam atau laporan palsu?`
+            content: `Judul: ${redactPII(title)}\nDeskripsi: ${redactPII(description)}\n\nApakah ini spam atau laporan palsu?`
           }],
           temperature: 0.3,
           max_tokens: 200

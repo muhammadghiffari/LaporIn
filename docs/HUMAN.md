@@ -9,6 +9,8 @@ Cabang ini membersihkan berkas yang sekarang, tetapi `main` di GitHub dan seluru
 - **3 foto wajah pengguna** di `backend/uploads/faces/` (tidak dibuka saat dibersihkan, hanya dihapus)
 - daftar akun dengan alamat email asli dan satu kata sandi yang sama (`USER_CREDENTIALS.md`, `DEMO_ACCOUNTS.md`, seeder lama)
 - **sandi aplikasi email** (App Password) di `backend/scripts/update-email-password.js`
+- **kata sandi tiap peran**, termasuk admin sistem, di `backend/scripts/seed.js` lama dan beberapa dokumen (`docs/CARA_JALANKAN.md`,
+  `docs/SETUP_GUIDE.md`, `docs/QUICK_START.md`, `docs/TROUBLESHOOTING.md`)
 
 Langkahnya, berurutan:
 
@@ -17,7 +19,7 @@ Langkahnya, berurutan:
    Fork yang sudah ada tidak ikut tertutup: periksa di Insights → Forks.
 2. **Cabut App Password email.** Pemilik akun email itu membuka https://myaccount.google.com/apppasswords, menghapus
    sandi untuk LaporIn, lalu memeriksa aktivitas keamanan akunnya.
-3. **Ganti kata sandi** setiap akun yang pernah memakai kata sandi demo, di aplikasi LaporIn yang sedang online
+3. **Ganti kata sandi** setiap akun yang pernah memakai kata sandi demo atau dibuat oleh seeder lama (admin sistem, admin RW, ketua RT, sekretaris, pengurus, warga), di aplikasi LaporIn yang sedang online
    dan di layanan lain bila sandinya sama. Akun demo dengan email asli di server online lebih baik dihapus.
 4. **Beri tahu orangnya.** Pemilik email dan tiga orang di foto berhak tahu bahwa datanya pernah terbuka.
 5. **Ganti kunci server.** Buat `JWT_SECRET` baru (semua orang harus masuk lagi), dan ganti kunci lain
@@ -41,6 +43,7 @@ Langkahnya, berurutan:
 
 - Tambahkan `LEDGER_SECRET` (acak, minimal 32 karakter) sebelum memasang versi ini. Tanpa itu server tidak hidup.
   Jangan diganti sesudahnya: catatan lama akan gagal diperiksa.
+- Isi `TRUST_PROXY=1` di Railway atau Render. Tanpa itu semua orang terhitung satu alamat, dan 30 kali salah kata sandi mengunci login semua orang selama 15 menit.
 - Nama variabel email sekarang `EMAIL_PASS` (contoh lama menulis `EMAIL_PASSWORD`, yang tidak pernah dibaca).
 - Cadangkan database, lalu jalankan `npx prisma db push`. Ini **menghapus permanen kolom wajah** dan tabel log wajah.
   Prisma akan meminta `--accept-data-loss`; itu memang tujuannya.

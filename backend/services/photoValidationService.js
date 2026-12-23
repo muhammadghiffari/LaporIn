@@ -188,18 +188,6 @@ async function validatePhotoLocation(imageData, reportedLat, reportedLng, option
     warning = warning ? `${warning} ${timestampWarning}` : timestampWarning;
   }
 
-  console.log('[Photo Validation]', {
-    photoGPS: { lat: metadata.lat, lng: metadata.lng },
-    reportedGPS: { lat: reportedLat, lng: reportedLng },
-    distance: distance.toFixed(2) + 'm',
-    maxDistance: maxDistanceMeters + 'm',
-    isLocationMatch,
-    photoAge: metadata.timestamp ? Math.round((new Date() - metadata.timestamp) / (1000 * 60)) + ' minutes' : 'unknown',
-    isTimestampValid,
-    isValid,
-    shouldBlock
-  });
-
   return {
     isValid,
     shouldBlock,

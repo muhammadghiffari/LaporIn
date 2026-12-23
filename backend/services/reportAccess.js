@@ -1,4 +1,5 @@
 /** Siapa boleh melihat laporan. Dipakai untuk satu laporan, daftar, peta, feed, dan socket. */
+const prisma = require('../database/prisma');
 const { canAccessRtRw } = require('../utils/permissions');
 
 const ADMIN = ['admin', 'admin_sistem'];
@@ -27,12 +28,31 @@ function visibleReportsWhere(viewer) {
   return PETUGAS.includes(viewer.role) ? { OR: [milikSendiri, satuRt] } : milikSendiri;
 }
 
+/** Syarat Prisma untuk warga di wilayah seorang petugas. Petugas tanpa RT/RW tidak mendapat apa-apa. */
+function wilayahWhere({ role, rtRw }, { rtFilter, rwFilter } = {}) {
+  const rapi = (nilai, awalan) => nilai && `${awalan}${String(nilai).toUpperCase().replace(awalan, '')}`;
+  const persis = (nilai) => ({ rtRw: { equals: nilai, mode: 'insensitive' } });
+  const admin = ADMIN.includes(role);
+  const rw = admin ? rapi(rwFilter, 'RW') : rtRw?.split('/')[1];
+  if (admin && !rw) return {};
+  if (!rw) return { id: -1 };
+  if (!admin && role !== 'admin_rw') return persis(rtRw);
+  return rtFilter ? persis(`${rapi(rtFilter, 'RT')}/${rw}`) : { rtRw: { endsWith: `/${rw}`, mode: 'insensitive' } };
+}
+
 /** Kirim perubahan hanya ke soket yang pemiliknya boleh melihat laporan itu. */
 async function emitReport(io, event, report, payload) {
   if (!io) return;
-  for (const socket of await io.fetchSockets()) {
-    if (canViewReport(socket.data.viewer, report)) socket.emit(event, payload);
+  const sockets = await io.fetchSockets();
+  // Peran dan wilayah dibaca lagi: bisa sudah berubah sejak soketnya tersambung.
+  const users = await prisma.user.findMany({
+    where: { id: { in: sockets.map((s) => s.data.viewer.userId) } }, select: { id: true, role: true, rtRw: true },
+  });
+  const viewers = new Map(users.map(({ id, role, rtRw }) => [id, { userId: id, role, rtRw }]));
+  for (const socket of sockets) {
+    const viewer = viewers.get(socket.data.viewer.userId);
+    if (viewer && canViewReport(viewer, report)) socket.emit(event, payload);
   }
 }
 
-module.exports = { ADMIN, PETUGAS, canViewReport, visibleReportsWhere, emitReport };
+module.exports = { ADMIN, PETUGAS, canViewReport, visibleReportsWhere, wilayahWhere, emitReport };

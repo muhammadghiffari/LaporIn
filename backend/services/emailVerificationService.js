@@ -91,7 +91,7 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
       return { success: false, error: emailSent.error || 'Gagal mengirim email' };
     }
 
-    console.log(`[Email Verification] Code sent to ${email} (${type}) - Code ID: ${verificationCode.id}`);
+    console.log(`[Email Verification] Code sent (${type}) - Code ID: ${verificationCode.id}`);
 
     return { 
       success: true, 
@@ -150,7 +150,7 @@ async function verifyCode(email, code, type = 'registration') {
       data: { verified: true }
     });
 
-    console.log(`[Email Verification] Code verified for ${email} (${type}) - Code ID: ${verificationCode.id}`);
+    console.log(`[Email Verification] Code verified (${type}) - Code ID: ${verificationCode.id}`);
 
     return { 
       success: true, 
