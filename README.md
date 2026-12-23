@@ -11,7 +11,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue)](https://www.typescriptlang.org/)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-blue)](https://flutter.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-12+-blue)](https://www.postgresql.org/)
-[![Blockchain](https://img.shields.io/badge/Blockchain-Polygon%20Mumbai-purple)](https://polygon.technology/)
+[![Blockchain](https://img.shields.io/badge/Blockchain-Polygon%20Amoy-purple)](https://polygon.technology/)
 
 </div>
 
@@ -466,7 +466,7 @@ npm run deploy
 ### Demo Accounts
 Lihat [DEMO_ACCOUNTS.md](./DEMO_ACCOUNTS.md) untuk akun demo yang tersedia.
 
-**Password default:** `demo123`
+**Password default:** `<kata sandi acak dari npm run seed>`
 
 ---
 
@@ -593,7 +593,7 @@ cp build/app/outputs/flutter-apk/app-release.apk ../public/laporin.apk
 - **AI Provider**: Groq API (Llama 3.5-8b-instant)
 
 ### Blockchain
-- **Network**: Polygon Mumbai Testnet
+- **Network**: Polygon Amoy Testnet
 - **Smart Contract**: Solidity 0.8.19
 - **Framework**: Hardhat
 - **Library**: Ethers.js v6

@@ -60,3 +60,7 @@ blockchain/artifacts
 *.db
 *.sqlite
 
+
+# test di browser
+/test-results
+/playwright-report

@@ -94,9 +94,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
               title: '6. Kontak',
               content:
                   'Jika Anda memiliki pertanyaan tentang kebijakan privasi ini, '
-                  'silahkan hubungi kami di:\n\n'
-                  'Email: privacy@laporin.com\n'
-                  'Telepon: 0800-1234-5678',
+                  'silakan hubungi pengurus RT/RW Anda.',
             ),
             const SizedBox(height: 32),
           ],

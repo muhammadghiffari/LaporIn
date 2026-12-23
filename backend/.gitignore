@@ -1,11 +1,6 @@
 node_modules
-# Keep environment variables out of version control
 .env
-
 /generated/prisma
-
-# Face recognition uploads (sensitive data)
-uploads/faces/*
-!uploads/faces/.gitkeep
-uploads/*
-!uploads/.gitkeep
+/uploads
+/.local-db
+/coverage

@@ -5,10 +5,10 @@ const { detectIntent, detectIntentWithAI, redactPII } = require('./nlp.routes');
 const { authenticate } = require('../middleware/auth');
 const prisma = require('../database/prisma');
 const { processReport } = require('../services/aiService');
-const { logReportToBlockchain } = require('../services/blockchainService');
+const { createReport } = require('../services/reportService');
+const { cleanPhoto } = require('../services/photoService');
 const { forwardGeocode } = require('../services/geocodingService');
 // Note: validateLocationForRT dihapus karena field RT/RW boundary tidak ada di schema saat ini
-const { ethers } = require('ethers');
 // Simpan draft laporan yang sudah dirangkum AI agar bisa dikonfirmasi dulu
 const daftarDraftLaporan = new Map(); // key: userId, value: { reportData, expiresAt }
 const WAKTU_KADALUARSA_DRAFT_MS = 10 * 60 * 1000; // 10 menit
@@ -122,17 +122,17 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
  
   const teksLengkap = `${dataLaporan.title}. ${dataLaporan.description}`;
   const hasilAI = await processReport(teksLengkap);
-  const laporanDibuat = await prisma.report.create({
+  const fotoBersih = dataLaporan.imageUrl ? await cleanPhoto(dataLaporan.imageUrl) : null;
+  const laporanDibuat = await createReport({
+    userId: idUser,
     data: {
-      userId: idUser,
       title: dataLaporan.title,
       description: dataLaporan.description,
       location: dataLaporan.location,
-      imageUrl: dataLaporan.imageUrl || null, // Support image dari chatbot
+      imageUrl: fotoBersih, // Tanpa lokasi dan data kamera
       category: dataLaporan.category || hasilAI.category,
       urgency: dataLaporan.urgency || hasilAI.urgency,
       aiSummary: hasilAI.summary,
-      status: 'pending',
       isSensitive: dataLaporan.isSensitive === true || dataLaporan.isSensitive === 'true' || false // Laporan sensitif/rahasia
     }
   });
@@ -173,76 +173,6 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
       console.error('[Fraud Detection] Error logging results (non-blocking):', logError.message);
     }
   }
-  await prisma.reportStatusHistory.create({
-    data: {
-      reportId: laporanDibuat.id,
-      status: 'pending',
-      updatedBy: idUser
-    }
-  });
-  const hashMeta = ethers.id(teksLengkap).substring(0, 10);
- 
-  // Log ke blockchain dengan data laporan untuk enkripsi
-  const reportDataForBlockchain = {
-    title: laporanDibuat.title,
-    description: laporanDibuat.description,
-    location: laporanDibuat.location,
-  };
- 
-  console.log('🔗 Attempting to log report to blockchain:', {
-    reportId: laporanDibuat.id,
-    status: 'pending',
-    hashMeta: hashMeta
-  });
- 
-  const hashTransaksi = await logReportToBlockchain(
-    laporanDibuat.id,
-    'pending',
-    hashMeta,
-    reportDataForBlockchain // Pass reportDataForBlockchain untuk enkripsi (konsisten dengan reports.routes.js)
-  );
-  if (hashTransaksi) {
-    console.log('✅ Blockchain transaction successful:', hashTransaksi);
-    // PERBAIKAN: Validasi hash sebelum save
-    if (hashTransaksi && hashTransaksi.length === 66 && hashTransaksi.startsWith('0x')) {
-    await prisma.report.update({
-      where: { id: laporanDibuat.id },
-      data: { blockchainTxHash: hashTransaksi }
-    });
-    laporanDibuat.blockchain_tx_hash = hashTransaksi;
-      console.log('✅ Blockchain hash saved to database:', hashTransaksi);
-    } else {
-      console.error('❌ Invalid blockchain hash format, not saving to database:', hashTransaksi);
-    }
-  } else {
-    console.warn('⚠️ Blockchain transaction failed or blockchain not configured for report:', laporanDibuat.id);
-    console.warn('⚠️ Report created successfully but NOT logged to blockchain. Check blockchain configuration.');
-    // PERBAIKAN: Coba retry sekali lagi setelah delay
-    console.log('🔄 Attempting retry for blockchain logging...');
-    setTimeout(async () => {
-      try {
-        const retryHash = await logReportToBlockchain(
-          laporanDibuat.id,
-          'pending',
-          hashMeta,
-          reportDataForBlockchain
-        );
-        if (retryHash && retryHash.length === 66 && retryHash.startsWith('0x')) {
-          await prisma.report.update({
-            where: { id: laporanDibuat.id },
-            data: { blockchainTxHash: retryHash }
-          });
-          console.log('✅ Blockchain hash saved after retry:', retryHash);
-        }
-      } catch (retryError) {
-        console.error('❌ Retry blockchain logging failed:', retryError.message);
-      }
-    }, 5000); // Retry setelah 5 detik
-  }
-  if (typeof global !== 'undefined' && global.eventEmitter) {
-    global.eventEmitter.emit('report-created', { reportId: laporanDibuat.id });
-  }
-  
   // Send email notification (async, tidak block response)
   try {
     // Get user data untuk email notification
@@ -293,13 +223,13 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
     urgency: laporanDibuat.urgency,
     status: laporanDibuat.status,
     location: laporanDibuat.location,
-    blockchain_tx_hash: hashTransaksi || laporanDibuat.blockchainTxHash,
+    blockchain_tx_hash: null,
     ai_summary: laporanDibuat.aiSummary,
     cancellation_reason: laporanDibuat.cancellationReason,
     created_at: laporanDibuat.createdAt,
     updated_at: laporanDibuat.updatedAt
   };
-  return { createdReport: laporanTerformat, txHash: hashTransaksi };
+  return { createdReport: laporanTerformat };
 }
 
 // Helper function untuk mengambil statistik laporan berdasarkan role
@@ -768,7 +698,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
       daftarDraftLaporan.delete(idUser);
       
       try {
-        const { createdReport, txHash } = await buatLaporanDenganAI(reportDataToCreate, idUser, roleUser);
+        const { createdReport } = await buatLaporanDenganAI(reportDataToCreate, idUser, roleUser);
         return res.json({
           reply:
             `✅ **Laporan berhasil dikirim!**\n\n` +
@@ -778,16 +708,12 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
             `🏷️ **Kategori:** ${createdReport.category}\n` +
             `⚡ **Urgensi:** ${createdReport.urgency}\n` +
             `📊 **Status:** Pending (menunggu tindak lanjut)\n\n` +
-            `${txHash ? `🔐 **Tercatat di Blockchain:**\n` +
-            `**Transaction Hash:** \`${txHash}\`\n` +
-            `**Status:** ✅ Tersimpan di Polygon Amoy Testnet\n` +
-            `**Verifikasi:** [Lihat di Explorer](https://amoy.polygonscan.com/tx/${txHash})\n\n` :
-            `⚠️ **Catatan:** Laporan berhasil dibuat, namun transaksi blockchain sedang diproses. Hash akan muncul setelah transaksi dikonfirmasi.\n\n`}` +
+            `🔐 Tersimpan di catatan tahan-ubah. Buka halaman laporan untuk memeriksanya.\n\n` +
             `Anda bisa melihat detail laporan di Dashboard → Laporan Saya. Terima kasih sudah melakukan konfirmasi draf!`,
           reportCreated: true,
           reportId: createdReport.id,
           report: createdReport,
-          blockchainTxHash: txHash || null
+          blockchainTxHash: null
         });
       } catch (err) {
         console.error('❌ Error creating report after confirmation:', err.message);
@@ -2358,7 +2284,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   }
                  
                   // Langsung buat laporan tanpa draft
-                  const { createdReport, txHash } = await buatLaporanDenganAI(reportData, idUser, roleUser);
+                  const { createdReport } = await buatLaporanDenganAI(reportData, idUser, roleUser);
                  
                   // Catat percakapan untuk training data
                   const waktuRespon = Date.now() - waktuMulai;
@@ -2668,11 +2594,11 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
         const pesanAISederhana = [
           {
             role: 'system',
-            content: `Kamu adalah Asisten LaporIn - AI assistant untuk platform pelaporan RT/RW berbasis AI & Blockchain.
+            content: `Kamu adalah Asisten LaporIn - AI assistant untuk platform pelaporan RT/RW berbasis AI dengan catatan tahan-ubah.
 **Fitur LaporIn:**
 - Pelaporan masalah warga (infrastruktur, sosial, administrasi, bantuan)
 - AI assistant untuk auto-create laporan
-- Blockchain audit trail (Polygon Mumbai)
+- Catatan tahan-ubah untuk setiap perubahan status laporan
 - Dashboard analytics untuk pengurus
 - Manajemen laporan dan user
 **Status Laporan:** pending, in_progress, resolved, rejected, cancelled

@@ -30,7 +30,7 @@
 
 ### 5. Data & Seeder
 - ✅ Seeder dengan struktur hierarki RT/RW lengkap (4 RW, 12 RT)
-- ✅ Password seragam untuk demo (`demo123`)
+- ✅ Password seragam untuk demo (`<kata sandi acak dari npm run seed>`)
 - ✅ Variasi tanggal untuk statistik yang realistis
 - ✅ 5 laporan pending untuk antrian
 

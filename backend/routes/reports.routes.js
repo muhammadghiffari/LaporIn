@@ -2,17 +2,53 @@ const express = require('express');
 const prisma = require('../database/prisma');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
-const { PERMISSIONS } = require('../utils/permissions');
+const { PERMISSIONS, hasPermission } = require('../utils/permissions');
 const { processReport } = require('../services/aiService');
-const { logReportToBlockchain, getReportBlockchainLogs, getAllBlockchainLogs } = require('../services/blockchainService');
+const { canUseBlockchain, getReportBlockchainLogs, getAllBlockchainLogs } = require('../services/blockchainService');
 const { runFraudDetection } = require('../services/fraudDetectionService');
-// Note: Geocoding and location validation services removed - fields not in schema
-// const { reverseGeocode, reverseGeocodeOSM } = require('../services/geocodingService');
-// const { validateLocationForRT } = require('../services/locationValidationService');
+const { createReport, changeStatus } = require('../services/reportService');
+const { verifyReport } = require('../services/ledgerService');
+const { cleanPhoto, PhotoError } = require('../services/photoService');
+const { PETUGAS, canViewReport, visibleReportsWhere, emitReport } = require('../services/reportAccess');
 const { forwardGeocode } = require('../services/geocodingService'); // Untuk convert alamat ke koordinat di map
-const { ethers } = require('ethers');
 
 const router = express.Router();
+const STATUS_PETUGAS = ['pending', 'in_progress', 'resolved', 'rejected'];
+
+/** Memuat laporan ke req.laporan, atau menjawab 404/403. Dipasang di semua rute /:id. */
+const muatLaporan = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const laporan = Number.isInteger(id) && await prisma.report.findUnique({
+      where: { id }, include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
+    });
+    if (!laporan) return res.status(404).json({ error: 'Report not found' });
+    if (!canViewReport(req.user, laporan)) return res.status(403).json({ error: 'Anda tidak memiliki akses ke laporan ini' });
+    req.laporan = laporan;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+const formatLaporan = (laporan) => ({
+  id: laporan.id,
+  user_id: laporan.userId,
+  title: laporan.title,
+  description: laporan.description,
+  category: laporan.category,
+  urgency: laporan.urgency,
+  status: laporan.status,
+  location: laporan.location,
+  blockchain_tx_hash: laporan.blockchainTxHash,
+  ai_summary: laporan.aiSummary,
+  cancellation_reason: laporan.cancellationReason,
+  is_sensitive: laporan.isSensitive,
+  created_at: laporan.createdAt,
+  updated_at: laporan.updatedAt,
+  user_name: laporan.user?.name,
+  rt_rw: laporan.user?.rtRw ?? null,
+});
 
 // Reverse geocoding: Convert lat/lng to address
 router.post('/reverse-geocode', authenticate, async (req, res) => {
@@ -46,12 +82,14 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
   try {
     const { title, description, location, imageUrl, latitude, longitude, isSensitive } = req.body;
     
-    // Validasi: Foto wajib diisi
-    if (!imageUrl) {
-      return res.status(400).json({ 
-        error: 'Foto wajib diisi. Silakan ambil foto di tempat kejadian dengan GPS aktif.' 
-      });
+    if (![title, description].every((t) => typeof t === 'string' && t.trim()) || title.length > 255) {
+      return res.status(400).json({ error: 'Judul (maksimal 255 huruf) dan deskripsi wajib diisi' });
     }
+    if (location != null && (typeof location !== 'string' || location.length > 255)) {
+      return res.status(400).json({ error: 'Lokasi maksimal 255 huruf' });
+    }
+    // Diperiksa sebelum lokasinya dibuang: validatePhotoLocation di bawah membaca foto asli.
+    const fotoBersih = imageUrl ? await cleanPhoto(imageUrl) : null;
     const idUser = req.user.userId;
     const roleUser = req.user.role;
     
@@ -214,17 +252,14 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
       location: finalLocation,
       latitude: latitude ? parseFloat(latitude) : null, // Save GPS coordinates
       longitude: longitude ? parseFloat(longitude) : null, // Save GPS coordinates
-      imageUrl: imageUrl || null, // Simpan base64 atau URL gambar
+      imageUrl: fotoBersih, // Tanpa lokasi dan data kamera
       category: hasilAI.category,
       urgency: hasilAI.urgency,
       aiSummary: hasilAI.summary,
-      status: 'pending',
       isSensitive: isSensitive === true || isSensitive === 'true', // Laporan sensitif/rahasia
     };
     
-    const laporan = await prisma.report.create({
-      data: reportDataToSave
-    });
+    const laporan = await createReport({ userId: idUser, data: reportDataToSave });
     
     // Log fraud detection results
     if (fraudResult) {
@@ -265,21 +300,11 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
       }
     });
     
-    // Simpan riwayat status awal
-    await prisma.reportStatusHistory.create({
-      data: {
-        reportId: laporan.id,
-        status: 'pending',
-        updatedBy: idUser
-      }
-    });
-
     // Send email notification (async, tidak block response)
     try {
       const { sendEmailLaporanBaru, sendEmailLocationMismatch } = require('../services/emailService');
       const reporter = await prisma.user.findUnique({
-        where: { id: idUser },
-        include: { rtRw: true }
+        where: { id: idUser }
       });
       if (reporter) {
         // Get report dengan user data untuk email
@@ -305,81 +330,8 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
       // Continue - email error tidak boleh block laporan
     }
     
-    // Catat ke blockchain dengan enkripsi data sensitif
-    const hashMeta = ethers.id(teksLengkap).substring(0, 10);
-    const dataLaporan = {
-      title: laporan.title,
-      description: laporan.description,
-      location: laporan.location,
-    };
-    const hashTransaksi = await logReportToBlockchain(
-      laporan.id,
-      'pending',
-      hashMeta,
-      dataLaporan // Pass dataLaporan untuk enkripsi
-    );
-    
-    // PERBAIKAN: Validasi hash sebelum save
-    if (hashTransaksi && hashTransaksi.length === 66 && hashTransaksi.startsWith('0x')) {
-      await prisma.report.update({
-        where: { id: laporan.id },
-        data: { blockchainTxHash: hashTransaksi }
-      });
-      console.log('✅ Blockchain hash saved to database:', hashTransaksi);
-    } else if (hashTransaksi) {
-      console.error('❌ Invalid blockchain hash format, not saving to database:', hashTransaksi);
-    } else {
-      console.warn('⚠️  Blockchain transaction failed for report:', laporan.id);
-      console.warn('⚠️  Check blockchain configuration in backend/.env:');
-      console.warn('    - BLOCKCHAIN_RPC_URL (should be Polygon Amoy RPC, not localhost)');
-      console.warn('    - PRIVATE_KEY (wallet with balance for gas)');
-      console.warn('    - CONTRACT_ADDRESS (deployed contract address)');
-      
-      // Retry mechanism untuk blockchain logging
-      console.log('🔄 Attempting retry for blockchain logging in 5 seconds...');
-      setTimeout(async () => {
-        const retryHash = await logReportToBlockchain(
-          laporan.id,
-          'pending',
-          hashMeta,
-          dataLaporan
-        );
-        if (retryHash && retryHash.length === 66 && retryHash.startsWith('0x')) {
-          await prisma.report.update({
-            where: { id: laporan.id },
-            data: { blockchainTxHash: retryHash }
-          });
-          console.log('✅ Blockchain hash saved after retry:', retryHash);
-        } else {
-          console.warn('⚠️  Retry also failed. Check blockchain configuration.');
-        }
-      }, 5000);
-    }
-    
-    // Ambil info user untuk transparansi
-    const userInfo = await prisma.user.findUnique({
-      where: { id: idUser },
-      select: { name: true, email: true, rtRw: true }
-    });
-    
-    // Cek apakah menggunakan mock blockchain
-    const isMockBlockchain = process.env.USE_MOCK_BLOCKCHAIN === 'true';
-    
     const reportData = {
-      id: laporan.id,
-      user_id: laporan.userId,
-      title: laporan.title,
-      description: laporan.description,
-      category: laporan.category,
-      urgency: laporan.urgency,
-      status: laporan.status,
-      location: laporan.location,
-      blockchain_tx_hash: hashTransaksi || laporan.blockchainTxHash || null,
-      blockchainTxHash: hashTransaksi || laporan.blockchainTxHash || null,
-      is_mock_blockchain: isMockBlockchain, // Flag untuk frontend
-      ai_summary: laporan.aiSummary,
-      cancellation_reason: laporan.cancellationReason,
-      is_sensitive: laporan.isSensitive || false, // Laporan sensitif/rahasia
+      ...formatLaporan({ ...laporan, user }),
       // Fraud detection info
       is_fraud: fraudResult?.isFraud || false,
       fraud_score: fraudResult?.fraudScore || null,
@@ -397,23 +349,13 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), asy
         isLocationMatch: photoValidation.isLocationMatch,
         isTimestampValid: photoValidation.isTimestampValid
       } : null,
-      created_at: laporan.createdAt,
-      updated_at: laporan.updatedAt,
-      user_name: userInfo?.name,
-      user_email: userInfo?.email,
-      rt_rw: userInfo?.rtRw
     };
     
-    // Emit real-time update via Socket.io
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('report:created', reportData);
-      io.to(`report:${laporan.id}`).emit('report:updated', reportData);
-    }
-    
+    await emitReport(req.app.get('io'), 'report:created', { ...laporan, user }, formatLaporan({ ...laporan, user }));
     res.json(reportData);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    if (!(error instanceof PhotoError)) console.error('[Report] Gagal membuat laporan:', error);
+    res.status(400).json({ error: error instanceof PhotoError ? error.message : 'Gagal membuat laporan' });
   }
 });
 
@@ -424,89 +366,13 @@ router.get('/', authenticate, async (req, res) => {
     const idUser = req.user.userId;
     const roleUser = req.user.role;
     
-    // Log query parameters untuk debugging
-    console.log('[Reports API] Request query params:', {
-      status,
-      category,
-      urgency,
-      limit,
-      offset,
-      search,
-      roleUser,
-      idUser
-    });
-    
     // Bangun kondisi where
     const kondisiWhere = {};
     const kondisiDan = [];
     
-    // Filter berdasarkan role
-    // Get user untuk filter RT/RW
-    const user = await prisma.user.findUnique({
-      where: { id: idUser },
-      select: { rtRw: true }
-    });
-    const rtRwUser = user?.rtRw;
-    
-    // Check if user wants only their own reports (for privacy in /laporan page)
+    // my_reports=true: hanya laporan sendiri (halaman /laporan). Selain itu: semua yang boleh dilihat.
     const myReportsOnly = req.query.my_reports === 'true';
-    
-    console.log(`[Reports API] Role: ${roleUser}, UserId: ${idUser}, my_reports: ${myReportsOnly}, rtRw: ${rtRwUser}`);
-    
-    if (myReportsOnly) {
-      // Filter: hanya laporan user sendiri (untuk halaman /laporan)
-      console.log(`[Reports API] Filter: Hanya laporan user sendiri (my_reports=true)`);
-      kondisiDan.push({
-        userId: idUser
-      });
-    } else if (roleUser === 'warga') {
-      // Warga melihat semua laporan dari RT/RW mereka (transparansi di dashboard)
-      if (rtRwUser && rtRwUser.trim() !== '') {
-        console.log(`[Reports API] Filter: Semua laporan RT/RW (${rtRwUser}) untuk transparansi`);
-        // Gunakan exact match untuk RT/RW
-        kondisiDan.push({
-          user: {
-            rtRw: {
-              equals: rtRwUser.trim(),
-              mode: 'insensitive'
-            }
-          }
-        });
-      } else {
-        console.log(`[Reports API] Warning: rtRw kosong untuk warga, fallback ke laporan sendiri`);
-        // Fallback: jika rtRw kosong, tampilkan laporan sendiri saja
-        kondisiDan.push({
-          userId: idUser
-        });
-      }
-    } else if (['ketua_rt', 'sekretaris_rt', 'sekretaris', 'admin_rw', 'pengurus'].includes(roleUser)) {
-      // Untuk RT/RW, filter berdasarkan RT/RW user (jika ada)
-      if (rtRwUser && rtRwUser.trim() !== '') {
-        kondisiDan.push({
-          user: {
-            rtRw: rtRwUser
-          }
-        });
-      }
-    }
-    // Admin Sistem lihat semua laporan (tidak ada filter)
-    
-    // Filter laporan sensitif: hanya admin dan pembuat laporan yang bisa lihat
-    if (roleUser === 'warga' && !myReportsOnly) {
-      // Warga hanya bisa lihat laporan non-sensitif dari RT/RW mereka
-      // Atau laporan sensitif milik mereka sendiri
-      // Note: isSensitive adalah Boolean (non-nullable) dengan default false, jadi tidak perlu cek null
-      kondisiDan.push({
-        OR: [
-          { isSensitive: false }, // Laporan non-sensitif (default untuk semua laporan lama)
-          { userId: idUser } // Atau laporan sensitif milik mereka sendiri
-        ]
-      });
-    } else if (roleUser === 'warga' && myReportsOnly) {
-      // Jika my_reports=true, warga bisa lihat semua laporan mereka (termasuk sensitif)
-      // Tidak perlu filter isSensitive
-    }
-    // Admin, Admin RW, Ketua RT, Sekretaris bisa lihat semua laporan (termasuk sensitif) di wilayah mereka
+    kondisiDan.push(myReportsOnly ? { userId: idUser } : visibleReportsWhere(req.user));
     
     // Validasi limit dan offset untuk mencegah error
     const parsedLimit = limit ? parseInt(limit) : undefined;
@@ -558,8 +424,6 @@ router.get('/', authenticate, async (req, res) => {
       finalWhere = kondisiWhere;
     }
     
-    console.log('[Reports API] Final where condition:', JSON.stringify(finalWhere, null, 2));
-    
     const [daftarLaporan, totalLaporan] = await Promise.all([
       prisma.report.findMany({
         where: finalWhere,
@@ -579,75 +443,10 @@ router.get('/', authenticate, async (req, res) => {
       prisma.report.count({ where: finalWhere })
     ]);
     
-    // Debug logging
-    console.log(`[Reports API] Role: ${roleUser}, UserId: ${idUser}, Found ${daftarLaporan.length} reports`);
-    console.log(`[Reports API] Filter conditions:`, JSON.stringify(kondisiWhere, null, 2));
-    
-    // Debug: cek apakah ada laporan lain dengan RT/RW yang sama (jika warga)
-    if (roleUser === 'warga' && rtRwUser && rtRwUser.trim() !== '') {
-      const allReportsInRtRw = await prisma.report.findMany({
-        where: {
-          user: {
-            rtRw: {
-              equals: rtRwUser.trim(),
-              mode: 'insensitive'
-            }
-          }
-        },
-        include: {
-          user: {
-            select: {
-              name: true,
-              rtRw: true
-            }
-          }
-        },
-        take: 10
-      });
-      console.log(`[Reports API] Debug: Total reports in RT/RW "${rtRwUser}":`, allReportsInRtRw.length);
-      if (allReportsInRtRw.length > 0) {
-        console.log(`[Reports API] Debug: Reports in RT/RW:`, allReportsInRtRw.map(r => ({ 
-          id: r.id, 
-          userId: r.userId, 
-          userName: r.user?.name,
-          rtRw: r.user?.rtRw 
-        })));
-      }
-    }
-    
-    if (daftarLaporan.length > 0) {
-      console.log(`[Reports API] Sample report RT/RW:`, daftarLaporan[0].user?.rtRw || 'N/A');
-      console.log(`[Reports API] All reports RT/RW:`, daftarLaporan.map(r => ({ 
-        id: r.id, 
-        rtRw: r.user?.rtRw, 
-        userId: r.userId,
-        userName: r.user?.name
-      })));
-    }
-    
-    // Cek apakah menggunakan mock blockchain
-    const isMockBlockchain = process.env.USE_MOCK_BLOCKCHAIN === 'true';
-    
-    // Transform data untuk format yang diharapkan
-    const data = daftarLaporan.map(laporan => ({
-      id: laporan.id,
-      user_id: laporan.userId,
-      title: laporan.title,
-      description: laporan.description,
-      category: laporan.category,
-      urgency: laporan.urgency,
-      status: laporan.status,
-      location: laporan.location,
-      blockchain_tx_hash: laporan.blockchainTxHash,
-      is_mock_blockchain: isMockBlockchain, // Flag untuk frontend
-      ai_summary: laporan.aiSummary,
-      cancellation_reason: laporan.cancellationReason,
-      is_sensitive: laporan.isSensitive || false, // Laporan sensitif/rahasia
-      created_at: laporan.createdAt,
-      updated_at: laporan.updatedAt,
-      user_name: laporan.user.name,
-      user_email: laporan.user.email,
-      rt_rw: laporan.user.rtRw || null // Tambahkan rt_rw untuk client-side filtering
+    // Email pelapor hanya untuk petugas, bukan untuk sesama warga
+    const data = daftarLaporan.map((laporan) => ({
+      ...formatLaporan(laporan),
+      ...(PETUGAS.includes(roleUser) && { user_email: laporan.user.email }),
     }));
     
     res.json({
@@ -658,13 +457,6 @@ router.get('/', authenticate, async (req, res) => {
     });
   } catch (error) {
     console.error('[Reports API] Error fetching reports:', error);
-    console.error('[Reports API] Error name:', error.name);
-    console.error('[Reports API] Error code:', error.code);
-    console.error('[Reports API] Error message:', error.message);
-    if (error.stack) {
-      console.error('[Reports API] Error stack:', error.stack);
-    }
-    
     // Return error yang lebih informatif
     let errorMessage = 'Gagal mengambil data laporan';
     let statusCode = 400;
@@ -678,7 +470,7 @@ router.get('/', authenticate, async (req, res) => {
         statusCode = 404;
         errorMessage = 'Data tidak ditemukan';
       } else {
-        errorMessage = `Database error: ${error.message}`;
+        errorMessage = 'Database error';
       }
     } else {
       errorMessage = error.message || errorMessage;
@@ -686,11 +478,6 @@ router.get('/', authenticate, async (req, res) => {
     
     res.status(statusCode).json({ 
       error: errorMessage,
-      ...(process.env.NODE_ENV === 'development' && {
-        details: error.stack,
-        errorName: error.name,
-        errorCode: error.code
-      })
     });
   }
 });
@@ -834,9 +621,7 @@ router.get('/map', authenticate, async (req, res) => {
     
     // Get reports
     const reports = await prisma.report.findMany({
-      where: {
-        ...whereClause
-      },
+      where: { AND: [visibleReportsWhere(req.user), whereClause] },
       select: {
         id: true,
         title: true,
@@ -1078,38 +863,9 @@ router.get('/map', authenticate, async (req, res) => {
 // GET /api/reports/realtime-feed - Fetch recent reports for realtime feed (filtered by role)
 router.get('/realtime-feed', authenticate, async (req, res) => {
   try {
-    const idUser = req.user.userId;
-    const roleUser = req.user.role;
-    
-    // Get user untuk filter RT/RW
-    const user = await prisma.user.findUnique({
-      where: { id: idUser },
-      select: { rtRw: true }
-    });
-    
-    // Build query berdasarkan role
-    let whereClause = {};
-    
-    if (roleUser === 'warga') {
-      // Warga hanya lihat laporan di RT/RW mereka
-      whereClause = {
-        user: {
-          rtRw: user?.rtRw || null
-        }
-      };
-    } else if (['admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'].includes(roleUser)) {
-      // Admin RT/RW lihat laporan di RT/RW mereka
-      whereClause = {
-        user: {
-          rtRw: user?.rtRw || null
-        }
-      };
-    }
-    // admin_sistem lihat semua (whereClause tetap {})
-    
     // Get recent reports (last 10, ordered by created_at desc)
     const reports = await prisma.report.findMany({
-      where: whereClause,
+      where: visibleReportsWhere(req.user),
       take: 10,
       orderBy: {
         createdAt: 'desc'
@@ -1459,7 +1215,7 @@ router.get('/stats/rw-list', authenticate, async (req, res) => {
 });
 
 // GET /api/reports/stats/rt-list - Daftar RT dalam RW (untuk Admin RW atau Super Admin dengan RW filter)
-router.get('/stats/rt-list', authenticate, async (req, res) => {
+router.get('/stats/rt-list', authenticate, requireRole(PETUGAS), async (req, res) => {
   try {
     const idUser = req.user.userId;
     const roleUser = req.user.role;
@@ -1550,7 +1306,7 @@ router.get('/stats/rt-list', authenticate, async (req, res) => {
   }
 });
 
-router.get('/stats', authenticate, async (req, res) => {
+router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
   try {
     const { period = 'day', rtFilter, rwFilter } = req.query; // 'day', 'week', 'month', rtFilter untuk Admin RW, rwFilter untuk Super Admin
     const idUser = req.user.userId;
@@ -2030,29 +1786,13 @@ router.get('/stats/rw-summary', authenticate, async (req, res) => {
 });
 
 // Ambil satu laporan berdasarkan ID
-router.get('/:id', authenticate, async (req, res) => {
+router.get('/:id', authenticate, muatLaporan, async (req, res) => {
   try {
-    const { id } = req.params;
-    
-    const laporan = await prisma.report.findUnique({
-      where: { id: parseInt(id) },
-      include: {
-        user: {
-          select: {
-            name: true,
-            rtRw: true
-          }
-        }
-      }
-    });
-    
-    if (!laporan) {
-      return res.status(404).json({ error: 'Report not found' });
-    }
+    const { laporan } = req;
     
     // Ambil riwayat status
     const riwayatStatus = await prisma.reportStatusHistory.findMany({
-      where: { reportId: parseInt(id) },
+      where: { reportId: laporan.id },
       include: {
         updater: {
           select: {
@@ -2063,28 +1803,9 @@ router.get('/:id', authenticate, async (req, res) => {
       orderBy: { createdAt: 'asc' }
     });
     
-    // Cek apakah menggunakan mock blockchain
-    const isMockBlockchain = process.env.USE_MOCK_BLOCKCHAIN === 'true';
-    
     res.json({
-      id: laporan.id,
-      user_id: laporan.userId,
-      title: laporan.title,
-      description: laporan.description,
-      category: laporan.category,
-      urgency: laporan.urgency,
-      status: laporan.status,
-      location: laporan.location,
-      image_url: laporan.imageUrl, // Tambahkan image URL
-      blockchain_tx_hash: laporan.blockchainTxHash,
-      is_mock_blockchain: isMockBlockchain, // Flag untuk frontend
-      ai_summary: laporan.aiSummary,
-      cancellation_reason: laporan.cancellationReason,
-      is_sensitive: laporan.isSensitive || false, // Laporan sensitif/rahasia
-      created_at: laporan.createdAt,
-      updated_at: laporan.updatedAt,
-      user_name: laporan.user.name,
-      rt_rw: laporan.user.rtRw,
+      ...formatLaporan(laporan),
+      image_url: laporan.imageUrl,
       history: riwayatStatus.map(riwayat => ({
         id: riwayat.id,
         report_id: riwayat.reportId,
@@ -2101,53 +1822,27 @@ router.get('/:id', authenticate, async (req, res) => {
   }
 });
 
-// Update status laporan (hanya pengurus)
-router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_UPDATE_STATUS), async (req, res) => {
+// Periksa catatan tahan-ubah: siapa pun yang boleh melihat laporan boleh memeriksanya
+router.get('/:id/verify', authenticate, muatLaporan, async (req, res, next) => {
   try {
-    const { id } = req.params;
+    res.json(await verifyReport(req.laporan));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Update status laporan (hanya pengurus di wilayahnya, dan admin)
+router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_UPDATE_STATUS), muatLaporan, async (req, res) => {
+  try {
     const { status, notes } = req.body;
-    const idUser = req.user.userId;
-    
-    // Get old status sebelum update
-    const oldReport = await prisma.report.findUnique({
-      where: { id: parseInt(id) },
-      select: { status: true }
-    });
-    const oldStatus = oldReport?.status || 'pending';
-    
-    // Update laporan
-    await prisma.report.update({
-      where: { id: parseInt(id) },
-      data: { status }
-    });
-    
-    // Catat ke blockchain
-    const hashMeta = ethers.id(`${id}-${status}`).substring(0, 10);
-    const hashTransaksi = await logReportToBlockchain(id, status, hashMeta);
-    
-    // Tambahkan ke riwayat
-    await prisma.reportStatusHistory.create({
-      data: {
-        reportId: parseInt(id),
-        status,
-        notes,
-        updatedBy: idUser,
-        blockchainTxHash: hashTransaksi
-      }
-    });
-    
-    const laporanTerupdate = await prisma.report.findUnique({
-      where: { id: parseInt(id) },
-      include: {
-        user: {
-          select: {
-            name: true,
-            email: true,
-            rtRw: true
-          }
-        }
-      }
-    });
+    if (!STATUS_PETUGAS.includes(status)) {
+      return res.status(400).json({ error: `Status harus salah satu dari: ${STATUS_PETUGAS.join(', ')}` });
+    }
+    const oldStatus = req.laporan.status;
+    const laporanTerupdate = {
+      ...await changeStatus({ reportId: req.laporan.id, status, notes, userId: req.user.userId }),
+      user: req.laporan.user,
+    };
 
     // Send email notification ke warga (async, tidak block response)
     if (oldStatus !== status && laporanTerupdate && laporanTerupdate.user) {
@@ -2162,31 +1857,8 @@ router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_U
       }
     }
     
-    const reportData = {
-      id: laporanTerupdate.id,
-      user_id: laporanTerupdate.userId,
-      title: laporanTerupdate.title,
-      description: laporanTerupdate.description,
-      category: laporanTerupdate.category,
-      urgency: laporanTerupdate.urgency,
-      status: laporanTerupdate.status,
-      location: laporanTerupdate.location,
-      blockchain_tx_hash: laporanTerupdate.blockchainTxHash,
-      ai_summary: laporanTerupdate.aiSummary,
-      cancellation_reason: laporanTerupdate.cancellationReason,
-      created_at: laporanTerupdate.createdAt,
-      updated_at: laporanTerupdate.updatedAt,
-      user_name: laporanTerupdate.user?.name,
-      user_email: laporanTerupdate.user?.email,
-      rt_rw: laporanTerupdate.user?.rtRw
-    };
-    
-    // Emit real-time update via Socket.io
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('report:updated', reportData);
-      io.to(`report:${parseInt(id)}`).emit('report:updated', reportData);
-    }
+    const reportData = formatLaporan(laporanTerupdate);
+    await emitReport(req.app.get('io'), 'report:updated', laporanTerupdate, reportData);
     
     res.json(reportData);
   } catch (error) {
@@ -2195,25 +1867,12 @@ router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_U
 });
 
 // Batalkan laporan (warga saja, hanya jika status masih pending)
-router.post('/:id/cancel', authenticate, async (req, res) => {
+router.post('/:id/cancel', authenticate, muatLaporan, async (req, res) => {
   try {
-    const { id } = req.params;
     const { reason } = req.body;
-    const idUser = req.user.userId;
-    const roleUser = req.user.role;
-    
-    // Cek apakah laporan milik user (untuk warga) atau user adalah admin
-    const laporan = await prisma.report.findUnique({
-      where: { id: parseInt(id) }
-    });
-    
-    if (!laporan) {
-      return res.status(404).json({ error: 'Laporan tidak ditemukan' });
-    }
-    
-    // Warga hanya bisa cancel laporan mereka sendiri
-    // Admin/pengurus bisa cancel laporan apapun
-    if (roleUser === 'warga' && laporan.userId !== idUser) {
+    const { laporan } = req;
+    // Pemilik, atau petugas yang memang boleh mengubah status di wilayah ini
+    if (laporan.userId !== req.user.userId && !hasPermission(req.user.role, PERMISSIONS.REPORT_UPDATE_STATUS)) {
       return res.status(403).json({ error: 'Anda tidak memiliki izin untuk membatalkan laporan ini' });
     }
     
@@ -2224,73 +1883,21 @@ router.post('/:id/cancel', authenticate, async (req, res) => {
       });
     }
     
-    // Update status ke cancelled
-    await prisma.report.update({
-      where: { id: parseInt(id) },
-      data: {
-        status: 'cancelled',
-        cancellationReason: reason || 'Dibatalkan oleh pengguna'
-      }
-    });
-    
-    // Catat ke blockchain
-    const hashMeta = ethers.id(`${id}-cancelled-${reason || ''}`).substring(0, 10);
-    const hashTransaksi = await logReportToBlockchain(id, 'cancelled', hashMeta);
-    
-    // Tambahkan ke riwayat
-    await prisma.reportStatusHistory.create({
-      data: {
-        reportId: parseInt(id),
-        status: 'cancelled',
+    const laporanTerupdate = {
+      ...await changeStatus({
+        reportId: laporan.id, status: 'cancelled', userId: req.user.userId,
         notes: reason || 'Laporan dibatalkan oleh pengguna',
-        updatedBy: idUser,
-        blockchainTxHash: hashTransaksi
-      }
-    });
-    
-    const laporanTerupdate = await prisma.report.findUnique({
-      where: { id: parseInt(id) },
-      include: {
-        user: {
-          select: {
-            name: true,
-            email: true,
-            rtRw: true
-          }
-        }
-      }
-    });
-    
-    const reportData = {
-      id: laporanTerupdate.id,
-      user_id: laporanTerupdate.userId,
-      title: laporanTerupdate.title,
-      description: laporanTerupdate.description,
-      category: laporanTerupdate.category,
-      urgency: laporanTerupdate.urgency,
-      status: laporanTerupdate.status,
-      location: laporanTerupdate.location,
-      blockchain_tx_hash: laporanTerupdate.blockchainTxHash,
-      ai_summary: laporanTerupdate.aiSummary,
-      cancellation_reason: laporanTerupdate.cancellationReason,
-      created_at: laporanTerupdate.createdAt,
-      updated_at: laporanTerupdate.updatedAt,
-      user_name: laporanTerupdate.user?.name,
-      user_email: laporanTerupdate.user?.email,
-      rt_rw: laporanTerupdate.user?.rtRw
+        cancellationReason: reason || 'Dibatalkan oleh pengguna',
+      }),
+      user: laporan.user,
     };
-    
-    // Emit real-time update via Socket.io
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('report:updated', reportData);
-      io.to(`report:${parseInt(id)}`).emit('report:updated', reportData);
-    }
+    const reportData = formatLaporan(laporanTerupdate);
+    await emitReport(req.app.get('io'), 'report:updated', laporanTerupdate, reportData);
     
     res.json({ 
       success: true, 
       report: reportData,
-      message: 'Laporan berhasil dibatalkan. Status perubahan telah dicatat di blockchain untuk transparansi.'
+      message: 'Laporan berhasil dibatalkan. Perubahan ini tersimpan di catatan tahan-ubah.'
     });
   } catch (error) {
     console.error('Error cancelling report:', error);
@@ -2298,76 +1905,27 @@ router.post('/:id/cancel', authenticate, async (req, res) => {
   }
 });
 
-// Ambil blockchain logs untuk laporan tertentu (HANYA ADMIN SISTEM)
-router.get('/:id/blockchain-logs', authenticate, requirePermission(PERMISSIONS.BLOCKCHAIN_VIEW_LOGS), async (req, res) => {
+// Hash yang dititipkan ke jaringan uji (kosong kalau blockchain tidak dipakai)
+router.get('/:id/blockchain-logs', authenticate, requirePermission(PERMISSIONS.BLOCKCHAIN_VIEW_LOGS), muatLaporan, async (req, res) => {
   try {
-    const { id } = req.params;
-    const reportId = parseInt(id);
-    
-    console.log(`[API] Admin ${req.user.userId} fetching blockchain logs for reportId: ${reportId}`);
-    
-    // Cek apakah laporan memiliki blockchain_tx_hash (ada transaksi blockchain)
-    const report = await prisma.report.findUnique({
-      where: { id: reportId },
-      select: { blockchainTxHash: true }
-    });
-    
-    if (!report) {
-      return res.status(404).json({ error: 'Report not found' });
-    }
-    
-    // Cek apakah blockchain service tersedia
-    const { canUseBlockchain } = require('../services/blockchainService');
-    const blockchainAvailable = canUseBlockchain();
-    
-    if (!blockchainAvailable) {
-      return res.json({
-        reportId: reportId,
-        logs: [],
-        total: 0,
-        hasBlockchainTx: !!report.blockchainTxHash,
-        blockchainTxHash: report.blockchainTxHash,
-        error: 'Blockchain service not configured. Please set BLOCKCHAIN_RPC_URL, PRIVATE_KEY, and CONTRACT_ADDRESS in environment variables.',
-        blockchainConfigured: false,
-      });
-    }
-    
-    const logs = await getReportBlockchainLogs(reportId);
-    
-    console.log(`[API] Found ${logs.length} blockchain logs for reportId: ${reportId}`);
-    
+    const logs = await getReportBlockchainLogs(req.laporan.id);
     res.json({
-      reportId: reportId,
-      logs: logs,
-      total: logs.length,
-      hasBlockchainTx: !!report.blockchainTxHash,
-      blockchainTxHash: report.blockchainTxHash,
-      blockchainConfigured: true,
+      reportId: req.laporan.id, logs, total: logs.length,
+      blockchainTxHash: req.laporan.blockchainTxHash, blockchainConfigured: canUseBlockchain(),
     });
   } catch (error) {
-    console.error('[API] Error fetching blockchain logs:', error);
-    res.status(400).json({ 
-      error: error.message,
-      details: process.env.NODE_ENV === 'development' ? error.stack : undefined
-    });
+    console.error('[API] Error fetching blockchain logs:', error.message);
+    res.status(502).json({ error: 'Jaringan uji blockchain tidak bisa dihubungi' });
   }
 });
 
-// Ambil semua blockchain logs (untuk admin)
 router.get('/blockchain/all-logs', authenticate, requirePermission(PERMISSIONS.BLOCKCHAIN_VIEW_ALL_LOGS), async (req, res) => {
   try {
-    const { limit = 100 } = req.query;
-    const logs = await getAllBlockchainLogs(parseInt(limit));
-    
-    res.json({
-      reportEvents: logs.reportEvents,
-      bantuanEvents: logs.bantuanEvents,
-      totalReports: logs.reportEvents.length,
-      totalBantuan: logs.bantuanEvents.length,
-    });
+    const reportEvents = await getAllBlockchainLogs(parseInt(req.query.limit ?? 100));
+    res.json({ reportEvents, totalReports: reportEvents.length });
   } catch (error) {
-    console.error('Error fetching all blockchain logs:', error);
-    res.status(400).json({ error: error.message });
+    console.error('Error fetching all blockchain logs:', error.message);
+    res.status(502).json({ error: 'Jaringan uji blockchain tidak bisa dihubungi' });
   }
 });
 

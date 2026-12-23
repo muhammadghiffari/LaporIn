@@ -66,7 +66,7 @@ Add ke `backend/.env`:
 # Email (Gmail SMTP)
 EMAIL_HOST=smtp.gmail.com
 EMAIL_PORT=587
-EMAIL_USER=your-email@gmail.com
+EMAIL_USER=nama@example.com
 EMAIL_PASS=your-app-password
 
 # Frontend URL (untuk links di email)
@@ -75,7 +75,7 @@ FRONTEND_URL=http://localhost:3000
 # Firebase (untuk FCM)
 FIREBASE_PROJECT_ID=your-project-id
 FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
-FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your-project.iam.gserviceaccount.com
+FIREBASE_CLIENT_EMAIL=nama@example.com
 
 # WhatsApp (optional - untuk demo bisa skip dulu)
 WHATSAPP_NUMBER=+62812xxxxxxxx
@@ -136,7 +136,7 @@ WHATSAPP_NUMBER=+62812xxxxxxxx
    ```env
    EMAIL_HOST=smtp.gmail.com
    EMAIL_PORT=587
-   EMAIL_USER=your-email@gmail.com
+   EMAIL_USER=nama@example.com
    EMAIL_PASS=your-16-char-app-password
    FRONTEND_URL=http://localhost:3000
    ```

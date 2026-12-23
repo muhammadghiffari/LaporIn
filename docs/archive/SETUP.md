@@ -35,7 +35,7 @@ psql -U postgres
 CREATE DATABASE wargalapor;
 
 # Jalankan schema
-psql wargalapor < backend/database/schema.sql
+npx prisma db push
 ```
 
 ## Step 3: Setup Environment Variables
@@ -63,7 +63,7 @@ JWT_SECRET=your_jwt_secret_key_here_min_32_chars
 OPENAI_API_KEY=sk-your_openai_api_key
 
 # Blockchain (akan diisi setelah deploy contract)
-BLOCKCHAIN_RPC_URL=https://polygon-mumbai.g.alchemy.com/v2/your_key
+BLOCKCHAIN_RPC_URL=https://polygon-amoy.g.alchemy.com/v2/your_key
 PRIVATE_KEY=your_wallet_private_key
 CONTRACT_ADDRESS=your_contract_address
 ```
@@ -81,7 +81,7 @@ NEXT_PUBLIC_API_URL=http://localhost:3001
 Buat file `blockchain/.env`:
 
 ```env
-BLOCKCHAIN_RPC_URL=https://polygon-mumbai.g.alchemy.com/v2/your_key
+BLOCKCHAIN_RPC_URL=https://polygon-amoy.g.alchemy.com/v2/your_key
 PRIVATE_KEY=your_wallet_private_key
 ```
 
@@ -93,7 +93,7 @@ cd blockchain
 # Compile contract
 npm run compile
 
-# Deploy ke Polygon Mumbai
+# Deploy ke Polygon Amoy
 npm run deploy
 ```
 

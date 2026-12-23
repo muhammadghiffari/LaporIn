@@ -15,6 +15,9 @@ async function clearLocationAndReports() {
     const deletedAiLogs = await prisma.aiProcessingLog.deleteMany({});
     console.log(`   ✅ ${deletedAiLogs.count} AI processing logs dihapus`);
 
+    // Hapus catatan anti-ubah milik laporan
+    await prisma.ledgerEntry.deleteMany({});
+
     // Hapus Report
     const deletedReports = await prisma.report.deleteMany({});
     console.log(`   ✅ ${deletedReports.count} laporan dihapus`);
