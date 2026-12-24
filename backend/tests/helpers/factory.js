@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const prisma = require('../../database/prisma');
+const { buatToken } = require('../../middleware/auth');
 
 let n = 0;
 async function buatUser({ role = 'warga', rtRw = 'RT001/RW001', password = 'uji-coba-123', ...lain } = {}) {
@@ -11,7 +11,7 @@ async function buatUser({ role = 'warga', rtRw = 'RT001/RW001', password = 'uji-
       passwordHash: await bcrypt.hash(password, 4), isVerified: true, ...lain,
     },
   });
-  return { ...user, auth: `Bearer ${jwt.sign({ userId: user.id, role: user.role }, process.env.JWT_SECRET)}` };
+  return { ...user, auth: `Bearer ${buatToken(user)}` };
 }
 
 const buatLaporan = (user, data = {}) => prisma.report.create({

@@ -37,7 +37,13 @@
 - Tidak ada foto orang asli untuk menguji batas 0,5. Seberapa sering orang lain lolos belum diketahui; pemilik mengukurnya dengan `npm run wajah:ukur`.
 - Halaman, README, dan persetujuan mengatakan terus terang bahwa ini tidak menghentikan semua penipuan.
 - Tantangan dan hitungan percobaan ada di memori satu proses. Pindahkan ke database bila servernya lebih dari satu.
+- 20 percobaan gagal dalam 24 jam per email, di samping 5 dalam 15 menit yang saja masih berarti 480 sehari. Akibatnya orang lain bisa menutup masuk dengan wajah sebuah akun selama sehari; password tetap jalan.
 - Cache `sharp` dimatikan, supaya foto tidak tertinggal di memori sesudah diperiksa.
+
+## Sesi (24 Desember 2026)
+
+- Token memuat sidik password (HMAC dengan `JWT_SECRET`), jadi ganti password mengakhiri semua sesi lama tanpa tabel sesi. Token lama tanpa sidik ditolak: semua orang masuk sekali lagi.
+- Mematikan masuk dengan wajah tidak mengakhiri sesi yang sedang berjalan; ganti password yang melakukannya.
 
 ## Akun admin (24 Desember 2026)
 

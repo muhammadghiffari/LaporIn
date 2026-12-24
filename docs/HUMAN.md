@@ -35,8 +35,9 @@ cd ..
 
 Ini membuat `backend/.env` berisi `JWT_SECRET`, `LEDGER_SECRET`, dan `FACE_SECRET` acak.
 
-Bila muncul "sudah ada, tidak diubah", periksa apakah `FACE_SECRET` sudah terisi. Bila kosong, perintah ini menyalin satu kunci baru
-ke clipboard tanpa menampilkannya. Tempel di `backend/.env` sesudah `FACE_SECRET=`:
+Bila muncul "sudah ada, tidak diubah", buka `backend/.env` dan periksa apakah `FACE_SECRET` sudah terisi. Bila barisnya belum ada,
+tambahkan baris `FACE_SECRET=`. Bila kosong, perintah ini menyalin satu kunci baru ke clipboard tanpa menampilkannya. Tempel sesudah
+`FACE_SECRET=`:
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" | Set-Clipboard
@@ -103,7 +104,11 @@ Bila `gh` meminta masuk, jalankan `gh auth login` dulu. Lalu lihat hasil CI:
 gh pr checks final/safe-demo --repo muhammadghiffari/LaporIn --watch
 ```
 
-Ada empat pekerjaan: `web`, `backend`, `blockchain`, `perjalanan`. Gabungkan (merge) hanya bila semuanya hijau.
+Ada empat pekerjaan: `web`, `backend`, `blockchain`, `perjalanan`. Semuanya harus hijau.
+
+**Jangan gabungkan (merge) dulu bila LaporIn sudah terpasang di Railway, Render, atau Vercel.** Hosting bisa memasang isi `main` sendiri
+begitu digabungkan, padahal tabel baru dan `LEDGER_SECRET` belum ada di sana. Kerjakan langkah 8 nomor 1 sampai 5 dulu; penggabungannya
+ada di nomor 6. Bila belum pernah terpasang di mana pun, boleh digabungkan sekarang.
 
 ## 6. Pengaturan GitHub (5 menit)
 
@@ -144,7 +149,8 @@ Yang dibutuhkan server backend:
 - **Satu proses saja** (satu instance atau replica). Batas percobaan dan pemeriksaan wajah disimpan di memori satu proses.
 - **HTTPS.** Tanpa itu kamera tidak bisa dibuka dari ponsel.
 
-Urutannya penting:
+Urutannya penting. Bila server sudah ada, pull request dari langkah 5 **belum** digabungkan sampai nomor 6. Perintahnya dijalankan dari
+cabang `final/safe-demo` di komputer ini:
 
 1. **Isi pengaturan (environment variables) server:**
 
@@ -154,7 +160,7 @@ Urutannya penting:
    | `JWT_SECRET`, `LEDGER_SECRET`, `FACE_SECRET` | tiga kunci berbeda; buat dengan perintah di langkah 3 |
    | `NODE_ENV` | `production` |
    | `TRUST_PROXY` | `1` di Railway atau Render. Tanpa ini semua orang terhitung satu alamat dan bisa saling mengunci |
-   | `FRONTEND_URL` | alamat web |
+   | `FRONTEND_URL` | alamat web. Bila belum punya, isi sesudah nomor 7 |
    | `EMAIL_USER`, `EMAIL_PASS` | bila ingin mengirim email. Contoh lama menulis `EMAIL_PASSWORD`; nama itu tidak pernah dibaca |
 
    Bila server lama sudah punya `LEDGER_SECRET`, jangan diganti.
@@ -165,7 +171,8 @@ Urutannya penting:
    $env:DATABASE_URL = Read-Host "Alamat database"
    npx prisma db push
    ```
-   Pada database lama, Prisma berhenti dan menyebut kolom `face_descriptor` dan `face_verified` (mungkin juga tabel
+   Pada database lama, Prisma menampilkan daftar data yang akan hilang, lalu bertanya "Do you want to ignore the warning(s)?".
+   Jawab **N** dulu, lalu baca daftarnya. Yang wajar: kolom `face_descriptor` dan `face_verified` (mungkin juga tabel
    `face_verification_logs`). Itu data wajah versi lama dan memang harus hilang **permanen**. Bila daftarnya **hanya** tentang `face`:
    ```powershell
    npx prisma db push --accept-data-loss
@@ -178,9 +185,11 @@ Urutannya penting:
    ```
    Semua akun contoh memakai kata sandi yang tampil sekali itu. Masuk sebagai `admin@example.com` dan ganti passwordnya.
 5. **Bersihkan terminal:** tutup jendela PowerShell itu.
-6. **Pasang versi baru.** Untuk Railway, biarkan Root Directory kosong supaya `Dockerfile` di folder utama dipakai. Image ini belum
-   pernah dicoba, jadi baca log build-nya.
+6. **Pasang versi baru:** gabungkan pull request dari langkah 5. Bila hosting tidak memasangnya sendiri, mulai pemasangan di sana.
+   Sesudah ini **semua orang harus masuk sekali lagi**, juga di aplikasi Android, karena token lama tidak berlaku.
+   Untuk Railway, biarkan Root Directory kosong supaya `Dockerfile` di folder utama dipakai. Image ini belum pernah dicoba, jadi baca log build-nya.
 7. **Pasang web** (misalnya Vercel) dengan `NEXT_PUBLIC_API_URL` = alamat backend, tanpa `/api`.
+   Lalu isi `FRONTEND_URL` di server dengan alamat web itu.
 8. **Periksa:** buka `https://<alamat-backend>/api/health`. Harus ada `"status":"ok"`.
 9. **Server lama:** hapus folder `uploads/faces` bila masih ada. Isinya foto wajah pengguna.
 

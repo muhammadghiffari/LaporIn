@@ -46,7 +46,9 @@ export default function PengaturanPage() {
     if (isi.newPassword !== ulangi) return setHasilSandi({ baik: false, teks: 'Password baru dan ulangannya tidak sama.' });
     setSaving(true);
     try {
-      await api.patch('/auth/password', isi);
+      const { data } = await api.patch('/auth/password', isi);
+      localStorage.setItem('token', data.token); // yang lama berakhir bersama password lama
+      useAuthStore.setState({ token: data.token });
       setSandi({ currentPassword: '', newPassword: '', ulangi: '' });
       setHasilSandi({ baik: true, teks: 'Password diganti.' });
       setVersiSandi(versiSandi + 1); // server menghapus data wajah, jadi keadaannya dibaca lagi

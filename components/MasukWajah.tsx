@@ -94,8 +94,7 @@ export default function MasukWajah() {
   };
 
   const tampilan = () => {
-    if (!wajah) return null;
-    if (sibuk) return <p role="status" className="text-gray-700">Memeriksa...</p>;
+    if (!wajah || sibuk) return null;
     if (tantangan) return <KameraWajah langkah={tantangan.langkah} onSelesai={kirim} onBatal={batalKamera} saran="Tekan Kembali untuk mencoba lagi. Password Anda akan diminta lagi." />;
     if (wajah.aktif) {
       return (
@@ -145,10 +144,16 @@ export default function MasukWajah() {
     );
   };
 
+  const berhasil = pesan?.baik ? pesan.teks : '';
+
   return (
     <section aria-labelledby="judul-wajah" className={KARTU}>
       <h2 id="judul-wajah" ref={judul} tabIndex={-1} className="text-xl font-bold text-gray-900 focus:outline-none">Masuk dengan wajah</h2>
-      <Kabar pesan={pesan} />
+      {!berhasil && <Kabar pesan={pesan} />}
+      {/* Selalu ada: pembaca layar hanya mengumumkan teks yang berubah di dalamnya. */}
+      <p role="status" className={sibuk ? 'text-gray-700' : berhasil ? 'px-4 py-3 rounded-lg bg-green-50 text-green-800' : 'sr-only'}>
+        {sibuk ? 'Memeriksa...' : berhasil}
+      </p>
       {tampilan()}
     </section>
   );

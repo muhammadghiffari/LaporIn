@@ -174,6 +174,14 @@ describe('masuk dengan wajah', () => {
   });
 });
 
+test('sesi dari masuk dengan wajah berakhir saat password diganti', async () => {
+  const u = await wargaBerwajah();
+  const auth = `Bearer ${(await masuk(u.email)).body.token}`;
+  expect((await kirim('get', '/me', { auth })).status).toBe(200);
+  await kirim('patch', '/password', { auth: u.auth, isi: { currentPassword: SANDI, newPassword: 'sandi-baru-123' } });
+  expect((await kirim('get', '/me', { auth })).status).toBe(401);
+});
+
 describe('tantangan', () => {
   let a;
   beforeEach(async () => { a = await wargaBerwajah(); });
@@ -247,6 +255,21 @@ describe('batas percobaan', () => {
     for (let i = 0; i < 5; i += 1) expect((await gagal(kosong)).status).toBe(400);
     const r2 = await gagal(kosong);
     expect([r2.status, r2.body]).toEqual([429, r.body]);
+  });
+
+  test('20 percobaan gagal dalam 24 jam untuk satu email, walaupun dibagi per 15 menit; password tetap bisa', async () => {
+    const a = await wargaBerwajah();
+    const SEPEREMPAT = 15 * 60 + 1;
+    for (let i = 0; i < 20; i += 1) {
+      majukan(Math.floor(i / 5) * SEPEREMPAT);
+      expect((await gagal(a.email)).status).toBe(400);
+    }
+    majukan(4 * SEPEREMPAT);
+    const r = await gagal(a.email.toUpperCase());
+    expect([r.status, r.body.error]).toEqual([429, expect.stringMatching('besok')]);
+    expect((await masukSandi(a)).status).toBe(200);
+    majukan(24 * 60 * 60 + 1);
+    expect((await gagal(a.email)).status).toBe(400);
   });
 
   test('30 percobaan gagal dari satu alamat, juga menebak password di pendaftaran', async () => {

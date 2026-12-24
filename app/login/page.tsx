@@ -100,11 +100,11 @@ export default function LoginPage() {
 
         <section ref={bagianWajah} tabIndex={-1} aria-label="Masuk dengan wajah" className="focus:outline-none space-y-4 border-t border-gray-200 pt-6">
           <Kabar pesan={pesanWajah} />
+          {/* Selalu ada: pembaca layar hanya mengumumkan teks yang berubah di dalamnya. */}
+          <p role="status" className={sibukWajah ? 'text-center text-gray-700' : 'sr-only'}>{sibukWajah && 'Memeriksa...'}</p>
           {tantangan ? (
             <KameraWajah langkah={tantangan.langkah} onSelesai={kirimWajah} onBatal={() => { setTantangan(null); bagianWajah.current?.focus(); }} saran="Tekan Kembali untuk mencoba lagi, atau gunakan password." />
-          ) : sibukWajah ? (
-            <p role="status" className="text-center text-gray-700">Memeriksa...</p>
-          ) : (
+          ) : !sibukWajah && (
             <>
               <button type="button" onClick={mulaiWajah} className="w-full py-3 px-4 bg-white border border-gray-400 text-gray-900 rounded-xl hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 font-semibold disabled:opacity-60">
                 Masuk dengan wajah
