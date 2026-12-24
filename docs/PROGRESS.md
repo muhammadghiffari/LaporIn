@@ -2,22 +2,23 @@
 
 ## Rencana kedua: wajah dan akun admin ([PLAN-2.md](PLAN-2.md))
 
-Pemeriksaan penuh terakhir di commit `fix: findings of the final review`, 24 Desember 2026.
+~~Pemeriksaan penuh terakhir di commit `fix: findings of the final review`, 24 Desember 2026.~~
+Pemeriksaan penuh terakhir sesudah perbaikan audit bagian server dan web ([AUDIT.md](AUDIT.md)), 24 Desember 2026.
 
 | Tugas | Status | Perintah bukti | Hasil |
 | --- | --- | --- | --- |
 | 1. Pembaca wajah | selesai | `cd backend && npx jest faceEngine` | lulus dengan wajah karangan |
 | 2. Persetujuan, daftar, masuk, hapus, admin | selesai | `cd backend && npx jest face access endpoints secrets seed` | lulus: 36 endpoint x 6 peran |
-| 3. Halaman masuk dan pengaturan | selesai | `npm run e2e` | 20 dari 20 lulus, kamera tiruan di Edge |
+| 3. Halaman masuk dan pengaturan | selesai | `npm run e2e` | ~~20 dari 20~~ 24 dari 24 lulus, kamera tiruan di Edge |
 | 4. Dokumen | selesai | `npm run check:secrets` | bersih |
 | 5. Temuan tinjauan akhir | selesai | `cd backend && npx jest password face wilayah` | lulus: ganti password mengakhiri sesi lama, 20 percobaan wajah sehari, batas menebak password lama |
-| Seluruh backend | selesai | `cd backend && npx jest` | 231 dari 231 lulus |
+| Seluruh backend | selesai | `cd backend && npx jest` | ~~231 dari 231~~ 256 dari 256 lulus |
 | Lint dan tipe | selesai | `npm run lint`, `npm run typecheck` | 0 galat |
 | Naik dari database versi lama | dicoba di database sementara | `npx prisma db push` | berhenti dan meminta `--accept-data-loss` untuk kolom wajah lama; sesudah itu berhasil dan akunnya tetap ada |
 | CI, Docker, Flutter, kamera dan ponsel asli, Safari, Firefox, pembaca layar | **belum pernah dijalankan** | lihat [HUMAN.md](HUMAN.md) | - |
 
 Belum terjelaskan: satu layar kesalahan di halaman pengaturan petugas pada satu test awal. Dimuat 40 kali lagi, tidak muncul.
-Belum diperbaiki: dua admin yang mengubah akun yang sama pada saat bersamaan bisa saling menimpa perubahan peran.
+~~Belum diperbaiki: dua admin yang mengubah akun yang sama pada saat bersamaan bisa saling menimpa perubahan peran.~~ Sudah diperbaiki: yang kedua ditolak dengan pesan.
 
 ## Rencana pertama
 

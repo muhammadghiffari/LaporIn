@@ -30,7 +30,8 @@
 R1 to R8 pass, CI is green, and `docs/HUMAN.md` has the steps ~~for changing passwords and for the old git history~~ that only the owner can do.
 
 ## Status on 24 December 2026
-Last full runs at commit `fix: findings of the final review`: browser 20 of 20, backend 231 of 231, lint and typecheck without errors. Commands with `jest` run in `backend/`.
+~~Last full runs at commit `fix: findings of the final review`: browser 20 of 20, backend 231 of 231, lint and typecheck without errors.~~
+Last full runs after the server and web part of the audit fixes: browser 24 of 24, backend 256 of 256, lint and typecheck without errors. Commands with `jest` run in `backend/`.
 
 | ID | State | Proof |
 |---|---|---|
