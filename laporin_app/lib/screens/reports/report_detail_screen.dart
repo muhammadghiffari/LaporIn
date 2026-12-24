@@ -33,6 +33,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
