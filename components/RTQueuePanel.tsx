@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import api, { semuaLaporan } from '@/lib/api';
 import useAuthStore from '@/store/authStore';
+import { hasPermission, PERMISSIONS } from '@/lib/permissions';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
 import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar } from '@mui/x-data-grid';
@@ -31,7 +32,7 @@ export default function RTQueuePanel() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [onlyPending, setOnlyPending] = useState(true);
   const { toasts, success, error: showError, removeToast } = useToast();
-  const canManageStatus = ['pengurus', 'ketua_rt', 'sekretaris_rt', 'sekretaris'].includes(user?.role || '');
+  const canManageStatus = hasPermission(user?.role, PERMISSIONS.REPORT_UPDATE_STATUS);
 
   const fetchReports = useCallback(async (isBackgroundRefresh = false) => {
     if (!isBackgroundRefresh) {
