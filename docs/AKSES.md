@@ -66,6 +66,21 @@ wajah dalam 15 menit untuk satu akun. Password tidak ikut terkunci.
 Semua sesi lama akun itu berakhir; yang mengganti mendapat token baru dan tetap masuk. Batasnya 30 percobaan gagal dalam 15 menit
 untuk satu akun.
 
+## Batas pemakaian per akun
+
+Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429 dengan pesan yang tampil di halaman.
+
+| Yang dipakai | Dalam 15 menit | Dalam 24 jam |
+| --- | --- | --- |
+| `POST /chat` dan `POST /nlp/intent`, dijumlahkan | 60 | 300 |
+| `POST /reports` | 20 | 50 |
+| `POST /reports/reverse-geocode` | 30 | - |
+
+## Mengubah akun
+
+`PUT /auth/users/:id` menjawab 409 bila peran atau email akun itu berubah sejak dibaca. Formulir web mengirim `role_awal`, peran saat
+formulir dibuka. Klien yang tidak mengirimnya tetap bisa menyimpan, tetapi hanya perubahan di saat yang sama yang diketahui.
+
 ## Laporan mana yang terlihat
 
 | Peran | Laporan yang terlihat |

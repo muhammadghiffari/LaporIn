@@ -184,6 +184,13 @@ cabang `final/safe-demo` di komputer ini:
    npm run seed
    ```
    Semua akun contoh memakai kata sandi yang tampil sekali itu. Masuk sebagai `admin@example.com` dan ganti passwordnya.
+   **Database lama saja:** rapikan cara menulis RT/RW, misalnya `rt1/rw5` menjadi `RT001/RW005`. Jalankan di jendela yang sama.
+   ```powershell
+   node scripts/rapikan-rt-rw.js
+   ```
+   Perintah ini hanya mengubah akun warga yang tidak mendapat hak baru karenanya. Akun lain ditampilkan sebagai nomor, peran, dan RT/RW.
+   Periksa satu per satu: bila wilayahnya memang benar, buka akunnya di halaman **Pengguna** sesudah nomor 8, lalu simpan.
+   Bila menyimpan, RT/RW-nya ditulis dalam bentuk baru dan pemiliknya mendapat hak di wilayah itu.
 5. **Bersihkan terminal:** tutup jendela PowerShell itu.
 6. **Pasang versi baru:** gabungkan pull request dari langkah 5. Bila hosting tidak memasangnya sendiri, mulai pemasangan di sana.
    Sesudah ini **semua orang harus masuk sekali lagi**, juga di aplikasi Android, karena token lama tidak berlaku.

@@ -14,6 +14,7 @@
   Mematikan masuk dengan wajah **tidak** mengakhiri sesi yang sedang berjalan (paling lama 7 hari). Curiga ada orang lain yang masuk?
   Ganti password.
 - Menebak password lama di halaman ganti password dibatasi 30 kali gagal dalam 15 menit per akun.
+- Chat, mencari alamat, dan membuat laporan dibatasi per akun; angkanya ada di [docs/AKSES.md](docs/AKSES.md).
 - Batas percobaan dan pemeriksaan wajah ada di memori, jadi jalankan server sebagai satu proses. Hitungannya mulai dari nol bila server
   dimulai ulang.
 - Akun admin tidak bisa dihapus atau diturunkan lewat aplikasi, dan email admin lain tidak bisa diubah.

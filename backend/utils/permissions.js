@@ -238,6 +238,15 @@ function getRolePermissions(role) {
 }
 
 /**
+ * "rt1/rw5" -> "RT001/RW005", null bila bentuknya salah. Dipakai di semua tempat yang menyimpan akun, karena
+ * wilayah dibandingkan sebagai teks. Bentuknya tetap, jadi `%` atau `_` tidak bisa menjadi pola pencarian.
+ */
+function rapikanRtRw(teks) {
+  const cocok = /^RT(\d{1,3})\/RW(\d{1,3})$/i.exec(teks);
+  return cocok && `RT${cocok[1].padStart(3, '0')}/RW${cocok[2].padStart(3, '0')}`;
+}
+
+/**
  * Cek apakah role bisa akses resource berdasarkan RT/RW
  * @param {string} role - Role user
  * @param {string} userRtRw - RT/RW dari user yang request
@@ -326,6 +335,7 @@ module.exports = {
   hasAllPermissions,
   getRolePermissions,
   canAccessRtRw,
+  rapikanRtRw,
   getPermissionDescriptions,
 };
 

@@ -245,6 +245,7 @@ export default function AdminSystemPanel() {
         name: editFormData.name,
         email: editFormData.email,
         role: editFormData.role,
+        role_awal: editingUser.role, // ditolak bila admin lain sudah mengubahnya
         rt_rw: editFormData.rt_rw || null,
         jenis_kelamin: editFormData.jenis_kelamin || null,
       });
@@ -257,6 +258,7 @@ export default function AdminSystemPanel() {
       fetchUsers();
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || 'Gagal memperbarui pengguna';
+      if (error.response?.status === 409) fetchUsers();
       setEditFormError(errorMsg);
       showError(errorMsg);
     } finally {

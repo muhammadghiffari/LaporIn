@@ -1,8 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { redactPII } = require('../utils/redactPII');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, batasiAkun, SEHARI } = require('../middleware/auth');
 router.use(authenticate);
+/** Keduanya memanggil model AI yang jatahnya dipakai bersama semua warga. */
+const batasiAI = [batasiAkun(60), batasiAkun(300, {
+  windowMs: SEHARI, message: { error: 'Batas chat hari ini sudah tercapai. Anda tetap bisa mengirim laporan lewat formulir.' },
+})];
 
 // Groq AI untuk NLP yang lebih canggih
 let groq = null;
@@ -324,7 +328,7 @@ function classifyReport(title = '', description = '') {
 }
 
 // Enhanced intent detection dengan AI + keyword fallback
-router.post('/intent', async (req, res) => {
+router.post('/intent', batasiAI, async (req, res) => {
   try {
     const { text = '', context = '' } = req.body || {};
     
@@ -380,6 +384,7 @@ router.post('/redact', (req, res) => {
 
 // Export dengan AI-enhanced version
 module.exports = { 
+  batasiAI,
   router, 
   detectIntent, 
   detectIntentWithAI, // Export AI version untuk digunakan di chat.routes.js

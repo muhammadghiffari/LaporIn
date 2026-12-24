@@ -2,17 +2,16 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const prisma = require('../database/prisma');
 const { rateLimit } = require('express-rate-limit');
-const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, BATAS_COBA } = require('../middleware/auth');
-const { canAccessRtRw } = require('../utils/permissions');
+const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, BATAS_COBA, batasiAkun } = require('../middleware/auth');
+const { canAccessRtRw, rapikanRtRw } = require('../utils/permissions');
 const { ADMIN, PETUGAS, wilayahWhere } = require('../services/reportAccess');
 const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
 
 const router = express.Router();
-/** Format tetap: nilai ini dipakai mencari wilayah, jadi `%` atau `_` tidak boleh lolos. */
-const RT_RW = /^RT\d{1,3}\/RW\d{1,3}$/i;
+const AKUN_BERUBAH = { error: 'Akun ini baru saja diubah orang lain. Tutup formulir ini, lalu buka lagi.' };
 const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
 const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true });
-const batasiGantiSandi = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true, keyGenerator: (req) => String(req.user.userId) });
+const batasiGantiSandi = batasiAkun(30, { skipSuccessfulRequests: true });
 const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10 }); // setiap permintaan bisa mengirim email
 
 // Statistik warga berdasarkan jenis kelamin
@@ -144,7 +143,8 @@ router.post('/users', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Email, password, name, dan role wajib diisi' });
     }
     if (String(password).length < 8) return res.status(400).json({ error: 'Password minimal 8 karakter' });
-    if (rt_rw && !RT_RW.test(rt_rw)) return res.status(400).json(SALAH_RT_RW);
+    const rtRw = rt_rw ? rapikanRtRw(rt_rw) : null;
+    if (rt_rw && !rtRw) return res.status(400).json(SALAH_RT_RW);
     
     // Validasi role
     const daftarRoleValid = ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw', 'admin'];
@@ -163,7 +163,7 @@ router.post('/users', authenticate, async (req, res) => {
     }
     
     // Validasi RT/RW boundary
-    const rtRwValidation = validateRtRwBoundary(creatorRole, creator.rtRw, rt_rw);
+    const rtRwValidation = validateRtRwBoundary(creatorRole, creator.rtRw, rtRw);
     if (!rtRwValidation.valid) {
       return res.status(403).json({ error: rtRwValidation.error });
     }
@@ -190,7 +190,7 @@ router.post('/users', authenticate, async (req, res) => {
         passwordHash: hashPassword,
         name,
         role,
-        rtRw: rt_rw || null,
+        rtRw,
         jenisKelamin: jenis_kelamin || null,
         createdBy: creatorId, // Audit trail
         isVerified: autoVerified, // Auto-verify jika dibuat oleh atasan
@@ -243,7 +243,8 @@ router.post('/register', batasiPercobaan, async (req, res) => {
     if (String(password).length < 8) {
       return res.status(400).json({ error: 'Password minimal 8 karakter' });
     }
-    if (rt_rw && !RT_RW.test(rt_rw)) return res.status(400).json(SALAH_RT_RW);
+    const rtRw = rt_rw ? rapikanRtRw(rt_rw) : null;
+    if (rt_rw && !rtRw) return res.status(400).json(SALAH_RT_RW);
     if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
       return res.status(400).json({ error: 'Email sudah terdaftar' });
     }
@@ -252,7 +253,7 @@ router.post('/register', batasiPercobaan, async (req, res) => {
     const user = await prisma.user.create({
       data: {
         email, name, role: 'warga', passwordHash: await bcrypt.hash(password, 10),
-        rtRw: rt_rw || null, jenisKelamin: jenis_kelamin || null, isVerified: false,
+        rtRw, jenisKelamin: jenis_kelamin || null, isVerified: false,
       },
     });
     // Tanpa token: akun baru bisa dipakai setelah diverifikasi pengurus RT/RW.
@@ -332,12 +333,13 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
   try {
     const { role: editorRole, userId: editorId } = req.user;
     const { id } = req.params;
-    const { name, email, role, rt_rw, jenis_kelamin } = req.body;
+    const { name, email, role, role_awal, rt_rw, jenis_kelamin } = req.body;
     
     if (!name || !email || !role) {
       return res.status(400).json({ error: 'Nama, email, dan role wajib diisi' });
     }
-    if (rt_rw && !RT_RW.test(rt_rw)) return res.status(400).json(SALAH_RT_RW);
+    const rtRw = rt_rw ? rapikanRtRw(rt_rw) : null;
+    if (rt_rw && !rtRw) return res.status(400).json(SALAH_RT_RW);
     
     // Cek apakah user target ada
     const userTarget = await prisma.user.findUnique({
@@ -349,6 +351,9 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
       return res.status(404).json({ error: 'User tidak ditemukan' });
     }
     
+    // Formulirnya dibuka sebelum admin lain mengubah peran ini
+    if (role_awal !== undefined && role_awal !== userTarget.role) return res.status(409).json(AKUN_BERUBAH);
+
     // Validasi role. Role yang tidak berubah selalu boleh, supaya admin_sistem bisa mengubah datanya sendiri.
     const daftarRoleValid = ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw', 'admin'];
     if (role !== userTarget.role && !daftarRoleValid.includes(role)) {
@@ -391,12 +396,13 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     
     // Update user
     const [updatedUser] = await prisma.$transaction([prisma.user.update({
-      where: { id: parseInt(id) },
+      // Dibandingkan lagi sesudah barisnya terkunci: semua pemeriksaan di atas memakai peran dan email ini.
+      where: { id: userTarget.id, role: userTarget.role, email: userTarget.email },
       data: {
         name,
         email,
         role,
-        rtRw: rt_rw || null,
+        rtRw,
         jenisKelamin: jenis_kelamin || null,
       },
       select: {
@@ -431,6 +437,7 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     });
   } catch (error) {
     // Pesan Prisma bisa mengutip email, jadi hanya kodenya yang dicatat.
+    if (error.code === 'P2025') return res.status(409).json(AKUN_BERUBAH);
     console.error('[User Update] Error:', error.code ?? error.name);
     res.status(400).json({ error: 'Gagal memperbarui user' });
   }

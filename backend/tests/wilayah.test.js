@@ -55,3 +55,94 @@ test('petugas yang dipindah tidak lagi menerima laporan wilayah lama lewat sambu
   await emitReport(io, 'report:updated', laporan, {});
   expect(terkirim).toHaveLength(1);
 });
+
+test('warga yang verifikasinya dicabut tidak lagi menerima laporan lewat sambungan yang masih terbuka', async () => {
+  const [warga, tetangga] = [await buatUser({ rtRw: 'RT001/RW881' }), await buatUser({ rtRw: 'RT001/RW881' })];
+  const laporan = { ...(await buatLaporan(tetangga)), user: tetangga };
+  const terkirim = [];
+  const viewer = await userFromToken(warga.auth.split(' ')[1]);
+  const io = { fetchSockets: async () => [{ data: { viewer }, emit: (e) => terkirim.push(e) }] };
+  await emitReport(io, 'report:updated', laporan, {});
+  expect(terkirim).toHaveLength(1);
+  await prisma.user.update({ where: { id: warga.id }, data: { isVerified: false } });
+  await emitReport(io, 'report:updated', laporan, {});
+  expect(terkirim).toHaveLength(1);
+});
+
+describe('RT/RW ditulis dengan cara lain', () => {
+  const kirim = (u, cara, url, isi) => request(app)[cara](`/api${url}`).set('Authorization', u.auth).send(isi);
+  const RTRW = 'RT001/RW079';
+  let admin, warga;
+  /** Dibuat lewat server, supaya tulisannya melewati jalan yang sama dengan akun asli. */
+  const buat = async (role, rt_rw) => {
+    const email = `cara${Math.random()}@example.com`;
+    const { body } = await kirim(admin, 'post', '/auth/users', { email, password: 'uji-coba-123', name: 'Cara Lain', role, rt_rw });
+    const masuk = await request(app).post('/api/auth/login').send({ email, password: 'uji-coba-123' });
+    return { id: body.user.id, rt_rw: body.user.rt_rw, auth: `Bearer ${masuk.body.token}` };
+  };
+  beforeAll(async () => {
+    admin = await buatUser({ role: 'admin', rtRw: null });
+    const { body } = await request(app).post('/api/auth/register')
+      .send({ email: `cara${Math.random()}@example.com`, password: 'uji-coba-123', name: 'Pendaftar', rt_rw: 'rt1/rw79' });
+    warga = body.user;
+  });
+
+  test('mendaftar, dibuat, dan diubah: selalu disimpan sebagai RT001/RW079', async () => {
+    expect(warga.rt_rw).toBe(RTRW);
+    const u = await buat('warga', 'Rt01/rW079');
+    expect(u.rt_rw).toBe(RTRW);
+    const { body } = await kirim(admin, 'put', `/auth/users/${u.id}`, { name: 'Cara Lain', email: `cara${Math.random()}@example.com`, role: 'warga', rt_rw: 'RT1/RW79' });
+    expect(body.user.rt_rw).toBe(RTRW);
+  });
+
+  test('ketua RT dan admin RW menemukan, memverifikasi, dan melihat laporannya; wilayah lain tidak', async () => {
+    const ketua = await buat('ketua_rt', 'RT1/RW79');
+    const rw = await buat('admin_rw', 'rt0/rw79');
+    const lain = [await buat('ketua_rt', 'RT10/RW79'), await buat('ketua_rt', 'RT1/RW7'), await buat('admin_rw', 'RT0/RW7')];
+    const ada = async (u, url, kunci) => (await get(u, url))[kunci].some((x) => x.id === warga.id);
+    for (const u of [ketua, rw]) {
+      expect(await ada(u, '/auth/warga/pending-verification', 'pendingWarga')).toBe(true);
+      expect(await ada(u, '/auth/users', 'data')).toBe(true);
+    }
+    for (const u of lain) {
+      expect(await ada(u, '/auth/warga/pending-verification', 'pendingWarga')).toBe(false);
+      expect(await ada(u, '/auth/users', 'data')).toBe(false);
+      expect((await kirim(u, 'post', `/auth/warga/${warga.id}/verify`, { approved: true })).status).toBe(403);
+    }
+    expect((await kirim(ketua, 'post', `/auth/warga/${warga.id}/verify`, { approved: true })).status).toBe(200);
+
+    const laporan = await buatLaporan(warga);
+    const tetangga = await buat('warga', 'rt001/rw79');
+    const terlihat = async (u) => [
+      (await get(u, '/reports')).data.some((r) => r.id === laporan.id),
+      (await get(u, '/reports/map')).reports.some((r) => r.id === laporan.id),
+      (await get(u, '/reports/realtime-feed')).reports.some((r) => r.id === laporan.id),
+      (await get(u, `/reports/${laporan.id}`)).id === laporan.id,
+    ];
+    for (const u of [ketua, rw, tetangga]) expect(await terlihat(u)).toEqual([true, true, true, true]);
+    for (const u of [...lain, await buat('warga', 'RT1/RW7')]) expect(await terlihat(u)).toEqual([false, false, false, false]);
+    expect((await get(ketua, '/reports/stats')).totals.total_reports).toBe(1);
+    expect((await get(rw, '/reports/stats/by-rt')).rtStats.find((r) => r.rtRw === RTRW).totalReports).toBe(1);
+    expect((await kirim(ketua, 'post', '/auth/users', { email: `cara${Math.random()}@example.com`, password: 'uji-coba-123', name: 'Baru', role: 'warga', rt_rw: 'rt01/rw79' })).status).toBe(200);
+    expect((await kirim(ketua, 'post', '/auth/users', { email: `cara${Math.random()}@example.com`, password: 'uji-coba-123', name: 'Baru', role: 'warga', rt_rw: 'rt1/rw7' })).status).toBe(403);
+  });
+
+  test('merapikan baris lama tidak pernah memberi hak baru', async () => {
+    const { rapikanBarisLama } = require('../scripts/rapikan-rt-rw');
+    const dekat = await buatLaporan(await buatUser({ rtRw: 'RT003/RW078' }));
+    const huruf = await buatUser({ rtRw: 'rt003/rw078' });
+    const menunggu = await buatUser({ rtRw: 'RT3/RW78', isVerified: false });
+    const terverifikasi = await buatUser({ rtRw: 'RT3/RW78' });
+    const petugas = await buatUser({ role: 'pengurus', rtRw: 'RT3/RW78' });
+    // Daftar akun membedakan huruf besar kecil, jadi petugas ini akan melihat akun baru bila dirapikan.
+    const ketua = await buatUser({ role: 'ketua_rt', rtRw: 'rt003/rw078' });
+    const sisa = await rapikanBarisLama();
+    const wilayah = async (u) => (await prisma.user.findUnique({ where: { id: u.id } })).rtRw;
+    expect([await wilayah(huruf), await wilayah(menunggu)]).toEqual(['RT003/RW078', 'RT003/RW078']);
+    expect([await wilayah(terverifikasi), await wilayah(petugas), await wilayah(ketua)]).toEqual(['RT3/RW78', 'RT3/RW78', 'rt003/rw078']);
+    expect(sisa.map((u) => u.id)).toEqual(expect.arrayContaining([terverifikasi.id, petugas.id, ketua.id]));
+    for (const u of [terverifikasi, petugas]) {
+      expect((await request(app).get(`/api/reports/${dekat.id}`).set('Authorization', u.auth)).status).toBe(403);
+    }
+  });
+});
