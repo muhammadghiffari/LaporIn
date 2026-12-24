@@ -19,6 +19,7 @@ module.exports = async () => {
   process.env.DATABASE_URL = db.url;
   process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
   process.env.LEDGER_SECRET = crypto.randomBytes(32).toString('hex');
+  process.env.FACE_SECRET = crypto.randomBytes(32).toString('hex');
   // Test tidak boleh memanggil layanan luar walaupun .env pemilik berisi kunci asli.
   for (const k of ['GROQ_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_MAPS_API_KEY', 'EMAIL_USER', 'EMAIL_PASS',
     'BLOCKCHAIN_RPC_URL', 'PRIVATE_KEY', 'CONTRACT_ADDRESS']) process.env[k] = '';

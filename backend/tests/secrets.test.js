@@ -25,11 +25,20 @@ test.each([
   expect(pesan).not.toMatch(nilai);
 });
 
+test('FACE_SECRET boleh kosong, tetapi bila diisi aturannya sama', () => {
+  expect(() => requireSecrets({ ...lengkap, FACE_SECRET: '' })).not.toThrow();
+  expect(() => requireSecrets({ ...lengkap, FACE_SECRET: 'c3'.repeat(20) })).not.toThrow();
+  for (const nilai of ['rahasia', 'ganti-dengan-kunci-acak-yang-panjang-sekali']) {
+    expect(() => requireSecrets({ ...lengkap, FACE_SECRET: nilai })).toThrow('FACE_SECRET');
+  }
+});
+
 test('npm run secrets menghasilkan .env yang diterima aplikasi, dengan kunci berbeda', () => {
   const { isiEnv } = require('../scripts/make-env');
   const contoh = require('fs').readFileSync(require('path').join(__dirname, '../.env.example'), 'utf8');
   const env = require('dotenv').parse(isiEnv(contoh));
   expect(() => requireSecrets(env)).not.toThrow();
-  expect(env.JWT_SECRET).not.toBe(env.LEDGER_SECRET);
+  expect(new Set([env.JWT_SECRET, env.LEDGER_SECRET, env.FACE_SECRET]).size).toBe(3);
+  expect(env.FACE_SECRET).toHaveLength(64);
   expect(() => requireSecrets(require('dotenv').parse(contoh))).toThrow(/DATABASE_URL.*JWT_SECRET.*LEDGER_SECRET/s);
 });

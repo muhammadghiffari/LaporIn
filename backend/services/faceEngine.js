@@ -7,6 +7,7 @@ const BATAS_COCOK = 0.5;
 const BATAS_PUTAR = 0.6;
 const BATAS_KB = 400;
 const BATAS_ANTRE = 10;
+const BATAS_WAKTU = 30 * 1000;
 
 const PESAN = {
   GAMBAR_RUSAK: 'Gambar dari kamera tidak bisa dibaca',
@@ -31,36 +32,45 @@ let pekerja = null;
 function mulai() {
   const utas = new Worker(path.join(__dirname, 'faceWorker.js'));
   const menunggu = new Map();
+  let batas;
+  // Dihitung ulang setiap satu bacaan selesai, supaya waktu menunggu giliran tidak ikut terhitung.
+  const awasi = () => {
+    clearTimeout(batas);
+    if (menunggu.size) batas = setTimeout(() => utas.terminate(), BATAS_WAKTU);
+  };
   utas.on('message', ({ id, wajah, kode }) => {
     const { resolve, reject } = menunggu.get(id);
     menunggu.delete(id);
+    awasi();
     if (kode) reject(new GagalWajah(kode));
     else resolve(wajah);
   });
   utas.on('error', (err) => console.error('Mesin wajah berhenti:', err.message));
   utas.on('exit', () => {
+    clearTimeout(batas);
     if (pekerja?.utas === utas) pekerja = null;
     for (const { reject } of menunggu.values()) reject(new GagalWajah('SIBUK'));
   });
   utas.unref(); // harus setelah on('message'), yang membuat utas menahan proses lagi
-  return { utas, menunggu, nomor: 0 };
+  return { utas, menunggu, awasi, nomor: 0 };
 }
 
 async function bacaWajah(gambar, langkah) {
   if (!Array.isArray(gambar) || gambar.length !== langkah.length) throw new GagalWajah('GAMBAR_RUSAK');
   const berkas = gambar.map((url) => {
-    const cocok = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(url);
+    const cocok = typeof url === 'string' && /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(url);
     const isi = cocok && Buffer.from(cocok[1], 'base64');
     if (!isi || isi.length > BATAS_KB * 1024) throw new GagalWajah('GAMBAR_RUSAK');
     return isi;
   });
 
   pekerja ??= mulai();
-  const { utas, menunggu } = pekerja;
+  const { utas, menunggu, awasi } = pekerja;
   if (menunggu.size >= BATAS_ANTRE) throw new GagalWajah('SIBUK');
   const id = ++pekerja.nomor;
   const wajah = await new Promise((resolve, reject) => {
     menunggu.set(id, { resolve, reject });
+    if (menunggu.size === 1) awasi();
     utas.postMessage({ id, berkas, langkah });
   });
 

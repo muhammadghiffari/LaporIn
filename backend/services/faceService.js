@@ -1,0 +1,92 @@
+const crypto = require('crypto');
+const prisma = require('../database/prisma');
+const { jarak, BATAS_COCOK } = require('./faceEngine');
+
+const PERSETUJUAN = {
+  versi: '2026-12-24',
+  judul: 'Masuk dengan wajah',
+  isi: [
+    'Yang disimpan: 128 angka yang menggambarkan wajah Anda, dalam bentuk terkunci (terenkripsi), beserta waktu dan versi persetujuan ini. Foto tidak pernah disimpan.',
+    'Untuk apa: hanya untuk memeriksa bahwa Anda yang masuk ke akun ini. Angka itu tidak dikirim ke pihak lain.',
+    'Berapa lama: paling lama 12 bulan. Terhapus lebih cepat bila Anda mematikannya, mengganti password, menjadi pengurus, atau akun Anda dihapus.',
+    'Cara menghapus: buka Pengaturan, bagian Masuk dengan wajah, lalu tekan "Matikan dan hapus data wajah".',
+    'Batasnya: pemeriksaan ini tidak menghentikan semua penipuan. Video, topeng, atau orang yang sangat mirip bisa lolos. Password tetap bisa dipakai kapan saja.',
+  ],
+};
+const LANGKAH = [['depan', 'kiri', 'kanan'], ['depan', 'kanan', 'kiri'], ['depan', 'kiri', 'depan'], ['depan', 'kanan', 'depan']];
+const UMUR_TANTANGAN = 90 * 1000;
+const TANTANGAN_MAKS = 1000;
+
+const tersedia = () => Boolean(process.env.FACE_SECRET?.trim());
+
+const kunci = () => crypto.createHash('sha256').update(process.env.FACE_SECRET).digest();
+/** Terikat pada pemiliknya: data yang disalin ke akun lain tidak bisa dibuka. */
+const pemilik = (userId) => Buffer.from(`wajah:${userId}`);
+
+/** Susunan: IV 12 byte, tanda pemeriksa 16 byte, lalu angkanya. */
+function kunciAngka(angka, userId) {
+  const iv = crypto.randomBytes(12);
+  const sandi = crypto.createCipheriv('aes-256-gcm', kunci(), iv).setAAD(pemilik(userId));
+  const isi = Buffer.concat([sandi.update(Buffer.from(Float32Array.from(angka).buffer)), sandi.final()]);
+  return Buffer.concat([iv, sandi.getAuthTag(), isi]);
+}
+
+/** null bila datanya rusak, disalin dari akun lain, atau kuncinya sudah diganti. */
+function bukaAngka(data, userId) {
+  try {
+    const b = Buffer.from(data);
+    const sandi = crypto.createDecipheriv('aes-256-gcm', kunci(), b.subarray(0, 12), { authTagLength: 16 })
+      .setAAD(pemilik(userId)).setAuthTag(b.subarray(12, 28));
+    const isi = Buffer.concat([sandi.update(b.subarray(28)), sandi.final()]);
+    return Array.from({ length: isi.length / 4 }, (_, i) => isi.readFloatLE(i * 4));
+  } catch {
+    return null;
+  }
+}
+
+// shortcut: tantangan hanya ada di memori satu proses server, pindahkan ke database bila servernya lebih dari satu
+const tantangan = new Map();
+
+function buatTantangan(isi) {
+  for (const [id, { sampai }] of tantangan) {
+    if (sampai > Date.now() && tantangan.size < TANTANGAN_MAKS) break;
+    tantangan.delete(id);
+  }
+  const id = crypto.randomUUID();
+  const langkah = LANGKAH[crypto.randomInt(LANGKAH.length)];
+  tantangan.set(id, { ...isi, langkah, sampai: Date.now() + UMUR_TANTANGAN });
+  return { id, langkah };
+}
+
+/** Langsung dihapus, jadi dua permintaan bersamaan tidak bisa memakai tantangan yang sama. userId kosong berarti untuk masuk. */
+function ambilTantangan(id, userId) {
+  const isi = tantangan.get(id);
+  tantangan.delete(id);
+  return isi && isi.sampai > Date.now() && isi.userId === userId ? isi : null;
+}
+
+const hapusKedaluwarsa = () => prisma.faceCredential.deleteMany({ where: { expiresAt: { lte: new Date() } } });
+
+/** null bila akunnya berubah sejak passwordnya diperiksa. */
+function simpanWajah({ userId, passwordHash, disetujui }, angka) {
+  const expiresAt = new Date(disetujui);
+  expiresAt.setMonth(expiresAt.getMonth() + 12);
+  const isi = { data: kunciAngka(angka, userId), consentAt: disetujui, consentVersion: PERSETUJUAN.versi, expiresAt };
+  return prisma.$transaction(async (tx) => {
+    // Baris akun dikunci supaya ganti password atau peran tidak bisa menyelip sebelum data wajah tersimpan.
+    const akun = await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} AND role = 'warga' AND is_verified AND password_hash = ${passwordHash} FOR UPDATE`;
+    return akun.length ? tx.faceCredential.upsert({ where: { userId }, create: { userId, ...isi }, update: isi }) : null;
+  });
+}
+
+/** Akun yang cocok, atau null tanpa alasan supaya keberadaan akun tidak bocor. */
+async function cariPemilik(email, angka) {
+  await hapusKedaluwarsa();
+  const baris = await prisma.faceCredential.findFirst({
+    where: { user: { email, role: 'warga', isVerified: true } }, include: { user: true },
+  });
+  const tersimpan = baris && bukaAngka(baris.data, baris.userId);
+  return tersimpan && jarak(tersimpan, angka) <= BATAS_COCOK ? baris.user : null;
+}
+
+module.exports = { PERSETUJUAN, tersedia, buatTantangan, ambilTantangan, hapusKedaluwarsa, simpanWajah, cariPemilik };

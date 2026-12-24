@@ -6,10 +6,12 @@ require('dotenv').config();
 require('./config/secrets').requireSecrets();
 
 const authRoutes = require('./routes/auth.routes');
+const faceRoutes = require('./routes/face.routes');
 const reportsRoutes = require('./routes/reports.routes');
 const chatRoutes = require('./routes/chat.routes');
 const { router: nlpRoutes } = require('./routes/nlp.routes');
 const { userFromToken, belumDiverifikasi } = require('./middleware/auth');
+const { hapusKedaluwarsa } = require('./services/faceService');
 
 const app = express();
 // Jumlah proxy di depan server (Railway/Render: 1). Tanpa ini semua orang terhitung satu alamat oleh pembatas login.
@@ -36,6 +38,10 @@ app.use(cors({
   exposedHeaders: ["Content-Range", "X-Content-Range"]
 }));
 
+// Tiga gambar 400 KB sebagai base64. Kesalahannya dijawab di sini karena jawaban bawaan bisa mengutip isi permintaan.
+app.use('/api/auth/face', express.json({ limit: '1610kb' }), (err, req, res, next) => {
+  res.status(err.status ?? 400).json({ error: 'Permintaan terlalu besar atau tidak bisa dibaca' });
+});
 // Foto dikirim sebagai base64 (maksimal 5 MB, lihat photoService), jadi batasnya sedikit lebih besar
 app.use(express.json({ limit: '10mb' }));
 
@@ -52,6 +58,7 @@ io.use(async (socket, next) => {
 app.set('io', io);
 
 // Routes
+app.use('/api/auth/face', faceRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/chat', chatRoutes);
@@ -60,6 +67,13 @@ app.use('/api/nlp', nlpRoutes);
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'LaporIn API is running' });
+});
+
+// Persetujuan masuk dengan wajah berlaku paling lama 12 bulan
+server.on('listening', () => {
+  const bersihkan = () => hapusKedaluwarsa().catch((e) => console.error('[Wajah] Gagal menghapus data lama:', e.code ?? e.name));
+  bersihkan();
+  setInterval(bersihkan, 24 * 60 * 60 * 1000).unref();
 });
 
 const PORT = process.env.PORT || 3001;

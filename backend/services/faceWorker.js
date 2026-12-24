@@ -14,7 +14,7 @@ const ARAH = {
 async function muat() {
   const folder = (paket) => path.dirname(require.resolve(`${paket}/package.json`));
   wasm.setWasmPaths(`${folder('@tensorflow/tfjs-backend-wasm')}/dist/`);
-  await tf.setBackend('wasm');
+  if (!(await tf.setBackend('wasm'))) throw new Error('wasm tidak bisa dipakai');
   await tf.ready();
   const model = path.join(folder('@vladmandic/face-api'), 'model');
   for (const jaringan of ['tinyFaceDetector', 'faceLandmark68Net', 'faceRecognitionNet']) {

@@ -131,6 +131,29 @@ describe('akun', () => {
     const wargaSendiri = await buatUser({ rtRw: RT1 });
     expect((await ketua.del(`/auth/users/${wargaSendiri.id}`)).status).toBe(200);
   });
+  test.each([['admin', 'admin'], ['admin', 'admin_sistem'], ['admin_sistem', 'admin'], ['admin_sistem', 'admin_sistem']])(
+    '%s tidak bisa menghapus %s', async (role, sasaran) => {
+      const target = await buatUser({ role: sasaran });
+      expect((await api(await buatUser({ role })).del(`/auth/users/${target.id}`)).status).toBe(403);
+      expect(await prisma.user.findUnique({ where: { id: target.id } })).toMatchObject({ role: sasaran });
+    });
+  test('tidak ada yang bisa menghapus akunnya sendiri', async () => {
+    for (const role of ['warga', 'pengurus', 'sekretaris_rt', 'ketua_rt', 'admin_rw', 'admin', 'admin_sistem']) {
+      const user = await buatUser({ role });
+      expect([role, (await api(user).del(`/auth/users/${user.id}`)).status]).toEqual([role, 403]);
+      expect(await prisma.user.count({ where: { id: user.id } })).toBe(1);
+    }
+  });
+  test('admin sistem tidak bisa menurunkan admin supaya bisa dihapus', async () => {
+    const sistem = await buatUser({ role: 'admin_sistem' });
+    const ubah = (u, b) => request(app).put(`/api/auth/users/${u.id}`).set('Authorization', sistem.auth)
+      .send({ name: 'Nama Baru', email: u.email, role: u.role, ...b });
+    for (const [target, role] of [[await buatUser({ role: 'admin' }), 'warga'], [await buatUser({ role: 'admin_sistem' }), 'admin'], [sistem, 'warga']]) {
+      expect((await ubah(target, { role })).status).toBe(403);
+      expect(await prisma.user.findUnique({ where: { id: target.id } })).toMatchObject({ role: target.role, name: target.name });
+    }
+    expect((await ubah(await buatUser({ role: 'admin' }))).status).toBe(200);
+  });
   test('data warga hanya untuk petugas', async () => {
     const warga = api(await buatUser());
     for (const url of ['/auth/users', '/auth/stats/warga', '/auth/warga/pending-verification', '/reports/stats',
@@ -151,12 +174,12 @@ describe('tanpa masuk', () => {
   });
 });
 
-describe('fitur wajah sudah dihapus', () => {
-  test.each(['/auth/register-face', '/auth/verify-face', '/auth/face/detect', '/auth/face/register', '/auth/face/verify'])('%s: 404', async (url) => {
-    expect((await api(await buatUser()).post(url, { faceDescriptor: '[]', photo: 'data:image/png;base64,AA' })).status).toBe(404);
+describe('masuk dengan wajah', () => {
+  test.each([['get', '/auth/face'], ['delete', '/auth/face'], ['post', '/auth/face/enroll/start'], ['post', '/auth/face/enroll']])('%s %s tanpa masuk: 401', async (cara, url) => {
+    expect((await request(app)[cara](`/api${url}`)).status).toBe(401);
   });
-  test('mendaftar dengan data wajah: data itu tidak disimpan', async () => {
-    const kolom = await prisma.$queryRaw`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND (column_name LIKE '%face%' OR table_name LIKE '%face%')`;
-    expect(kolom).toEqual([]);
+  test('database hanya menyimpan angka terkunci dan persetujuannya, tanpa foto', async () => {
+    const kolom = await prisma.$queryRaw`SELECT table_name || '.' || column_name AS nama FROM information_schema.columns WHERE table_schema='public' AND (column_name LIKE '%face%' OR table_name LIKE '%face%')`;
+    expect(kolom.map((k) => k.nama).sort()).toEqual(['consent_at', 'consent_version', 'data', 'expires_at', 'user_id'].map((k) => `face_credentials.${k}`));
   });
 });

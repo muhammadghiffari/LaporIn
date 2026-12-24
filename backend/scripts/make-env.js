@@ -6,7 +6,7 @@ const path = require('path');
 function isiEnv(contoh, acak = () => crypto.randomBytes(32).toString('hex')) {
   return contoh
     .replace(/^DATABASE_URL=$/m, 'DATABASE_URL=postgresql://postgres:postgres@localhost:5433/laporin')
-    .replace(/^(JWT_SECRET|LEDGER_SECRET)=$/gm, (_, k) => `${k}=${acak()}`);
+    .replace(/^(JWT_SECRET|LEDGER_SECRET|FACE_SECRET)=$/gm, (_, k) => `${k}=${acak()}`);
 }
 
 module.exports = { isiEnv };

@@ -27,7 +27,7 @@ function bersihkanSisa() {
   const db = await startLocalDb({ dir, port: await portKosong(), persistent: false });
   const acak = () => crypto.randomBytes(32).toString('hex');
   Object.assign(process.env, {
-    DATABASE_URL: db.url, JWT_SECRET: acak(), LEDGER_SECRET: acak(), GROQ_API_KEY: 'kunci-tiruan', GROQ_BASE_URL: groq.url,
+    DATABASE_URL: db.url, JWT_SECRET: acak(), LEDGER_SECRET: acak(), FACE_SECRET: acak(), GROQ_API_KEY: 'kunci-tiruan', GROQ_BASE_URL: groq.url,
     OPENAI_API_KEY: '', GOOGLE_MAPS_API_KEY: '', EMAIL_USER: '', EMAIL_PASS: '', BLOCKCHAIN_RPC_URL: '', PRIVATE_KEY: '', CONTRACT_ADDRESS: '',
   });
   await require(path.join(backend, 'scripts/seed')).seed(process.env.E2E_PASSWORD);

@@ -9,7 +9,8 @@ const isi = fs.readFileSync(path.join(__dirname, '../../docs/AKSES.md'), 'utf8')
 const sel = (baris) => baris.split('|').slice(1, -1).map((s) => s.trim());
 const PERAN = sel(isi.split('\n').find((b) => b.startsWith('| Endpoint'))).slice(1, 7);
 const TABEL = isi.split('\n').filter((b) => /^\| (GET|POST|PUT|PATCH|DELETE) \//.test(b)).map(sel);
-const PUBLIK = ['POST /auth/register', 'POST /auth/login', 'POST /auth/send-verification-code', 'POST /auth/verify-code'];
+const PUBLIK = ['POST /auth/register', 'POST /auth/login', 'POST /auth/send-verification-code', 'POST /auth/verify-code',
+  'POST /auth/face/login/start', 'POST /auth/face/login'];
 
 const ISI = {
   'POST /auth/users': () => ({ email: `baru${Date.now()}${Math.random()}@example.com`, password: 'uji-coba-123', name: 'Baru', role: 'warga', rt_rw: 'RT001/RW001' }),
@@ -32,7 +33,7 @@ async function panggil(endpoint, role, milikSendiri) {
 }
 
 test('semua endpoint tertulis di tabel', () => {
-  const ada = ['auth', 'reports', 'chat', 'nlp'].map((n) => [n, require(`../routes/${n}.routes`)])
+  const ada = ['auth', 'auth/face', 'reports', 'chat', 'nlp'].map((n) => [n, require(`../routes/${n.split('/').pop()}.routes`)])
     .flatMap(([n, modul]) => (modul.router ?? modul).stack
       .filter((l) => l.route)
       .flatMap((l) => Object.keys(l.route.methods).map((m) => `${m.toUpperCase()} /${n}${l.route.path === '/' ? '' : l.route.path}`)));
