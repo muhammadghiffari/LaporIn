@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Kabar, TOMBOL, TOMBOL_PUTIH } from '@/components/formulir';
 
@@ -34,7 +34,8 @@ export default function KameraWajah({ langkah, onSelesai, onBatal, saran }: Prop
   const [siap, setSiap] = useState(false);
   const [gagal, setGagal] = useState('');
 
-  useEffect(() => {
+  // useLayoutEffect: kamera mati bersamaan dengan pergantian halaman, bukan sesaat sesudahnya.
+  useLayoutEffect(() => {
     let ditutup = false;
     let aliran: MediaStream | undefined;
     const matikan = () => aliran?.getTracks().forEach((jalur) => jalur.stop());
