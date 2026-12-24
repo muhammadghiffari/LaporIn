@@ -53,3 +53,9 @@
 ## Riwayat Git (24 Desember 2026)
 
 - Pemilik: kata sandi lama di repo palsu dan repo sudah private, jadi catatan mendesaknya dihapus. Foto wajah dan email asli di riwayat tetap disebut di `HUMAN.md`, tidak mendesak.
+
+## Perbaikan audit (24 Desember 2026)
+
+- Laporan dari formulir dan dari chat lewat satu fungsi, `kirimLaporan`. Akibatnya formulir juga menolak laporan sendiri yang sama di tempat yang sama dalam sehari, dan laporan dari chat ikut dihitung dalam batas laporan.
+- Posisi alamat untuk peta hanya disimpan di memori, tidak pernah ditulis ke laporan, karena isi laporan tercatat.
+- Email baru disimpan dengan huruf kecil. Dua akun lama yang hanya berbeda huruf besar tidak digabungkan; masing-masing masuk dengan ejaan persisnya.

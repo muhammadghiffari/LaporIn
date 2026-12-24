@@ -65,14 +65,14 @@ Load I assumed: one RW, up to some hundreds of residents, a handful of officers 
    - **Problem:** The server only accepts text that starts with `data:image/...;base64,` (`backend/services/photoService.js:L14`). The app sends the text without this start. I ran the server function with such text: it answers that the photo must be an image file.
    - **Fix:** In both places build `'data:image/jpeg;base64,${base64Encode(bytes)}'`. The server looks at the real content, so the type in the text does not matter. `chat_screen.dart:L572` decodes the raw text to show the photo, so remove the start there with `.split(',').last`.
    - **If we skip it:** Every report with a photo from the Android app fails.
-   - **Status:** open
+   - **Status:** fixed (e031f91). Not compiled: Flutter is not installed. The points to try are in `docs/HUMAN.md` section 10
 
 9. **The same RT/RW can be written in ways that do not match** (`backend/routes/auth.routes.js:L12, L514, L612-617`, `laporin_app/lib/screens/auth/register_screen.dart:L123`)
    - **What this is:** The RT/RW text decides who sees and verifies whom. The server accepts `RT001/RW005`, `rt001/rw005` and `RT1/RW5`, and stores the text as typed.
    - **Problem:** Some places ignore capital letters, others do not. A resident who registers as `rt001/rw005` in the Android app never appears in the waiting list of the RT head. `RT1/RW5` never matches `RT001/RW005` anywhere. The app also gives `05/02` as the example, and the server refuses exactly that.
    - **Fix:** Make one function that turns the text into `RT001/RW005`, and use it wherever an account is saved (register, create, edit). Correct the example in the app. Old rows need one update. Add one test.
    - **If we skip it:** Residents wait for a verification that nobody can see. The web form already forces the right shape, so this hits the app and accounts made by admins.
-   - **Status:** fixed (52d7846) on the server; old rows need the step in `docs/HUMAN.md` section 8. The example text in the Android app is still open
+   - **Status:** fixed (52d7846) on the server; old rows need the step in `docs/HUMAN.md` section 8. The example text in the Android app: fixed (e031f91), not compiled
 
 10. **One account can use up the AI limit and fill the database** (`backend/routes/chat.routes.js:L296`, `backend/routes/reports.routes.js:L58, L85`, `backend/routes/chat.routes.js:L48-53`)
     - **What this is:** Chat, address lookup and new reports call paid or limited outside services. A new report can store a 5 MB photo.
@@ -86,7 +86,7 @@ Load I assumed: one RW, up to some hundreds of residents, a handful of officers 
     - **Problem:** A photo may be 5 MB and becomes a third larger as text. The server accepts 10 MB per request (`backend/server.js:L46`). After two photos of 4 MB, every later message is refused, also "yes, send it".
     - **Fix:** Send `imageUrl` only for the last three messages, because the server does not look further back (`chat.routes.js:L1177`), and make photos smaller in the browser before sending. The Android chat has the same pattern in `_prepareMessagesForApi`.
     - **If we skip it:** A resident with two photos cannot finish the report and must reload the page.
-    - **Status:** fixed (822b707) in the web app; the Android chat is still open
+    - **Status:** fixed (822b707) in the web app, fixed (e031f91) in the Android chat, not compiled
 
 12. **The chat never knows the resident's RT/RW** (`backend/routes/chat.routes.js:L1203-2190`)
     - **What this is:** When a resident names no place, the chat should use their RT/RW as the location.
@@ -107,7 +107,7 @@ Load I assumed: one RW, up to some hundreds of residents, a handful of officers 
     - **Problem:** The state in memory does not change. `clearAuth()` in `auth_provider.dart:L89` was made for this, but nothing calls it. After a password change on the web, the app still shows the name and the loaded reports, and every action fails with an error text. Sign-out does not clear the loaded reports either.
     - **Fix:** Give `ApiService` a callback for 401 that calls `clearAuth()`, clear `reportProvider` there and at sign-out, and show the sign-in screen.
     - **If we skip it:** The user must close the app to get out. On a shared phone the old reports stay visible until then.
-    - **Status:** open
+    - **Status:** fixed (e031f91), sign-out too: it opened a page that did not exist. Not compiled: Flutter is not installed. The points to try are in `docs/HUMAN.md` section 10
 
 ## Should fix
 
@@ -116,44 +116,54 @@ Load I assumed: one RW, up to some hundreds of residents, a handful of officers 
     - **Problem:** Step 4 says to sign in as the example admin and change the password. The new server only starts in step 6, and the web page in step 7. The step cannot be done there, and step 5 closes the window where the password was shown once.
     - **Fix:** In step 4 only write "save the password in your password manager". Move "sign in and change the password" to step 8, after the health check.
     - **If we skip it:** The owner gets stuck, or the password of the example admin is lost or never changed.
-    - **Status:** open
+    - **Status:** fixed (docs commit after e031f91). The email row also missed `EMAIL_HOST`, without which no email is sent
 
 16. **RT heads and secretaries see buttons that always fail** (`components/RTQueuePanel.tsx:L34`)
     - **What this is:** The waiting list has the buttons "start" and "finish" for a report.
     - **Problem:** The list shows them to `ketua_rt`, `sekretaris_rt` and `sekretaris`. The server and `docs/AKSES.md` only allow `pengurus` and `admin`. Each click gives an error.
     - **Fix:** Use `hasPermission(user?.role, PERMISSIONS.REPORT_UPDATE_STATUS)` from `lib/permissions.ts`, as the report page already does.
     - **If we skip it:** Officers think that the app is broken, also in a demo.
-    - **Status:** open
+    - **Status:** fixed (96ba888)
 
 17. **The map asks for the same addresses again at each opening** (`backend/routes/reports.routes.js:L631-745`)
     - **What this is:** The map needs a position for each report. Without one, the server asks Google to find the address.
     - **Problem:** The answer is not kept. 300 reports without a position mean 300 outside questions at the same moment, for each opening of the map. There is also one database query per report for the border of its RT, although most reports share a few RTs. The position is part of the anti-tamper record, so it must not be written into the report later.
     - **Fix:** Keep found positions in a `Map` in memory with the address as key and a highest size. Read the borders once per RT before the loop.
     - **If we skip it:** The map gets slower with each report, and Google can block or bill the key. Without a Google key only the extra queries remain.
-    - **Status:** open
+    - **Status:** fixed (82624d2). At most 1000 addresses; a found one is kept 30 days, a failed one is asked again after 1 hour; nothing is written into the report
 
 18. **The trend charts show the days in the wrong order** (`backend/routes/reports.routes.js:L1360-1366`, `backend/routes/auth.routes.js:L93-111`)
     - **What this is:** The dashboard and the analytics page draw reports and new residents over time.
     - **Problem:** The points are sorted by their text. I ran the sort: "01 Des 2026" comes before "15 Okt 2026" and "30 Nov 2026". For residents per week, the first weeks of all months of a year are also added together.
     - **Fix:** Sort the rows by `createdAt` before grouping (the residents query already does), and remove the sort by text. Use `getWeek` for the week of residents. Add one test over a month change.
     - **If we skip it:** Officers see a wrong trend on almost every day of the month.
-    - **Status:** open
+    - **Status:** fixed (82624d2). Weeks are ISO weeks with their own year in both charts
 
 19. **There are two copies of "create a report", and they already differ** (`backend/routes/chat.routes.js:L85-241`, `backend/routes/reports.routes.js:L85-365`)
     - **What this is:** The form and the typed command "kirim laporan" in the chat (also used by the Android app) each have their own code to check, save and announce a report.
     - **Problem:** The chat copy does not tell the spam check that a report is confidential. The text of a confidential report then goes to the AI service one more time, after it was marked. The chat copy also skips the location check and the live message.
     - **Fix:** First pass `rahasia` in the chat copy (one line, with a test like the one for the form). Then move the shared part into one function that both routes call.
     - **If we skip it:** Each later rule must be written twice, and one copy will be forgotten again. The chat text itself was already sent to the AI during the talk, so the extra leak is small.
-    - **Status:** partly fixed (52d7846): the spam check now knows that a report is confidential. The two copies are not merged yet
+    - **Status:** fixed (52d7846, 82624d2). Both ways use `kirimLaporan`. New for the form: a repeat of the resident's own report at the same place within a day is refused, as the chat already did
 
 20. **Old scripts, unused code and unused packages** (`backend/scripts/`, `backend/middleware/permissions.js:L56-180`, `laporin_app/pubspec.yaml`)
     - **What this is:** Code and packages that no page, route, test or current guide uses. I searched the whole tree for each name.
     - **Problem:** `fix-missing-logs.js` is harmful: it adds history rows without an anti-tamper record, so the check of those reports fails. `debug-rt-reports.js` prints email addresses. Also unused: `test-email-*.js`, `test-fraud-detection.js`, `view-users.*`, `ssh-helper.sh`, `setup-prisma.sh`, `requireRtRwAccess`, `requireOwnershipOrRtRw`, `getPermissionDescriptions`, `LaporInLogo.tsx`, the package `react-hook-form`, and 19 packages in the Android app (for example `firebase_messaging`, `hive`, `go_router`, `socket_io_client`). The Android project also has each Gradle build file twice.
     - **Fix:** Delete them. Keep one set of Gradle files, and build the app once afterwards.
     - **If we skip it:** Somebody runs a harmful script, and the app stays bigger and harder to build.
-    - **Status:** open
+    - **Status:** fixed (f58248e) for the scripts, functions, logo and `react-hook-form`. left: the Android packages and doubled Gradle files, because a deletion there cannot be checked without Flutter; optional step in `docs/HUMAN.md` section 10
 
-I left out 9 smaller ones: the default error page shows file paths when `NODE_ENV` is not `production`; the photo age check never works, because the date is read under the wrong name; a polygon border never reports "outside" (the web only sends circles); the Android app says "email changed" although nothing was changed; a failed AI log makes a saved report look failed; email capital letters make two accounts; the RT border can come from an RW admin; `/RW1` also matches `/RW10` in the map border; the port setting in `docker-compose.yml` can point to the wrong port.
+I left out 9 smaller ones:
+
+- The default error page shows file paths when `NODE_ENV` is not `production`. **Status:** fixed (82624d2)
+- The photo age check never works, because the date is read under the wrong name. **Status:** fixed (82624d2). A photo without a time zone counts as WIB, so in WITA and WIT it looks up to 2 hours newer, never older
+- A polygon border never reports "outside" (the web only sends circles). **Status:** fixed (82624d2)
+- The Android app says "email changed" although nothing was changed. **Status:** fixed (e031f91): the text is now true. The change itself is a choice in `docs/HUMAN.md` section 11. Not compiled
+- A failed AI log makes a saved report look failed. **Status:** fixed (82624d2), also for the spam log, the emails and the live message
+- Email capital letters make two accounts. **Status:** fixed (82624d2) for new accounts and sign-in. Two old accounts that differ only in capital letters stay separate; each signs in with its exact spelling
+- The RT border can come from an RW admin. **Status:** fixed (82624d2)
+- `/RW1` also matches `/RW10` in the map border. **Status:** fixed (82624d2), also in the list of the map and when a border is saved
+- The port setting in `docker-compose.yml` can point to the wrong port. **Status:** fixed (82624d2). Checked by reading; Docker was not run
 
 ## For the owner
 

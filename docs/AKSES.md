@@ -73,7 +73,7 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 | Yang dipakai | Dalam 15 menit | Dalam 24 jam |
 | --- | --- | --- |
 | `POST /chat` dan `POST /nlp/intent`, dijumlahkan | 60 | 300 |
-| `POST /reports` | 20 | 50 |
+| Mengirim laporan, lewat `POST /reports` dan dari chat, dijumlahkan | 20 | 50 |
 | `POST /reports/reverse-geocode` | 30 | - |
 
 `GET /reports` memberi paling banyak 1000 laporan per permintaan; `total` menyebut jumlah semuanya, dan `offset` meminta sisanya.
