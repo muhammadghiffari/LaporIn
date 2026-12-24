@@ -16,6 +16,7 @@ interface Wajah {
 
 const KOSONG = { setuju: false, dewasa: false, password: '' };
 const TANPA_JAWABAN = 'Tidak ada jawaban dari server. Muat ulang halaman untuk melihat keadaannya.';
+const teksGagal = (err: unknown) => pesanError(err, isAxiosError(err) && !err.response ? TANPA_JAWABAN : 'Terjadi kesalahan. Coba lagi nanti.');
 const tanggal = (iso: string | null) => iso && new Date(iso).toLocaleDateString('id-ID', { dateStyle: 'long' });
 
 /** Bagian pengaturan untuk menyalakan dan menghapus masuk dengan wajah. Hanya untuk warga. */
@@ -31,7 +32,7 @@ export default function MasukWajah() {
   useEffect(() => {
     api.get('/auth/face').then(({ data }) => setWajah(data)).catch((err) => {
       // 403: perannya sudah bukan warga, jadi bagian ini tidak ditampilkan.
-      if (!isAxiosError(err) || err.response?.status !== 403) setPesan({ baik: false, teks: pesanError(err, TANPA_JAWABAN) });
+      if (!isAxiosError(err) || err.response?.status !== 403) setPesan({ baik: false, teks: teksGagal(err) });
     });
   }, []);
 
@@ -41,11 +42,11 @@ export default function MasukWajah() {
   const jalankan = async (kerja: () => Promise<void>) => {
     setPesan(null);
     setSibuk(true);
+    judul.current?.focus();
     try {
       await kerja();
     } catch (err) {
-      setPesan({ baik: false, teks: pesanError(err, TANPA_JAWABAN) });
-      judul.current?.focus();
+      setPesan({ baik: false, teks: teksGagal(err) });
     } finally {
       setSibuk(false);
     }
@@ -76,7 +77,6 @@ export default function MasukWajah() {
     return jalankan(async () => {
       const { data } = await api.delete('/auth/face');
       setWajah({ ...wajah!, ...data });
-      judul.current?.focus();
       setPesan({ baik: true, teks: 'Masuk dengan wajah mati dan data wajah Anda sudah dihapus.' });
     });
   };
@@ -96,7 +96,7 @@ export default function MasukWajah() {
   const tampilan = () => {
     if (!wajah) return null;
     if (sibuk) return <p role="status" className="text-gray-700">Memeriksa...</p>;
-    if (tantangan) return <KameraWajah langkah={tantangan.langkah} onSelesai={kirim} onBatal={batalKamera} />;
+    if (tantangan) return <KameraWajah langkah={tantangan.langkah} onSelesai={kirim} onBatal={batalKamera} saran="Tekan Kembali untuk mencoba lagi. Password Anda akan diminta lagi." />;
     if (wajah.aktif) {
       return (
         <>

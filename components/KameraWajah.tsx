@@ -10,22 +10,26 @@ const PETUNJUK: Record<string, string> = {
   kanan: 'Putar kepala ke kanan Anda',
 };
 const GAGAL: Record<string, string> = {
-  NotAllowedError: 'Kamera tidak diizinkan. Izinkan kamera untuk situs ini di browser, lalu coba lagi.',
+  NotAllowedError: 'Kamera tidak diizinkan. Izinkan kamera untuk situs ini di browser.',
   NotFoundError: 'Kamera tidak ditemukan di perangkat ini.',
-  NotReadableError: 'Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu, lalu coba lagi.',
+  NotReadableError: 'Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu dulu.',
 };
 const SISI_MAKS = 640;
+const JEDA_TEKAN = 700;
 
 interface Props {
   langkah: string[];
   onSelesai: (gambar: string[]) => void;
   onBatal: () => void;
+  /** Kalimat setelah pesan kamera gagal. */
+  saran: string;
 }
 
 /** Membuka kamera begitu tampil dan mematikannya begitu hilang dari layar. */
-export default function KameraWajah({ langkah, onSelesai, onBatal }: Props) {
+export default function KameraWajah({ langkah, onSelesai, onBatal, saran }: Props) {
   const kotak = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const tekanTerakhir = useRef(0);
   const [gambar, setGambar] = useState<string[]>([]);
   const [siap, setSiap] = useState(false);
   const [gagal, setGagal] = useState('');
@@ -37,9 +41,12 @@ export default function KameraWajah({ langkah, onSelesai, onBatal }: Props) {
     kotak.current?.focus();
     (async () => {
       try {
-        aliran = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        aliran = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
         if (ditutup) return matikan(); // izin baru diberikan setelah dibatalkan
-        aliran.getVideoTracks()[0].onended = () => setGagal('Kamera berhenti.');
+        aliran.getVideoTracks()[0].onended = () => {
+          setGagal('Kamera berhenti.');
+          kotak.current?.focus(); // tombol Ambil gambar hilang
+        };
         video.current!.srcObject = aliran;
       } catch (err) {
         if (!ditutup) setGagal(GAGAL[(err as Error).name] ?? 'Kamera tidak bisa dibuka di browser ini.');
@@ -48,8 +55,11 @@ export default function KameraWajah({ langkah, onSelesai, onBatal }: Props) {
     return () => { ditutup = true; matikan(); };
   }, []);
 
-  const ambil = (e: React.MouseEvent) => {
-    if (e.detail > 1) return; // klik ganda akan memakai arah kepala yang sama untuk langkah berikutnya
+  const ambil = () => {
+    // Klik ganda atau Enter yang ditahan akan memakai arah kepala yang sama untuk langkah berikutnya.
+    const jeda = Date.now() - tekanTerakhir.current;
+    tekanTerakhir.current = Date.now();
+    if (jeda < JEDA_TEKAN) return;
     const v = video.current!;
     const sisi = Math.min(v.videoWidth, v.videoHeight);
     const kanvas = document.createElement('canvas');
@@ -67,7 +77,7 @@ export default function KameraWajah({ langkah, onSelesai, onBatal }: Props) {
   return (
     <div ref={kotak} tabIndex={-1} role="group" aria-labelledby="petunjuk-wajah" data-langkah={arah} className="space-y-4 focus:outline-none">
       {gagal ? (
-        <div id="petunjuk-wajah"><Kabar pesan={{ baik: false, teks: `${gagal} Password tetap bisa dipakai.` }} /></div>
+        <div id="petunjuk-wajah"><Kabar pesan={{ baik: false, teks: `${gagal} ${saran}` }} /></div>
       ) : (
         <>
           <div id="petunjuk-wajah" aria-live="polite" aria-atomic="true" className="text-center">

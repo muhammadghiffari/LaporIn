@@ -55,8 +55,9 @@ describe('persetujuan', () => {
     });
   });
 
-  test('teksnya menyebut verifikasi yang dicabut dan tipuan dengan foto', async () => {
+  test('teksnya menyebut foto yang dikirim, verifikasi yang dicabut dan tipuan dengan foto', async () => {
     const { persetujuan: { isi } } = await keadaan(await buatUser());
+    expect(isi[0]).toMatch('Tiga foto dari kamera dikirim ke server kami, diperiksa di sana, lalu langsung dibuang.');
     expect(isi[2]).toMatch('verifikasi akun Anda dicabut');
     expect(isi[4]).toMatch('foto dari beberapa arah');
   });

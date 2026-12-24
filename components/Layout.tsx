@@ -49,11 +49,14 @@ export default function Layout({ children }: LayoutProps) {
     <div className="flex min-h-screen bg-gradient-to-br from-gray-50 via-white to-gray-50" suppressHydrationWarning>
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       
+      {/* Bilah di belakang tombol menu, supaya tombolnya tidak menutupi isi yang digulir */}
+      <div className="lg:hidden fixed inset-x-0 top-0 z-30 flex h-16 items-center border-b border-gray-200 bg-white pl-20 text-lg font-bold text-gray-900">LaporIn</div>
+
       {/* Hamburger Button - Mobile Only, hanya muncul saat sidebar tertutup */}
       {!sidebarOpen && (
         <button
           onClick={() => setSidebarOpen(true)}
-          className="lg:hidden fixed top-4 left-4 z-50 bg-gradient-to-r from-blue-600 to-blue-700 text-white p-3 rounded-xl shadow-lg hover:shadow-xl hover:from-blue-700 hover:to-blue-800 transition-all duration-200 group"
+          className="lg:hidden fixed top-2 left-4 z-50 bg-gradient-to-r from-blue-600 to-blue-700 text-white p-3 rounded-xl shadow-lg hover:shadow-xl hover:from-blue-700 hover:to-blue-800 transition-all duration-200 group"
           aria-label="Buka menu"
         >
           <Menu className="h-6 w-6 group-hover:scale-110 transition-transform" />

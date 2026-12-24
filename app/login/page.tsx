@@ -45,20 +45,20 @@ export default function LoginPage() {
     else setError(hasil.error || 'Email atau password salah.');
   };
 
-  // Tombol yang baru ditekan hilang, jadi fokus dipindah supaya pesannya terlihat dan Tab berlanjut dari sini.
-  const gagalWajah = (teks: string) => {
-    setPesanWajah({ baik: false, teks });
+  /** Tombol yang baru ditekan hilang, jadi fokus dipindah supaya hasilnya terlihat dan Tab berlanjut dari sini. */
+  const tungguWajah = () => {
+    setPesanWajah(null);
+    setSibukWajah(true);
     bagianWajah.current?.focus();
   };
 
   const mulaiWajah = async () => {
     if (!kolomEmail.current!.reportValidity()) return;
-    setPesanWajah(null);
-    setSibukWajah(true);
+    tungguWajah();
     try {
       setTantangan((await api.post('/auth/face/login/start')).data);
     } catch (err) {
-      gagalWajah(pesanError(err, 'Masuk dengan wajah gagal. Gunakan password.'));
+      setPesanWajah({ baik: false, teks: pesanError(err, 'Masuk dengan wajah gagal. Gunakan password.') });
     } finally {
       setSibukWajah(false);
     }
@@ -66,11 +66,11 @@ export default function LoginPage() {
 
   const kirimWajah = async (gambar: string[]) => {
     setTantangan(null);
-    setSibukWajah(true);
+    tungguWajah();
     const hasil = await loginWajah(email, tantangan!.id, gambar);
     setSibukWajah(false);
     if (hasil.success) router.push('/dashboard');
-    else gagalWajah(hasil.error!);
+    else setPesanWajah({ baik: false, teks: hasil.error! });
   };
 
   return (
@@ -101,11 +101,13 @@ export default function LoginPage() {
         <section ref={bagianWajah} tabIndex={-1} aria-label="Masuk dengan wajah" className="focus:outline-none space-y-4 border-t border-gray-200 pt-6">
           <Kabar pesan={pesanWajah} />
           {tantangan ? (
-            <KameraWajah langkah={tantangan.langkah} onSelesai={kirimWajah} onBatal={() => { setTantangan(null); bagianWajah.current?.focus(); }} />
+            <KameraWajah langkah={tantangan.langkah} onSelesai={kirimWajah} onBatal={() => { setTantangan(null); bagianWajah.current?.focus(); }} saran="Tekan Kembali untuk mencoba lagi, atau gunakan password." />
+          ) : sibukWajah ? (
+            <p role="status" className="text-center text-gray-700">Memeriksa...</p>
           ) : (
             <>
-              <button type="button" onClick={mulaiWajah} disabled={sibukWajah} className="w-full py-3 px-4 bg-white border border-gray-400 text-gray-900 rounded-xl hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 font-semibold disabled:opacity-60">
-                {sibukWajah ? 'Memeriksa...' : 'Masuk dengan wajah'}
+              <button type="button" onClick={mulaiWajah} className="w-full py-3 px-4 bg-white border border-gray-400 text-gray-900 rounded-xl hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 font-semibold disabled:opacity-60">
+                Masuk dengan wajah
               </button>
               <p className="text-center text-sm text-gray-700">Masuk dengan wajah tidak wajib dan bisa ditipu dengan foto, jadi password tetap lebih aman.</p>
             </>

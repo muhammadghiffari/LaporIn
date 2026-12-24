@@ -22,6 +22,11 @@ test('tiga foto menghasilkan 128 angka, urutan kiri dan kanan bebas', async () =
   expect(balik.angka).toEqual(angka);
 });
 
+test('foto tidak tertinggal di memori sharp setelah dibaca', async () => {
+  await bacaA();
+  expect(sharp.cache().items.current).toBe(0); // berlaku untuk seluruh proses, jadi juga untuk pekerjanya
+});
+
 test('orang yang sama cocok, orang lain tidak', async () => {
   const gelap = await sharp(berkas('a-depan')).modulate({ brightness: 0.9 }).jpeg({ quality: 60 }).toBuffer();
   const a = await bacaA();
