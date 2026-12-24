@@ -80,8 +80,8 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 
 ## Mengubah akun
 
-`PUT /auth/users/:id` menjawab 409 bila peran atau email akun itu berubah sejak dibaca. Formulir web mengirim `role_awal`, peran saat
-formulir dibuka. Klien yang tidak mengirimnya tetap bisa menyimpan, tetapi hanya perubahan di saat yang sama yang diketahui.
+`PUT /auth/users/:id` menjawab 409 bila peran, email, atau RT/RW akun itu berubah sejak dibaca. Formulir web mengirim `role_awal` dan
+`rt_rw_awal`, peran dan RT/RW saat formulir dibuka. Klien yang tidak mengirimnya tetap bisa menyimpan, tetapi hanya perubahan di saat yang sama yang diketahui.
 
 ## Laporan mana yang terlihat
 

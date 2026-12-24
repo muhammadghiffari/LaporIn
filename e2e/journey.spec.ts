@@ -191,6 +191,13 @@ test('formulir akun yang sudah diubah admin lain ditolak dengan pesan', async ({
   await expect(page.getByRole('dialog').getByText(/baru saja diubah orang lain/)).toBeVisible();
   await page.getByRole('button', { name: 'Batal' }).click();
   await expect(baris.getByText('Pengurus')).toBeVisible(); // daftarnya sudah memuat peran yang baru
+
+  // Hal yang sama bila admin lain memindahkan petugas ini ke RT lain.
+  await baris.getByRole('menuitem', { name: 'Edit' }).click();
+  const pindah = await page.request.put(`${API}/auth/users/${akun.id}`, { headers, data: { ...akun, role: 'pengurus', rt_rw: 'RT002/RW001' } });
+  expect(pindah.status()).toBe(200);
+  await page.getByRole('button', { name: 'Simpan Perubahan' }).click();
+  await expect(page.getByRole('dialog').getByText(/baru saja diubah orang lain/)).toBeVisible();
 });
 
 test('daftar laporan mengambil halaman berikutnya sampai semua laporan ada', async ({ browser }) => {
@@ -215,4 +222,18 @@ test('tombol ubah status di dashboard hanya untuk peran yang boleh memakainya', 
   // Keterangan ini baru tampil sesudah daftarnya dimuat, jadi hitungan nol di bawah tidak terlalu cepat.
   await expect(ketua.getByText('Hanya pengurus RT yang dapat mengubah status laporan')).toBeVisible();
   await expect(ketua.getByLabel('Mulai Proses')).toHaveCount(0);
+});
+
+test('draf rahasia dari chat tetap rahasia di formulir dan sesudah diedit', async ({ browser }) => {
+  const page = await masuk(browser, 'warga4');
+  const reportData = { title: 'Masalah keluarga contoh', description: 'Isi karangan untuk test', location: 'Gang Contoh', isSensitive: true };
+  await page.route('**/api/chat', (r) => r.fulfill({ json: { reply: 'Ini drafnya', reportData } }));
+  await chat(page, 'tolong buatkan laporan');
+  await page.getByTitle('Edit draft laporan').click();
+  await page.getByRole('button', { name: 'Simpan Perubahan' }).click();
+  const terkirim = page.waitForRequest((r) => r.url().endsWith('/api/reports') && r.method() === 'POST');
+  await page.getByTitle('Kirim laporan', { exact: true }).click();
+  expect((await terkirim).postDataJSON()).toMatchObject({ title: reportData.title, isSensitive: true });
+  await expect(page.getByLabel('Judul Laporan')).toHaveValue(reportData.title); // draf yang sama juga mengisi formulir
+  await expect(page.locator('#isSensitive')).toBeChecked();
 });

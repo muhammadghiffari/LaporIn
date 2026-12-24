@@ -196,6 +196,16 @@ describe('akun', () => {
       expect(await prisma.user.findUnique({ where: { id: petugas.id } })).toMatchObject({ role: 'warga', name: petugas.name });
       expect((await simpan(admin, petugas, { role: 'warga', role_awal: 'warga' })).status).toBe(200);
     });
+    test('formulir yang dibuka sebelum petugas dipindah: 409, RT/RW lama tidak kembali', async () => {
+      const [admin, petugas] = [await buatUser({ role: 'admin' }), await buatUser({ role: 'pengurus', rtRw: 'RT001/RW021' })];
+      const lama = { rt_rw: 'RT001/RW021', role_awal: 'pengurus', rt_rw_awal: 'RT001/RW021' };
+      await prisma.user.update({ where: { id: petugas.id }, data: { rtRw: 'RT002/RW021' } });
+      expect((await simpan(admin, petugas, lama)).status).toBe(409);
+      expect(await prisma.user.findUnique({ where: { id: petugas.id } })).toMatchObject({ rtRw: 'RT002/RW021', name: petugas.name });
+      expect((await simpan(admin, petugas, { ...lama, rt_rw_awal: 'RT002/RW021' })).status).toBe(200);
+      // Akun tanpa RT/RW: formulirnya mengirim null
+      expect((await simpan(admin, await buatUser({ rtRw: null }), { rt_rw: 'RT001/RW021', rt_rw_awal: null })).status).toBe(200);
+    });
     test.each([['pengurus', 'warga'], ['warga', 'admin']])('tanpa role_awal, %s menjadi %s di saat yang sama: 409', async (lama, baru) => {
       const [admin, target] = [await buatUser({ role: 'admin' }), await buatUser({ role: lama })];
       let hasil;

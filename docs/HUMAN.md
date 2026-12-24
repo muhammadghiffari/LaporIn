@@ -189,7 +189,10 @@ cabang `final/safe-demo` di komputer ini:
    node scripts/rapikan-rt-rw.js
    ```
    Perintah ini hanya mengubah akun warga yang tidak mendapat hak baru karenanya. Akun lain ditampilkan sebagai nomor, peran, dan RT/RW.
-   Periksa satu per satu: bila wilayahnya memang benar, buka akunnya di halaman **Pengguna** sesudah nomor 8, lalu simpan.
+   Simpan daftar itu. Halaman **Pengguna** tidak menampilkan nomornya, jadi sesudah nomor 8 cari akunnya begini: pilih perannya di
+   saringan peran, lalu cari tulisan lama yang sama di kolom **RT/RW**. Bila ada beberapa yang sama, periksa semuanya.
+   Bila wilayahnya memang benar, buka **Edit**, lalu simpan. Bila ditolak dengan pesan "RT/RW harus berformat RT001/RW001", tulis dulu
+   RT/RW-nya dalam bentuk `RT001/RW005`, lalu simpan lagi.
    Bila menyimpan, RT/RW-nya ditulis dalam bentuk baru dan pemiliknya mendapat hak di wilayah itu.
 5. **Bersihkan terminal:** tutup jendela PowerShell itu.
 6. **Pasang versi baru:** gabungkan pull request dari langkah 5, bila belum. Bila hosting tidak memasangnya sendiri, mulai pemasangan di sana.
@@ -229,6 +232,11 @@ Bila ada, coba Chrome di Android dan Safari di iPhone. Perhatikan apakah "Wajah 
   3. Ganti password akun itu di web, lalu buka daftar laporan di ponsel. Halaman masuk harus terbuka.
   4. Tekan **Keluar**, lalu masuk dengan akun lain. Laporan akun pertama tidak boleh tampil.
   5. Buka halaman pendaftaran. Contoh RT/RW tertulis `RT001/RW005`, dan pendaftaran dengan bentuk itu diterima.
+
+  Foto sekarang diperkecil sebelum dikirim. Periksa juga apakah lokasi (GPS) di foto masih ada, sebelum warga sungguhan memakainya:
+  isi `PHOTO_STRICT_MODE` = `true` di pengaturan server, nyalakan lokasi di aplikasi kamera ponsel, lalu kirim laporan dengan foto lewat
+  formulir. Bila ditolak dengan "Foto tidak memiliki informasi lokasi GPS", lokasinya hilang; catat itu. Sesudahnya hapus lagi
+  `PHOTO_STRICT_MODE` dari server: tanpa itu laporan tetap diterima.
 - **Merapikan aplikasi Android:** 19 paket di `laporin_app/pubspec.yaml` tidak dipakai (daftar contoh di [AUDIT.md](AUDIT.md) nomor 20), dan
   tiap berkas Gradle ada dua kali. Hapus hanya di komputer dengan Flutter, lalu bangun aplikasinya sekali lagi.
 

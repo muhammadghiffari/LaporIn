@@ -109,7 +109,7 @@ class ReportNotifier extends StateNotifier<ReportState> {
       if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
-        error: e.toString(),
+        error: pesanServer(e, 'Terjadi kesalahan. Silakan coba lagi.'),
       );
     }
   }
@@ -142,7 +142,7 @@ class ReportNotifier extends StateNotifier<ReportState> {
       if (!mounted) return false;
       state = state.copyWith(
         isLoading: false,
-        error: e.toString(),
+        error: pesanServer(e, 'Gagal membuat laporan'),
       );
       return false;
     }
@@ -190,7 +190,7 @@ class ReportNotifier extends StateNotifier<ReportState> {
       return true;
     } catch (e) {
       if (!mounted) return false;
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: pesanServer(e, 'Terjadi kesalahan. Silakan coba lagi.'));
       return false;
     }
   }

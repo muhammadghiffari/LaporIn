@@ -2,6 +2,15 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 
+/// Alasan dari server bila ada, misalnya batas laporan atau foto yang ditolak.
+String pesanServer(Object e, String cadangan) {
+  if (e is DioException) {
+    final data = e.response?.data;
+    if (data is Map && data['error'] != null) return data['error'].toString();
+  }
+  return cadangan;
+}
+
 class ApiService {
   late Dio _dio;
   static final ApiService _instance = ApiService._internal();

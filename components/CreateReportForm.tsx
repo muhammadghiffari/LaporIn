@@ -28,10 +28,11 @@ function CreateReportForm() {
   // Listen untuk data dari chatbot
   useEffect(() => {
     const handleChatData = (e: CustomEvent) => {
-      const data = e.detail as { title?: string; description?: string; location?: string; category?: string; urgency?: string };
+      const data = e.detail as { title?: string; description?: string; location?: string; category?: string; urgency?: string; isSensitive?: boolean };
       if (data.title) setTitle(data.title);
       if (data.description) setDescription(data.description);
       if (data.location) setLocation(data.location);
+      if (data.isSensitive) setIsSensitive(true);
       
       // Optional: scroll ke form jika di bawah
       setTimeout(() => {
