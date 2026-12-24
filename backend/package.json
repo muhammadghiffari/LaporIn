@@ -21,7 +21,10 @@
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
+    "@tensorflow/tfjs": "^4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
     "@turf/turf": "^7.3.0",
+    "@vladmandic/face-api": "^1.7.15",
     "axios": "^1.13.2",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
