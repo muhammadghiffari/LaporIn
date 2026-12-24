@@ -1,5 +1,27 @@
 # Kemajuan
 
+## Rencana kedua: wajah dan akun admin ([PLAN-2.md](PLAN-2.md))
+
+Pemeriksaan penuh terakhir di commit `42f32fe`, 24 Desember 2026. Sesudah itu hanya dokumen yang berubah.
+
+| Tugas | Status | Perintah bukti | Hasil |
+| --- | --- | --- | --- |
+| 1. Pembaca wajah | selesai | `cd backend && npx jest faceEngine` | lulus dengan wajah karangan |
+| 2. Persetujuan, daftar, masuk, hapus, admin | selesai | `cd backend && npx jest face access endpoints secrets seed` | lulus: 36 endpoint x 6 peran |
+| 3. Halaman masuk dan pengaturan | selesai | `npm run e2e` | 20 dari 20 lulus, kamera tiruan di Edge |
+| 4. Dokumen | selesai | `npm run check:secrets` | bersih |
+| Seluruh backend | selesai | `cd backend && npx jest` | 225 dari 225 lulus |
+| Lint dan tipe | selesai | `npm run lint`, `npm run typecheck` | 0 galat |
+| Naik dari database versi lama | dicoba di database sementara | `npx prisma db push` | berhenti dan meminta `--accept-data-loss` untuk kolom wajah lama; sesudah itu berhasil dan akunnya tetap ada |
+| CI, Docker, Flutter, kamera dan ponsel asli, Safari, Firefox, pembaca layar | **belum pernah dijalankan** | lihat [HUMAN.md](HUMAN.md) | - |
+
+Belum terjelaskan: satu layar kesalahan di halaman pengaturan petugas pada satu test awal. Dimuat 40 kali lagi, tidak muncul.
+Belum diperbaiki: dua admin yang mengubah akun yang sama pada saat bersamaan bisa saling menimpa perubahan peran.
+
+## Rencana pertama
+
+Angka di tabel ini dari saat itu; yang terbaru ada di atas.
+
 | Tugas | Status | Perintah bukti | Hasil |
 | --- | --- | --- | --- |
 | 1. Keamanan dulu | selesai | `npm run check:secrets` | bersih; kunci dan kata sandi palsu yang ditanam terdeteksi |

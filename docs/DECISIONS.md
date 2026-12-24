@@ -1,6 +1,7 @@
 # Keputusan
 
-- Masuk dengan wajah dihapus seluruhnya, bukan dimatikan: persetujuan dan penghapusan tidak bisa dijamin untuk data yang sudah tersebar.
+- ~~Masuk dengan wajah dihapus seluruhnya, bukan dimatikan: persetujuan dan penghapusan tidak bisa dijamin untuk data yang sudah tersebar.~~
+  Diganti pemilik pada 24 Desember 2026: dibangun ulang, dan tidak dihapus lagi. Lihat "Masuk dengan wajah" di bawah.
 - Catatan anti-ubah lokal memakai rantai HMAC-SHA256 di PostgreSQL; blockchain hanya titipan hash opsional, jaringan utama ditolak.
 - Hash transaksi tiruan dihapus: aplikasi tidak boleh menampilkan bukti yang tidak ada.
 - Pendaftaran selalu membuat warga yang belum diverifikasi dan tidak langsung masuk; pengurus RT/RW yang memverifikasi.
@@ -22,4 +23,27 @@
 - Angka di chat dan statistik mengikuti hak lihat yang sama dengan daftar laporan. Petugas tanpa RT/RW mendapat nol, bukan seluruh kota.
 - Format RT/RW diperiksa di server (`RT001/RW001`), karena nilai seperti `%` bisa cocok dengan semua wilayah.
 - `backend/setup.sh` dihapus: isinya membuat `.env` tanpa kunci wajib; `npm run secrets` menggantikannya.
-- Dibiarkan dari tinjauan: sesama admin sistem bisa saling menghapus akun.
+- ~~Dibiarkan dari tinjauan: sesama admin sistem bisa saling menghapus akun.~~
+  Diganti pada 24 Desember 2026. Lihat "Akun admin" di bawah.
+
+## Masuk dengan wajah (24 Desember 2026)
+
+- Hanya warga yang diverifikasi dan menyatakan berumur 18 tahun atau lebih, mati sampai setuju. Petugas dan admin tidak, karena akunnya membuka data orang lain.
+- Server yang membaca wajah dan memutuskan; browser hanya mengirim tiga gambar. Hasil hitungan dari browser bisa dipalsukan.
+- Yang disimpan hanya 128 angka terenkripsi dan persetujuannya. Kuncinya `FACE_SECRET`, terpisah dari kunci lain dan boleh kosong.
+- Data wajah hilang bila password diganti: orang yang tahu password lama bisa saja sudah mendaftarkan wajahnya sendiri.
+- Data wajah juga hilang bila warga menjadi petugas, verifikasinya dicabut, akunnya dihapus, atau sesudah 12 bulan.
+- Menghapus data wajah tetap bisa tanpa `FACE_SECRET`, karena warga harus selalu bisa menghapusnya.
+- Tidak ada foto orang asli untuk menguji batas 0,5. Seberapa sering orang lain lolos belum diketahui; pemilik mengukurnya dengan `npm run wajah:ukur`.
+- Halaman, README, dan persetujuan mengatakan terus terang bahwa ini tidak menghentikan semua penipuan.
+- Tantangan dan hitungan percobaan ada di memori satu proses. Pindahkan ke database bila servernya lebih dari satu.
+- Cache `sharp` dimatikan, supaya foto tidak tertinggal di memori sesudah diperiksa.
+
+## Akun admin (24 Desember 2026)
+
+- Akun `admin` dan `admin_sistem` tidak bisa dihapus lewat aplikasi, dan perannya tidak bisa diubah. Tanpa aturan kedua, admin bisa diturunkan dulu lalu dihapus.
+- Email admin lain juga tidak bisa diubah, karena itu mengunci akunnya. Akibatnya, email admin yang salah hanya bisa diperbaiki admin itu sendiri atau di database.
+
+## Riwayat Git (24 Desember 2026)
+
+- Pemilik: kata sandi lama di repo palsu dan repo sudah private, jadi catatan mendesaknya dihapus. Foto wajah dan email asli di riwayat tetap disebut di `HUMAN.md`, tidak mendesak.

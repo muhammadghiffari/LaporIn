@@ -1,8 +1,8 @@
 # LaporIn: final PRD
 
-**Goal:** the public repo is safe to link from a CV, and one report can be followed from chat to "resolved" in a demo with fictional people.
+**Goal:** the ~~public~~ repo is safe to link from a CV, and one report can be followed from chat to "resolved" in a demo with fictional people.
 
-*Changed on 24 December 2026 by the owner: R3 rebuilds face sign-in, R8 is new, and the old passwords in the repo were fake. The table below is the state before the work started.*
+*Changed on 24 December 2026 by the owner: R3 rebuilds face sign-in, R8 is new, and the old passwords in the repo were fake. The repo is private. The table "Now" is the state before the work started; the state today is under "Status".*
 
 **Now** (last commit 1 December 2025):
 
@@ -27,4 +27,27 @@
 | R8 | System admins cannot delete each other's accounts, nor their own by mistake | Tests for delete and for the way around it through a role change |
 
 ## Done means
-R1 to R8 pass, CI is green, and `docs/HUMAN.md` has the steps for changing passwords and for the old git history.
+R1 to R8 pass, CI is green, and `docs/HUMAN.md` has the steps ~~for changing passwords and for the old git history~~ that only the owner can do.
+
+## Status on 24 December 2026
+Last full runs at commit `42f32fe`: browser 20 of 20, backend 225 of 225, lint and typecheck without errors. Commands with `jest` run in `backend/`.
+
+| ID | State | Proof |
+|---|---|---|
+| R1 | pass, current files only | `npm run check:secrets` is clean. The old Git history still holds three face photos and real email addresses: optional step in `docs/HUMAN.md` |
+| R2 | pass | `npx jest secrets` |
+| R3 | pass with invented faces | `npx jest face`: refuse, accept, sign in, wrong face, no face, two faces, replay, limits, delete, sign in after delete. `e2e/wajah.spec.ts` with a fake camera |
+| R3, real people | **not yet** | The threshold 0.5 was tested with invented 3D heads only. No real camera or phone was used. The owner measures with `npm run wajah:ukur` |
+| R4 | pass | `npx jest access endpoints wilayah`: 36 endpoints x 6 roles |
+| R5 | pass, with a scripted model answer | `e2e/journey.spec.ts` |
+| R6 | pass | `npx jest ledger blockchain` |
+| R7 | pass | `README.md`: what it does, who built what, how to run, limits, "Prototipe hackathon" |
+| R8 | pass | `npx jest access`: delete, own account, role change, email of another admin |
+
+| Done means | State | Proof |
+|---|---|---|
+| R1 to R8 pass | **not yet** | only the part of R3 with real people is open |
+| CI is green | **not yet** | `.github/workflows/ci.yml` never ran on GitHub; it starts after the push |
+| `docs/HUMAN.md` has the owner's steps | pass | `docs/HUMAN.md` |
+
+Known limits: one error screen on the settings page of an officer in an early test run was never explained; 40 more loads did not repeat it. Docker, Flutter, Safari, Firefox and a screen reader were never tried.
