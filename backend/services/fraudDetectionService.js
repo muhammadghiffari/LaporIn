@@ -545,6 +545,7 @@ async function runFraudDetection(newReport, userId) {
 }
 
 module.exports = {
+  calculateDistance,
   detectDuplicateReport,
   detectSpamReport,
   validateReportQuality,

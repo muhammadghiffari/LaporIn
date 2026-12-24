@@ -308,7 +308,7 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
   try {
     const { role: editorRole, userId: editorId } = req.user;
     const { id } = req.params;
-    const { name, role, role_awal, rt_rw, jenis_kelamin } = req.body;
+    const { name, role, role_awal, rt_rw, rt_rw_awal, jenis_kelamin } = req.body;
     
     if (!name || !req.body.email || !role) {
       return res.status(400).json({ error: 'Nama, email, dan role wajib diisi' });
@@ -319,7 +319,7 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     // Cek apakah user target ada
     const userTarget = await prisma.user.findUnique({
       where: { id: parseInt(id) },
-      select: { id: true, email: true, role: true }
+      select: { id: true, email: true, role: true, rtRw: true }
     });
     
     if (!userTarget) {
@@ -329,8 +329,9 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     // Ejaan lama yang tidak diubah tetap disimpan apa adanya
     const email = req.body.email === userTarget.email ? userTarget.email : req.body.email.toLowerCase();
 
-    // Formulirnya dibuka sebelum admin lain mengubah peran ini
-    if (role_awal !== undefined && role_awal !== userTarget.role) return res.status(409).json(AKUN_BERUBAH);
+    // Formulirnya dibuka sebelum admin lain mengubah peran atau wilayah ini
+    if ((role_awal !== undefined && role_awal !== userTarget.role)
+      || (rt_rw_awal !== undefined && (rt_rw_awal || null) !== (userTarget.rtRw || null))) return res.status(409).json(AKUN_BERUBAH);
 
     // Validasi role. Role yang tidak berubah selalu boleh, supaya admin_sistem bisa mengubah datanya sendiri.
     const daftarRoleValid = ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw', 'admin'];
@@ -370,8 +371,8 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     
     // Update user
     const [updatedUser] = await prisma.$transaction([prisma.user.update({
-      // Dibandingkan lagi sesudah barisnya terkunci: semua pemeriksaan di atas memakai peran dan email ini.
-      where: { id: userTarget.id, role: userTarget.role, email: userTarget.email },
+      // Dibandingkan lagi sesudah barisnya terkunci: semua pemeriksaan di atas memakai peran, email, dan RT/RW ini.
+      where: { id: userTarget.id, role: userTarget.role, email: userTarget.email, rtRw: userTarget.rtRw },
       data: {
         name,
         email,

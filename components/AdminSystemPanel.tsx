@@ -247,6 +247,7 @@ export default function AdminSystemPanel() {
         role: editFormData.role,
         role_awal: editingUser.role, // ditolak bila admin lain sudah mengubahnya
         rt_rw: editFormData.rt_rw || null,
+        rt_rw_awal: editingUser.rt_rw || null,
         jenis_kelamin: editFormData.jenis_kelamin || null,
       });
       

@@ -170,7 +170,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       setState(() {
         _messages.add({
           'role': 'assistant',
-          'content': 'Maaf, terjadi kesalahan saat memproses gambar.',
+          'content': pesanServer(e, 'Maaf, terjadi kesalahan saat memproses gambar.'),
           'timestamp': DateTime.now(),
         });
         _isLoading = false;
@@ -265,7 +265,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       setState(() {
         _messages.add({
           'role': 'assistant',
-          'content': 'Maaf, terjadi kesalahan. Silakan coba lagi.',
+          'content': pesanServer(e, 'Maaf, terjadi kesalahan. Silakan coba lagi.'),
           'timestamp': DateTime.now(),
         });
         _isLoading = false;
@@ -618,6 +618,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                             'description': draft['description'] ?? draft['deskripsi'] ?? '',
                                                             'location': draft['location'] ?? draft['lokasi'] ?? '',
                                                             'imageUrl': draft['imageUrl'] ?? draft['image_url'],
+                                                            'isSensitive': draft['isSensitive'],
                                                           },
                                                         ),
                                                       ),
@@ -768,10 +769,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                       setState(() {
                                                         _messages.add({
                                                           'role': 'assistant',
-                                                          'content': 'Maaf, terjadi kesalahan saat mengirim laporan. Silakan coba lagi.',
+                                                          'content': pesanServer(e, 'Maaf, terjadi kesalahan saat mengirim laporan. Silakan coba lagi.'),
                                                           'timestamp': DateTime.now(),
                                                         });
                                                         _isLoading = false;
+                                                        _isSubmittingReport = false;
                                                       });
                                                       _scrollToBottom();
                                                     }
@@ -1079,6 +1081,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             'description': draft['description'] ?? draft['deskripsi'] ?? '',
                             'location': draft['location'] ?? draft['lokasi'] ?? '',
                             'imageUrl': draft['imageUrl'] ?? draft['image_url'],
+                            'isSensitive': draft['isSensitive'],
                           },
                         ),
                       ),
@@ -1198,7 +1201,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         setState(() {
                           _messages.add({
                             'role': 'assistant',
-                            'content': 'Maaf, terjadi kesalahan saat mengirim laporan. Silakan coba lagi.',
+                            'content': pesanServer(e, 'Maaf, terjadi kesalahan saat mengirim laporan. Silakan coba lagi.'),
                             'timestamp': DateTime.now(),
                           });
                           _isLoading = false;

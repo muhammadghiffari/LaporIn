@@ -70,7 +70,7 @@ test('laporan memakai kategori dan urgensi draf yang disetujui warga; nilai asin
   const u = await buatUser();
   const kirim = (lain) => request(app).post('/api/reports').set('Authorization', u.auth).send({ ...DRAF, ...lain });
   expect((await kirim({ category: 'sosial', urgency: 'high' })).body).toMatchObject({ category: 'sosial', urgency: 'high' });
-  const asing = (await kirim({ category: '<b>', urgency: 'gawat' })).body;
+  const asing = (await kirim({ title: 'Lampu taman mati', category: '<b>', urgency: 'gawat' })).body;
   expect(['low', 'medium', 'high']).toContain(asing.urgency);
   expect(asing.category).toBe('infrastruktur');
 });
@@ -216,12 +216,41 @@ describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir
     expect(cek.body).toMatchObject({ valid: true });
   });
 
-  test('laporan yang sama dua kali di tempat yang sama ditolak, di chat dan di formulir', async () => {
+  describe.each([
+    ['formulir', async (u, isi) => (await formulir(u, isi)).body.id],
+    ['chat', async (u, { latitude, longitude, ...draf }) => (await ketik(u, draf, { latitude, longitude })).body.reportId],
+  ])('laporan kedua lewat %s', (_, kirim) => {
+    const DI_BLOK_A = { ...ISI, title: 'Lampu jalan mati di Blok A' };
+    test.each([
+      ['sesudah yang salah tempat dibatalkan', { ...ISI, ...JAUH }, { ...ISI, ...JAUH }, 'cancelled'],
+      ['yang sama sebagai rahasia', { ...ISI, ...JAUH }, { ...ISI, ...JAUH, isSensitive: true }, 'pending'],
+      ['untuk lampu lain 150 meter dari sana', { ...ISI, ...JAUH }, { ...ISI, ...JAUH, latitude: JAUH.latitude + 150 / 111195 }, 'pending'],
+      ['untuk Blok B dari titik yang sama', { ...DI_BLOK_A, ...JAUH }, { ...DI_BLOK_A, ...JAUH, title: 'Lampu jalan mati di Blok B' }, 'pending'],
+      ['dengan GPS, yang pertama tanpa GPS', ISI, { ...ISI, ...JAUH }, 'pending'],
+    ])('%s: diterima', async (_nama, pertama, kedua, status) => {
+      const u = await buatUser({ rtRw: RT });
+      const id = await kirim(u, pertama);
+      expect(id).toEqual(expect.any(Number));
+      await prisma.report.update({ where: { id }, data: { status } });
+      expect(await kirim(u, kedua)).toEqual(expect.any(Number));
+      expect(await jumlah(u)).toBe(2);
+    });
+  });
+
+  test.each([['dengan GPS', JAUH], ['tanpa GPS', {}]])('ulangan yang sama persis ditolak di formulir dan di chat, %s', async (_, gps) => {
     const u = await buatUser({ rtRw: RT });
-    expect((await formulir(u, { ...ISI, ...JAUH })).status).toBe(200);
-    const kedua = await formulir(u, { ...ISI, ...JAUH });
-    expect([kedua.status, kedua.body.error]).toEqual([400, expect.stringContaining('duplikat')]);
-    expect((await ketik(u, ISI, JAUH)).body.reply).toContain('duplikat');
+    const PESAN_ULANG = 'Laporan yang sama sudah Anda kirim hari ini.';
+    expect((await formulir(u, { ...ISI, ...gps })).status).toBe(200);
+    const kedua = await formulir(u, { ...ISI, ...gps, title: ` ${ISI.title.toUpperCase()} ` });
+    expect([kedua.status, kedua.body.error]).toEqual([400, PESAN_ULANG]);
+    expect((await ketik(u, ISI, gps)).body.reply).toBe(PESAN_ULANG);
+    expect(await jumlah(u)).toBe(1);
+  });
+
+  test('tombol ditekan dua kali: satu laporan', async () => {
+    const u = await buatUser({ rtRw: RT });
+    const hasil = await Promise.all([formulir(u, { ...ISI, ...JAUH }), formulir(u, { ...ISI, ...JAUH })]);
+    expect(hasil.map((r) => r.status).sort()).toEqual([200, 400]);
     expect(await jumlah(u)).toBe(1);
   });
 

@@ -3,7 +3,7 @@ const prisma = require('../database/prisma');
 const { appendEntry } = require('./ledgerService');
 const { canUseBlockchain, logReportToBlockchain } = require('./blockchainService');
 const { processReport } = require('./aiService');
-const { runFraudDetection } = require('./fraudDetectionService');
+const { runFraudDetection, calculateDistance } = require('./fraudDetectionService');
 const { validatePhotoLocation } = require('./photoValidationService');
 const { validateLocationForRT, batasRt } = require('./locationValidationService');
 const { sendEmailLaporanBaru, sendEmailLocationMismatch } = require('./emailService');
@@ -31,8 +31,25 @@ function titipkanKeJaringanUji(entry, simpan) {
     .catch((e) => console.error('[Blockchain] Gagal menitipkan hash:', e.message));
 }
 
-async function createReport({ userId, data }) {
+const rapi = (teks) => (teks ?? '').trim().toLowerCase();
+const adaGps = ({ latitude, longitude }) => !!(latitude && longitude);
+
+/** Hanya ulangan yang sama persis. Yang mirip tetap diterima dan ditandai untuk petugas oleh runFraudDetection. */
+async function tolakUlangan(tx, userId, baru) {
+  // Akunnya dikunci, supaya tombol yang ditekan dua kali tidak menyimpan dua laporan.
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
+  const lama = await tx.report.findMany({
+    where: { userId, isSensitive: baru.isSensitive, status: { not: 'cancelled' }, createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
+    select: { title: true, description: true, location: true, latitude: true, longitude: true },
+  });
+  const sama = lama.some((l) => ['title', 'description', 'location'].every((k) => rapi(l[k]) === rapi(baru[k]))
+    && (adaGps(l) || adaGps(baru) ? calculateDistance(l.latitude, l.longitude, baru.latitude, baru.longitude) <= 50 : true));
+  if (sama) throw new LaporanDitolak('Laporan yang sama sudah Anda kirim hari ini.');
+}
+
+async function createReport({ userId, data, sekaliSaja }) {
   const { report, entry } = await prisma.$transaction(async (tx) => {
+    if (sekaliSaja) await tolakUlangan(tx, userId, data);
     const report = await tx.report.create({ data: { ...data, userId, status: 'pending' } });
     await tx.reportStatusHistory.create({ data: { reportId: report.id, status: 'pending', updatedBy: userId } });
     return { report, entry: await appendEntry(tx, report, userId) };
@@ -136,18 +153,12 @@ async function kirimLaporan(io, userId, { title, description, location, imageUrl
   const lokasi = await periksaLokasi(user.rtRw, lat, lng);
 
   const fraud = await runFraudDetection({ title, description, rahasia, location, latitude: lat, longitude: lng }, userId);
-  const { duplicate } = fraud.checks;
-  if (duplicate?.isDuplicate) {
-    throw new LaporanDitolak(`Laporan duplikat terdeteksi! Laporan serupa sudah dibuat sebelumnya (confidence: ${(duplicate.confidence * 100).toFixed(1)}%). Silakan periksa laporan sebelumnya atau gunakan informasi yang berbeda.`);
-  }
-  if (fraud.isFraud && fraud.fraudScore > 0.8) {
-    throw new LaporanDitolak(`Laporan ditolak oleh sistem fraud detection. Alasan: ${fraud.overallReasons.join(', ') || 'Terdeteksi sebagai laporan tidak valid'}. Silakan periksa kembali informasi yang Anda berikan.`);
-  }
 
   const originalText = `${title}. ${description}`;
   const ai = await processReport(originalText, rahasia);
   const laporan = await createReport({
     userId,
+    sekaliSaja: true,
     data: {
       title, description, location, latitude: lat, longitude: lng, imageUrl: fotoBersih,
       // Draf chat yang sudah disetujui warga menang atas tebakan otomatis.

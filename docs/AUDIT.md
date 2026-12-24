@@ -144,7 +144,7 @@ Load I assumed: one RW, up to some hundreds of residents, a handful of officers 
     - **Problem:** The chat copy does not tell the spam check that a report is confidential. The text of a confidential report then goes to the AI service one more time, after it was marked. The chat copy also skips the location check and the live message.
     - **Fix:** First pass `rahasia` in the chat copy (one line, with a test like the one for the form). Then move the shared part into one function that both routes call.
     - **If we skip it:** Each later rule must be written twice, and one copy will be forgotten again. The chat text itself was already sent to the AI during the talk, so the extra leak is small.
-    - **Status:** fixed (52d7846, 82624d2). Both ways use `kirimLaporan`. New for the form: a repeat of the resident's own report at the same place within a day is refused, as the chat already did
+    - **Status:** fixed (52d7846, 82624d2). Both ways use `kirimLaporan`. ~~New for the form: a repeat of the resident's own report at the same place within a day is refused, as the chat already did~~ After the review: only an exact repeat within 24 hours is refused, in the form and in the chat (same title, description, location text and confidential mark, within 50 m or both without GPS, old report not cancelled); a similar report is only marked for officers
 
 20. **Old scripts, unused code and unused packages** (`backend/scripts/`, `backend/middleware/permissions.js:L56-180`, `laporin_app/pubspec.yaml`)
     - **What this is:** Code and packages that no page, route, test or current guide uses. I searched the whole tree for each name.

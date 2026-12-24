@@ -32,7 +32,7 @@ R1 to R8 pass, CI is green, and `docs/HUMAN.md` has the steps ~~for changing pas
 ## Status on 24 December 2026
 ~~Last full runs at commit `fix: findings of the final review`: browser 20 of 20, backend 231 of 231, lint and typecheck without errors.~~
 ~~Last full runs after the server and web part of the audit fixes: browser 24 of 24, backend 256 of 256, lint and typecheck without errors.~~
-Last full runs after all audit fixes: browser 25 of 25, backend 280 of 280, lint and typecheck without errors. The Android changes are not compiled. Commands with `jest` run in `backend/`.
+~~Last full runs after all audit fixes: browser 25 of 25, backend 280 of 280, lint and typecheck without errors.~~ Last full runs after the review of the audit fixes: browser 26 of 26, backend 293 of 293, lint and typecheck without errors. The Android changes are not compiled. Commands with `jest` run in `backend/`.
 
 | ID | State | Proof |
 |---|---|---|
