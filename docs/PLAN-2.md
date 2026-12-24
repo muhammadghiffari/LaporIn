@@ -101,7 +101,7 @@
 - [ ] **Step 2: Failing tests** in `access.test.js`: an `admin` cannot delete another `admin` or `admin_sistem`, an `admin_sistem` cannot delete an `admin` or `admin_sistem`, nobody can delete their own account through `DELETE /users/:id`; an `admin_sistem` cannot turn an `admin` into a `warga` with `PUT /users/:id` (that would be a way around it). Status 403, the account is still there.
 - [ ] **Step 3:** `cd backend && npx jest face access secrets` → FAIL
 - [ ] **Step 4: Consent text.** In `faceService.js`, version `2026-12-24`, title `Masuk dengan wajah`, and these lines:
-  1. `Yang disimpan: 128 angka yang menggambarkan wajah Anda, dalam bentuk terkunci (terenkripsi), beserta waktu dan versi persetujuan ini. Foto tidak pernah disimpan.`
+  1. `Yang disimpan: 128 angka yang menggambarkan wajah Anda, dalam bentuk terkunci (terenkripsi), beserta waktu dan versi persetujuan ini. Foto tidak disimpan. Tiga foto dari kamera dikirim ke server kami, diperiksa di sana, lalu langsung dibuang.`
   2. `Untuk apa: hanya untuk memeriksa bahwa Anda yang masuk ke akun ini. Angka itu tidak dikirim ke pihak lain.`
   3. `Berapa lama: paling lama 12 bulan. Terhapus lebih cepat bila Anda mematikannya, mengganti password, menjadi pengurus, verifikasi akun Anda dicabut, atau akun Anda dihapus.`
   4. `Cara menghapus: buka Pengaturan, bagian Masuk dengan wajah, lalu tekan "Matikan dan hapus data wajah".`

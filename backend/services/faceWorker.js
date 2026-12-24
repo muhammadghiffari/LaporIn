@@ -4,6 +4,9 @@ const sharp = require('sharp');
 const wasm = require('@tensorflow/tfjs-backend-wasm');
 const faceapi = require('@vladmandic/face-api/dist/face-api.node-wasm.js');
 
+// Tanpa ini sharp menyimpan hasil bacaan terakhir di memori, padahal warga dijanjikan fotonya langsung dibuang.
+sharp.cache(false);
+
 const { tf } = faceapi;
 const ARAH = {
   depan: (putar) => Math.abs(putar) <= 0.2,

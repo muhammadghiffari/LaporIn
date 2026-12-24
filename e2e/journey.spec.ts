@@ -1,13 +1,15 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { pantau, tanpaGalat } from './galat';
 
 const PESAN = 'tolong buatkan laporan lampu jalan mati di gang melati contoh';
 const JUDUL = 'Lampu Jalan Mati di Gang Melati Contoh'; // jawaban tetap model tiruan
 
 const model = (keadaan: 'mati' | 'hidup') => fetch(`http://127.0.0.1:3012/${keadaan}`);
 test.beforeEach(() => model('hidup'));
+test.afterEach(tanpaGalat);
 
 async function masuk(browser: Browser, akun: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+  const page = pantau(await (await browser.newContext()).newPage());
   await page.goto('/login');
   await page.getByLabel('Email').fill(`${akun}@example.com`);
   await page.getByLabel('Password').fill(process.env.E2E_PASSWORD!);
@@ -82,7 +84,7 @@ test('model mati: chat mengarahkan ke formulir dan laporan tetap terkirim', asyn
 });
 
 test('ponsel 390 px dan papan ketik: masuk dan melapor tanpa tetikus, tidak ada halaman yang melebar', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  const page = pantau(await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage());
   const tab = async (nama: string) => {
     for (let i = 0; i < 80; i++) {
       await page.keyboard.press('Tab');

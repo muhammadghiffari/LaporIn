@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type BrowserContextOptions, type Browser, type Page } from '@playwright/test';
+import { pantau, tanpaGalat } from './galat';
 
 declare global {
   interface Window { kamera: { diminta: number; jalur: MediaStreamTrack[]; orang: string; gagal: string; tahan: number } }
@@ -15,23 +16,26 @@ const FOTO = Object.fromEntries(['a', 'b'].flatMap((orang) => ['depan', 'kiri', 
 
 /** Halaman dengan kamera tiruan: menampilkan kepala yang mengikuti petunjuk di layar. Kamera asli tidak pernah dibuka. */
 async function buka(browser: Browser, pilihan: BrowserContextOptions = {}): Promise<Page> {
-  const page = await (await browser.newContext(pilihan)).newPage();
+  const page = pantau(await (await browser.newContext(pilihan)).newPage());
   await page.addInitScript((foto) => {
     window.kamera = { diminta: 0, jalur: [], orang: 'a', gagal: '', tahan: 0 };
     const gambar = Object.fromEntries(Object.entries(foto).map(([nama, src]) => [nama, Object.assign(new Image(), { src })]));
-    navigator.mediaDevices.getUserMedia = async () => {
+    navigator.mediaDevices.getUserMedia = async (syarat) => {
       const { kamera } = window;
       kamera.diminta++;
       if (kamera.gagal) throw new DOMException('', kamera.gagal);
       await new Promise((lanjut) => setTimeout(lanjut, kamera.tahan));
-      const kanvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+      // Seperti kebanyakan browser: 640x480 bila halaman tidak meminta ukuran.
+      const { width, height } = syarat!.video as { width?: { ideal: number }; height?: { ideal: number } };
+      const [lebar, tinggi] = [width?.ideal ?? 640, height?.ideal ?? 480];
+      const foto = tinggi * 2 / 3; // foto aslinya 320 px; bila dibesarkan lebih dari ini terlalu buram untuk dikenali
+      const kanvas = Object.assign(document.createElement('canvas'), { width: lebar, height: tinggi });
       const lukis = () => {
         const arah = document.querySelector<HTMLElement>('[data-langkah]')?.dataset.langkah ?? 'depan';
         const kuas = kanvas.getContext('2d')!;
         kuas.fillStyle = '#ccd1d5'; // latar yang sama dengan fotonya
-        kuas.fillRect(0, 0, 1280, 720);
-        // Tidak lebih besar dari ini: foto aslinya 320 px, dan yang terlalu buram tidak dikenali sebagai wajah.
-        kuas.drawImage(gambar[`${kamera.orang}-${arah}`], 400, 120, 480, 480);
+        kuas.fillRect(0, 0, lebar, tinggi);
+        kuas.drawImage(gambar[`${kamera.orang}-${arah}`], (lebar - foto) / 2, (tinggi - foto) / 2, foto, foto);
       };
       lukis();
       setInterval(lukis, 40);
@@ -54,6 +58,7 @@ async function masukPassword(page: Page) {
   await page.waitForURL('**/dashboard');
 }
 
+const BACAAN_PERTAMA = { timeout: 30_000 }; // memuat model dulu; server juga memberi 30 detik
 const kartu = (page: Page) => page.getByRole('region', { name: 'Masuk dengan wajah' });
 const jalur = (page: Page) => page.evaluate(() => window.kamera.jalur.map((j) => j.readyState));
 /** Menunggu sampai gambar kamera sudah mengikuti petunjuk yang baru. */
@@ -61,6 +66,7 @@ async function siapDiambil(page: Page, nomor: number) {
   await expect(page.getByText(`Langkah ${nomor} dari 3`)).toBeVisible();
   await expect(page.getByText(PETUNJUK)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ambil gambar' })).toBeEnabled();
+  await page.waitForTimeout(750); // tekanan yang terlalu cepat diabaikan halaman
   await page.locator('video').evaluate((v: HTMLVideoElement) => new Promise<void>((selesai) => {
     let sisa = 6;
     const hitung = () => (--sisa ? v.requestVideoFrameCallback(hitung) : selesai());
@@ -86,6 +92,13 @@ async function kePengaturan(page: Page, akun: string) {
 }
 const mulaiWajah = (page: Page) => page.getByRole('button', { name: 'Masuk dengan wajah' }).click();
 
+async function periksaUkuran(page: Page, layar: string) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), layar).toBeLessThanOrEqual(390);
+  for (const tombol of await page.getByRole('main').getByRole('button').all()) {
+    expect((await tombol.boundingBox())!.height, layar).toBeGreaterThanOrEqual(44);
+  }
+}
+
 /** `GAMBAR_WAJAH=<folder>` menyimpan gambar setiap layar untuk dilihat orang. */
 async function gambar(page: Page, nama: string) {
   const folder = process.env.GAMBAR_WAJAH;
@@ -101,6 +114,7 @@ async function gambar(page: Page, nama: string) {
 }
 
 // Kamera tiruan yang tertinggal memperlambat test berikutnya.
+test.afterEach(tanpaGalat);
 test.afterEach(({ browser }) => Promise.all(browser.contexts().map((c) => c.close())));
 
 test('warga setuju, mendaftar, masuk dengan wajah, orang lain ditolak, lalu menghapusnya', async ({ browser }) => {
@@ -158,7 +172,7 @@ test('warga setuju, mendaftar, masuk dengan wajah, orang lain ditolak, lalu meng
     return [src.slice(0, 23), g.width, g.height];
   })), isi)).toEqual(Array(3).fill(['data:image/jpeg;base64,', 640, 640]));
 
-  await expect(kartu(page).getByRole('status')).toHaveText('Masuk dengan wajah aktif.');
+  await expect(kartu(page).getByRole('status')).toHaveText('Masuk dengan wajah aktif.', BACAAN_PERTAMA);
   const tahun = new Date().getFullYear();
   await expect(kartu(page).getByText(`${tahun}`, { exact: false }).first()).toBeVisible();
   await expect(kartu(page).getByText(`${tahun + 1}`, { exact: false })).toBeVisible();
@@ -224,30 +238,24 @@ test('ponsel 390 px dan papan ketik: mendaftar sampai aktif, tidak ada yang mele
     }
     throw new Error(`"${nama}" tidak bisa dicapai dengan Tab`);
   };
-  const periksaUkuran = async (layar: string) => {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), layar).toBeLessThanOrEqual(390);
-    for (const tombol of await kartu(page).getByRole('button').all()) {
-      expect((await tombol.boundingBox())!.height, layar).toBeGreaterThanOrEqual(44);
-    }
-  };
   await masuk(page, 'warga4');
   await page.goto('/pengaturan');
   await expect(kartu(page)).toBeVisible();
-  await periksaUkuran('mati');
+  await periksaUkuran(page, 'mati');
   await tab('Aktifkan masuk dengan wajah'); await page.keyboard.press('Enter');
-  await periksaUkuran('persetujuan');
+  await periksaUkuran(page, 'persetujuan');
   await tab('Saya sudah membaca'); await page.keyboard.press('Space');
   await tab('Umur saya'); await page.keyboard.press('Space');
   await tab('Password Anda'); await page.keyboard.type(SANDI);
   await page.keyboard.press('Enter');
   await siapDiambil(page, 1);
-  await periksaUkuran('kamera');
+  await periksaUkuran(page, 'kamera');
   // Fokus pindah ke kamera dan petunjuknya menjadi namanya, jadi langsung dibacakan.
   await expect(page.getByRole('group', { name: 'Langkah 1 dari 3 Lihat lurus ke kamera' })).toBeFocused();
   await tab('Ambil gambar'); await page.keyboard.press('Enter');
   for (const nomor of [2, 3]) { await siapDiambil(page, nomor); await page.keyboard.press('Enter'); }
-  await expect(kartu(page).getByRole('status')).toHaveText('Masuk dengan wajah aktif.');
-  await periksaUkuran('aktif');
+  await expect(kartu(page).getByRole('status')).toHaveText('Masuk dengan wajah aktif.', BACAAN_PERTAMA);
+  await periksaUkuran(page, 'aktif');
 
   // Ganti password menghapus data wajah di server; kartunya ikut berubah.
   await page.getByLabel('Password sekarang').fill(SANDI);
@@ -264,7 +272,8 @@ for (const [nama, pesan] of [['NotAllowedError', 'Kamera tidak diizinkan'], ['No
     await page.evaluate((g) => { window.kamera.gagal = g; }, nama);
     await page.getByLabel('Email').fill('warga6@example.com');
     await mulaiWajah(page);
-    await expect(page.getByRole('alert').filter({ hasText: pesan })).toContainText('Password tetap bisa dipakai');
+    await expect(page.getByRole('alert').filter({ hasText: pesan })).toContainText('Tekan Kembali untuk mencoba lagi, atau gunakan password.');
+    await periksaUkuran(page, nama);
     if (nama === 'NotAllowedError') await gambar(page, 'kamera-ditolak');
     await page.getByRole('button', { name: 'Kembali' }).click();
     await expect(kartu(page)).toBeFocused();
@@ -300,18 +309,69 @@ test('kamera dicabut di tengah jalan: pesan, bukan gambar beku', async ({ browse
   await kePengaturan(page, 'warga8');
   await setujui(page);
   await siapDiambil(page, 1);
+  await page.getByRole('button', { name: 'Ambil gambar' }).focus();
   await page.evaluate(() => window.kamera.jalur[0].dispatchEvent(new Event('ended')));
-  await expect(kartu(page).getByRole('alert')).toContainText('Kamera berhenti');
+  await expect(kartu(page).getByRole('alert')).toHaveText('Kamera berhenti. Tekan Kembali untuk mencoba lagi. Password Anda akan diminta lagi.');
+  await expect(page.getByRole('group', { name: 'Kamera berhenti' })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Ambil gambar' })).toHaveCount(0);
 });
 
-test('klik ganda hanya mengambil satu gambar', async ({ browser }) => {
+test('klik ganda atau menahan Enter hanya mengambil satu gambar', async ({ browser }) => {
   const page = await buka(browser);
   await kePengaturan(page, 'warga8');
   await setujui(page);
   await siapDiambil(page, 1);
   await page.getByRole('button', { name: 'Ambil gambar' }).dblclick();
   await expect(page.getByText('Langkah 2 dari 3')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Batal' }).click();
+  await setujui(page);
+  await siapDiambil(page, 1);
+  await page.getByRole('button', { name: 'Ambil gambar' }).focus();
+  for (let i = 0; i < 12; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(100); } // lebih dari satu detik
+  await page.keyboard.up('Enter');
+  await expect(page.getByText('Langkah 2 dari 3')).toBeVisible();
+});
+
+test('keadaan gagal dimuat: tanpa jawaban dan jawaban rusak dibedakan', async ({ browser }) => {
+  const page = await buka(browser);
+  await masuk(page, 'warga6');
+  await page.route('**/api/auth/face', (r) => r.abort());
+  await page.goto('/pengaturan');
+  await expect(kartu(page).getByRole('alert')).toContainText('Tidak ada jawaban dari server');
+  await page.unroute('**/api/auth/face');
+  await page.route('**/api/auth/face', (r) => r.fulfill({ status: 502, body: 'rusak' }));
+  await page.reload();
+  await expect(kartu(page).getByRole('alert')).toHaveText('Terjadi kesalahan. Coba lagi nanti.');
+});
+
+test('layar kesalahan mencatat jenis dan tempatnya, tanpa isi data', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage(); // tanpa pantau: kesalahannya disengaja
+  const catatan: string[] = [];
+  page.on('console', (pesan) => { if (pesan.text().startsWith('ErrorBoundary')) catatan.push(pesan.text()); });
+  await masuk(page, 'warga6');
+  await page.evaluate(() => {
+    const { state, version } = JSON.parse(localStorage.getItem('auth-storage')!);
+    const user = { ...state.user, rt_rw: { rahasia: 1 } }; // React menolak menampilkan objek
+    localStorage.setItem('user', JSON.stringify(user));
+    localStorage.setItem('auth-storage', JSON.stringify({ state: { ...state, user }, version }));
+  });
+  await page.goto('/pengaturan');
+  await expect(page.getByRole('heading', { name: 'Terjadi Kesalahan' })).toBeVisible();
+  expect(catatan).toHaveLength(1);
+  expect(catatan[0]).toMatch(/^ErrorBoundary: Error\s+at /);
+  expect(catatan[0]).not.toContain('rahasia');
+});
+
+test('ponsel: tombol menu tidak menutupi judul saat halaman digulir', async ({ browser }) => {
+  const page = await buka(browser, PONSEL);
+  await masuk(page, 'warga6');
+  await page.goto('/pengaturan');
+  await expect(kartu(page)).toBeVisible();
+  const judul = page.getByRole('heading', { name: 'Password' });
+  await judul.evaluate((e) => e.scrollIntoView());
+  const menu = (await page.getByRole('button', { name: 'Buka menu' }).boundingBox())!;
+  expect((await judul.boundingBox())!.y).toBeGreaterThanOrEqual(menu.y + menu.height);
 });
 
 test('gambar ditolak: harus menyetujui dengan password lagi, lalu mulai dari awal', async ({ browser }) => {
@@ -332,8 +392,9 @@ test('gambar ditolak: harus menyetujui dengan password lagi, lalu mulai dari awa
 });
 
 test('server menolak: teksnya tampil dan password tetap jalan', async ({ browser }) => {
-  const page = await buka(browser);
+  const page = await buka(browser, PONSEL);
   await page.goto('/login');
+  await periksaUkuran(page, 'masuk');
   await page.getByLabel('Email').fill('warga6@example.com');
   for (const [status, error] of [[429, 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.'], [503, 'Masuk dengan wajah tidak tersedia. Gunakan password.']] as const) {
     await page.route('**/auth/face/login/start', (r) => r.fulfill({ status, json: { error } }));
@@ -342,9 +403,19 @@ test('server menolak: teksnya tampil dan password tetap jalan', async ({ browser
   }
   await page.unroute('**/auth/face/login/start');
   const terlaluBesar = 'Permintaan terlalu besar atau tidak bisa dibaca';
-  await page.route('**/auth/face/login', (r) => r.fulfill({ status: 413, json: { error: terlaluBesar } }));
+  let jawab = () => {};
+  const ditahan = new Promise<void>((selesai) => { jawab = selesai; });
+  await page.route('**/auth/face/login', async (r) => {
+    await ditahan;
+    await r.fulfill({ status: 413, json: { error: terlaluBesar } });
+  });
   await mulaiWajah(page);
+  await siapDiambil(page, 1);
+  await periksaUkuran(page, 'masuk, kamera');
   await ambilTiga(page);
+  await expect(kartu(page).getByRole('status')).toHaveText('Memeriksa...');
+  await expect(kartu(page)).toBeFocused();
+  jawab();
   await expect(page.getByRole('alert').filter({ hasText: terlaluBesar })).toBeVisible();
   await masukPassword(page);
 });

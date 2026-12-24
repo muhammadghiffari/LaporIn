@@ -33,6 +33,11 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: 600;
 }
 
+/* Judul dan kolom yang difokuskan tidak berhenti di belakang bilah atas ponsel (components/Layout.tsx) */
+@media (max-width: 1023px) {
+  html { scroll-padding-top: 5rem; }
+}
+
 /* Animations */
 @keyframes fade-in {
   from { opacity: 0; transform: translateY(6px); }
