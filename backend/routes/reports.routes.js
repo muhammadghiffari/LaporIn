@@ -1,6 +1,6 @@
 const express = require('express');
 const prisma = require('../database/prisma');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, batasiAkun, SEHARI } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
 const { PERMISSIONS, hasPermission } = require('../utils/permissions');
 const { processReport } = require('../services/aiService');
@@ -14,6 +14,9 @@ const { PETUGAS, canViewReport, visibleReportsWhere, wilayahWhere, emitReport } 
 const { forwardGeocode } = require('../services/geocodingService'); // Untuk convert alamat ke koordinat di map
 
 const router = express.Router();
+const batasiAlamat = batasiAkun(30);
+// Satu laporan bisa menyimpan foto 5 MB
+const batasiLaporan = [batasiAkun(20), batasiAkun(50, { windowMs: SEHARI, message: { error: 'Batas 50 laporan hari ini sudah tercapai. Coba lagi besok.' } })];
 const STATUS_PETUGAS = ['pending', 'in_progress', 'resolved', 'rejected'];
 
 /** Memuat laporan ke req.laporan, atau menjawab 404/403. Dipasang di semua rute /:id. */
@@ -55,7 +58,7 @@ const KATEGORI = ['infrastruktur', 'sosial', 'administrasi', 'bantuan'];
 const URGENSI = ['low', 'medium', 'high'];
 
 // Reverse geocoding: Convert lat/lng to address
-router.post('/reverse-geocode', authenticate, async (req, res) => {
+router.post('/reverse-geocode', authenticate, batasiAlamat, async (req, res) => {
   try {
     const { latitude, longitude } = req.body;
     
@@ -82,7 +85,7 @@ router.post('/reverse-geocode', authenticate, async (req, res) => {
 });
 
 // Buat laporan baru
-router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), async (req, res) => {
+router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), batasiLaporan, async (req, res) => {
   try {
     const { title, description, location, imageUrl, latitude, longitude, isSensitive, category, urgency } = req.body;
     

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 require('dotenv').config();
-const { detectIntent, detectIntentWithAI, redactPII } = require('./nlp.routes');
+const { detectIntent, detectIntentWithAI, redactPII, batasiAI } = require('./nlp.routes');
 const { authenticate } = require('../middleware/auth');
 const prisma = require('../database/prisma');
 const { processReport } = require('../services/aiService');
@@ -46,6 +46,8 @@ function ambilDraftTertunda(idUser) {
 }
 
 function simpanDraftTertunda(idUser, dataLaporan) {
+  // Draf bisa memuat foto, jadi yang ditinggalkan warga tidak boleh menumpuk di memori.
+  for (const [id, { expiresAt }] of daftarDraftLaporan) if (Date.now() > expiresAt) daftarDraftLaporan.delete(id);
   daftarDraftLaporan.set(idUser, {
     reportData: dataLaporan,
     expiresAt: Date.now() + WAKTU_KADALUARSA_DRAFT_MS,
@@ -83,6 +85,7 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
     throw new Error('Akses ditolak. Hanya warga yang dapat membuat laporan. Role Anda: ' + roleUser);
   }
  
+  const rahasia = String(dataLaporan.isSensitive) === 'true';
   // PERBAIKAN: Run Fraud Detection SEBELUM membuat laporan
   const { runFraudDetection } = require('../services/fraudDetectionService');
   let fraudResult = null;
@@ -91,6 +94,7 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
     fraudResult = await runFraudDetection({
       title: dataLaporan.title,
       description: dataLaporan.description,
+      rahasia,
       location: dataLaporan.location,
       latitude: dataLaporan.latitude ? parseFloat(dataLaporan.latitude) : null,
       longitude: dataLaporan.longitude ? parseFloat(dataLaporan.longitude) : null
@@ -127,7 +131,7 @@ async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
   }
  
   const teksLengkap = `${dataLaporan.title}. ${dataLaporan.description}`;
-  const hasilAI = await processReport(teksLengkap, String(dataLaporan.isSensitive) === 'true');
+  const hasilAI = await processReport(teksLengkap, rahasia);
   const fotoBersih = dataLaporan.imageUrl ? await cleanPhoto(dataLaporan.imageUrl) : null;
   const laporanDibuat = await createReport({
     userId: idUser,
@@ -293,7 +297,7 @@ async function ambilStatistikWarga(viewer) {
   }
 }
 
-router.post('/', authenticate, async (req, res) => {
+router.post('/', authenticate, batasiAI, async (req, res) => {
   const waktuMulai = Date.now();
   let intentTerdeteksi = null;
   let modelAIDigunakan = 'groq';

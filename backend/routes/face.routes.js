@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { rateLimit } = require('express-rate-limit');
 const prisma = require('../database/prisma');
-const { authenticate, requireRole, jawabanMasuk, BATAS_COBA } = require('../middleware/auth');
+const { authenticate, requireRole, jawabanMasuk, BATAS_COBA, batasiAkun } = require('../middleware/auth');
 const { bacaWajah, GagalWajah } = require('../services/faceEngine');
 const { PERSETUJUAN, tersedia, buatTantangan, ambilTantangan, hapusKedaluwarsa, simpanWajah, cariPemilik } = require('../services/faceService');
 
@@ -26,7 +26,7 @@ const batasiEmailSehari = rateLimit({
 });
 const batasiMulai = rateLimit({ ...BATAS_COBA, limit: 60 });
 // Yang berhasil juga dihitung: satu akun tidak boleh memenuhi antrean atau menggusur tantangan orang lain.
-const batasiDaftar = rateLimit({ ...BATAS_COBA, limit: 10, keyGenerator: (req) => String(req.user.userId) });
+const batasiDaftar = batasiAkun(10);
 
 const perluKunci = (req, res, next) => (tersedia() ? next() : res.status(503).json({ error: 'Masuk dengan wajah tidak tersedia. Gunakan password.' }));
 

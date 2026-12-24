@@ -154,6 +154,29 @@ describe('akun', () => {
     }
     expect((await ubah(await buatUser({ role: 'admin' }))).status).toBe(200);
   });
+  describe('dua admin mengubah akun yang sama', () => {
+    const simpan = (admin, target, lain) => request(app).put(`/api/auth/users/${target.id}`).set('Authorization', admin.auth)
+      .send({ name: 'Nama Baru', email: target.email, role: target.role, ...lain });
+    test('formulir yang dibuka sebelum peran berubah: 409, peran lama tidak kembali', async () => {
+      const [admin, petugas] = [await buatUser({ role: 'admin' }), await buatUser({ role: 'pengurus' })];
+      await prisma.user.update({ where: { id: petugas.id }, data: { role: 'warga' } });
+      const res = await simpan(admin, petugas, { role_awal: 'pengurus' });
+      expect([res.status, res.body.error]).toEqual([409, expect.stringContaining('buka lagi')]);
+      expect(await prisma.user.findUnique({ where: { id: petugas.id } })).toMatchObject({ role: 'warga', name: petugas.name });
+      expect((await simpan(admin, petugas, { role: 'warga', role_awal: 'warga' })).status).toBe(200);
+    });
+    test.each([['pengurus', 'warga'], ['warga', 'admin']])('tanpa role_awal, %s menjadi %s di saat yang sama: 409', async (lama, baru) => {
+      const [admin, target] = [await buatUser({ role: 'admin' }), await buatUser({ role: lama })];
+      let hasil;
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: target.id }, data: { role: baru } }); // baris terkunci sampai transaksi ini selesai
+        hasil = simpan(admin, target).then((r) => r);
+        await new Promise((ok) => { setTimeout(ok, 500); }); // permintaan sudah membaca peran lama dan menunggu kunci
+      });
+      expect((await hasil).status).toBe(409);
+      expect(await prisma.user.findUnique({ where: { id: target.id } })).toMatchObject({ role: baru, name: target.name });
+    });
+  });
   test('admin biasa tidak bisa mengubah perannya sendiri', async () => {
     const admin = await buatUser({ role: 'admin' });
     for (const [role, status] of [['admin_sistem', 400], ['warga', 403]]) {

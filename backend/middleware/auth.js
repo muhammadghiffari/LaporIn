@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { rateLimit } = require('express-rate-limit');
 const jwt = require('jsonwebtoken');
 const prisma = require('../database/prisma');
 
@@ -35,6 +36,10 @@ const BATAS_COBA = {
   message: { error: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' },
 };
 
+/** Batas per akun, jadi dipasang sesudah authenticate. */
+const batasiAkun = (limit, lain) => rateLimit({ ...BATAS_COBA, limit, keyGenerator: (req) => String(req.user.userId), ...lain });
+const SEHARI = 24 * 60 * 60 * 1000;
+
 const authenticate = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];
@@ -60,5 +65,5 @@ const requireRole = (roles) => {
   };
 };
 
-module.exports = { authenticate, requireRole, userFromToken, sidikSandi, buatToken, belumDiverifikasi, jawabanMasuk, BATAS_COBA };
+module.exports = { authenticate, requireRole, userFromToken, sidikSandi, buatToken, belumDiverifikasi, jawabanMasuk, BATAS_COBA, batasiAkun, SEHARI };
 

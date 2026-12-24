@@ -1,7 +1,7 @@
 /** Siapa boleh melihat laporan. Dipakai untuk satu laporan, daftar, peta, feed, dan socket. */
 const prisma = require('../database/prisma');
 const { canAccessRtRw } = require('../utils/permissions');
-const { sidikSandi } = require('../middleware/auth');
+const { sidikSandi, belumDiverifikasi } = require('../middleware/auth');
 
 const ADMIN = ['admin', 'admin_sistem'];
 const PETUGAS = [...ADMIN, 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'];
@@ -45,11 +45,11 @@ function wilayahWhere({ role, rtRw }, { rtFilter, rwFilter } = {}) {
 async function emitReport(io, event, report, payload) {
   if (!io) return;
   const sockets = await io.fetchSockets();
-  // Peran, wilayah, dan password dibaca lagi: bisa sudah berubah sejak soketnya tersambung.
+  // Peran, wilayah, verifikasi, dan password dibaca lagi: bisa sudah berubah sejak soketnya tersambung.
   const users = await prisma.user.findMany({
-    where: { id: { in: sockets.map((s) => s.data.viewer.userId) } }, select: { id: true, role: true, rtRw: true, passwordHash: true },
+    where: { id: { in: sockets.map((s) => s.data.viewer.userId) } }, select: { id: true, role: true, rtRw: true, isVerified: true, passwordHash: true },
   });
-  const viewers = new Map(users.map((u) => [u.id, { userId: u.id, role: u.role, rtRw: u.rtRw, sandi: sidikSandi(u) }]));
+  const viewers = new Map(users.filter((u) => !belumDiverifikasi(u)).map((u) => [u.id, { userId: u.id, role: u.role, rtRw: u.rtRw, sandi: sidikSandi(u) }]));
   for (const socket of sockets) {
     const viewer = viewers.get(socket.data.viewer.userId);
     if (viewer?.sandi === socket.data.viewer.sandi && canViewReport(viewer, report)) socket.emit(event, payload);

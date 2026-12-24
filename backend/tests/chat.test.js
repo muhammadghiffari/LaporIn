@@ -2,6 +2,7 @@ const request = require('supertest');
 const sharp = require('sharp');
 const { startFakeGroq, DRAF } = require('./helpers/fakeGroq');
 const { prisma, buatUser, buatLaporan } = require('./helpers/factory');
+const { daftarDraftLaporan } = require('../services/draftLaporan');
 
 let groq, app;
 const PESAN = 'tolong buatkan laporan lampu jalan mati di gang melati contoh';
@@ -126,5 +127,56 @@ describe('angka di chat mengikuti hak lihat', () => {
   test('jumlah warga hanya dari wilayahnya', async () => {
     const u = await buatUser({ role: 'pengurus', rtRw: LAIN });
     expect((await chat(u, 'berapa warga terdaftar?')).body.reply).toContain('**1** warga');
+  });
+});
+
+test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim lagi ke model', async () => {
+  const u = await buatUser();
+  const isi = 'Tetangga saya mengalami masalah di rumahnya';
+  daftarDraftLaporan.set(u.id, { reportData: { ...DRAF, description: isi, isSensitive: true }, expiresAt: Date.now() + 60_000 });
+  groq.state.diterima.length = 0;
+  const { body } = await request(app).post('/api/chat').set('Authorization', u.auth)
+    .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, { role: 'user', content: 'kirim laporan' }] });
+  expect(body.reportCreated).toBe(true);
+  expect(groq.state.diterima.filter((b) => b.includes(isi))).toEqual([]);
+});
+
+test('draf yang kedaluwarsa milik orang lain dihapus dari memori saat draf baru disimpan', async () => {
+  daftarDraftLaporan.set(-1, { reportData: {}, expiresAt: Date.now() - 1 });
+  daftarDraftLaporan.set(-2, { reportData: {}, expiresAt: Date.now() + 60_000 });
+  await chat(await buatUser(), PESAN);
+  expect([daftarDraftLaporan.has(-1), daftarDraftLaporan.has(-2)]).toEqual([false, true]);
+});
+
+describe('batas per akun', () => {
+  const POLA = /^(Terlalu banyak|Batas)/;
+  const kirim = (u, url, isi) => request(app).post(`/api${url}`).set('Authorization', u.auth).send(isi);
+  test.each([
+    ['chat dan tebakan maksud', 60, (u, i) => (i % 2 ? kirim(u, '/chat', { messages: [] }) : kirim(u, '/nlp/intent', {}))],
+    ['mencari alamat', 30, (u) => kirim(u, '/reports/reverse-geocode', {})],
+    ['membuat laporan', 20, (u) => kirim(u, '/reports', {})],
+  ])('%s: %i kali dalam 15 menit, akun lain tidak terganggu', async (_, batas, minta) => {
+    const [u, lain] = [await buatUser(), await buatUser()];
+    for (let i = 0; i < batas; i += 1) expect((await minta(u, i)).status).not.toBe(429);
+    const r = await minta(u, 0);
+    expect([r.status, r.body.error]).toEqual([429, expect.stringMatching(POLA)]);
+    expect((await minta(lain, 0)).status).not.toBe(429);
+  });
+  test('sehari: 300 chat dan 50 laporan, walaupun dibagi per 15 menit', async () => {
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    try {
+      for (const [batas, per, minta] of [[300, 50, (u) => kirim(u, '/chat', { messages: [] })], [50, 10, (u) => kirim(u, '/reports', {})]]) {
+        const u = await buatUser();
+        for (let i = 0; i < batas; i += 1) {
+          jam.mockReturnValue(mulai + Math.floor(i / per) * 16 * 60 * 1000);
+          expect((await minta(u)).status).not.toBe(429);
+        }
+        const r = await minta(u);
+        expect([r.status, r.body.error]).toEqual([429, expect.stringContaining('hari ini')]);
+      }
+    } finally {
+      jam.mockRestore();
+    }
   });
 });
