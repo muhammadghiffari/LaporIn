@@ -207,3 +207,12 @@ test('daftar laporan mengambil halaman berikutnya sampai semua laporan ada', asy
     await expect(page.getByText('Laporan halaman 2').first(), alamat).toBeVisible();
   }
 });
+
+test('tombol ubah status di dashboard hanya untuk peran yang boleh memakainya', async ({ browser }) => {
+  const pengurus = await masuk(browser, 'pengurus1');
+  await expect(pengurus.getByLabel('Mulai Proses').first()).toBeVisible();
+  const ketua = await masuk(browser, 'ketua1');
+  // Keterangan ini baru tampil sesudah daftarnya dimuat, jadi hitungan nol di bawah tidak terlalu cepat.
+  await expect(ketua.getByText('Hanya pengurus RT yang dapat mengubah status laporan')).toBeVisible();
+  await expect(ketua.getByLabel('Mulai Proses')).toHaveCount(0);
+});
