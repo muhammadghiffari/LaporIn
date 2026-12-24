@@ -279,54 +279,6 @@ if (['ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'].includes(role)) {
   return false;
 }
 
-/**
- * Get permission description untuk dokumentasi
- * @returns {object} - Object dengan semua permission dan deskripsi
- */
-function getPermissionDescriptions() {
-  return {
-    [PERMISSIONS.REPORT_CREATE]: 'Membuat laporan baru',
-    [PERMISSIONS.REPORT_VIEW_OWN]: 'Melihat laporan sendiri',
-    [PERMISSIONS.REPORT_VIEW_RT_RW]: 'Melihat laporan di RT/RW mereka',
-    [PERMISSIONS.REPORT_VIEW_ALL]: 'Melihat semua laporan',
-    [PERMISSIONS.REPORT_UPDATE_STATUS]: 'Mengubah status laporan',
-    [PERMISSIONS.REPORT_DELETE]: 'Menghapus laporan',
-    [PERMISSIONS.REPORT_CANCEL]: 'Membatalkan laporan sendiri',
-    
-    [PERMISSIONS.USER_CREATE]: 'Membuat user baru',
-    [PERMISSIONS.USER_VIEW_OWN]: 'Melihat profil sendiri',
-    [PERMISSIONS.USER_VIEW_RT_RW]: 'Melihat user di RT/RW mereka',
-    [PERMISSIONS.USER_VIEW_ALL]: 'Melihat semua user',
-    [PERMISSIONS.USER_UPDATE]: 'Mengubah data user',
-    [PERMISSIONS.USER_DELETE]: 'Menghapus user',
-    [PERMISSIONS.USER_VERIFY]: 'Memverifikasi akun warga',
-    
-    [PERMISSIONS.RT_RW_SET_LOCATION]: 'Mengatur lokasi/boundary RT/RW',
-    [PERMISSIONS.RT_RW_VIEW_MAP]: 'Melihat peta monitoring',
-    [PERMISSIONS.RT_RW_VIEW_STATS]: 'Melihat statistik RT/RW',
-    
-    [PERMISSIONS.DASHBOARD_VIEW_OWN]: 'Melihat dashboard sendiri',
-    [PERMISSIONS.DASHBOARD_VIEW_RT_RW]: 'Melihat dashboard RT/RW mereka',
-    [PERMISSIONS.DASHBOARD_VIEW_ALL]: 'Melihat dashboard semua',
-    
-    [PERMISSIONS.ANALYTICS_VIEW_RT_RW]: 'Melihat analytics RT/RW mereka',
-    [PERMISSIONS.ANALYTICS_VIEW_ALL]: 'Melihat analytics semua',
-    
-    [PERMISSIONS.BLOCKCHAIN_VIEW_LOGS]: 'Melihat log blockchain',
-    [PERMISSIONS.BLOCKCHAIN_VIEW_ALL_LOGS]: 'Melihat semua log blockchain',
-    
-    [PERMISSIONS.CHATBOT_USE]: 'Menggunakan chatbot',
-    [PERMISSIONS.CHATBOT_VIEW_STATS]: 'Melihat statistik chatbot',
-    
-    [PERMISSIONS.BANTUAN_CREATE]: 'Membuat permohonan bantuan',
-    [PERMISSIONS.BANTUAN_VIEW_OWN]: 'Melihat bantuan sendiri',
-    [PERMISSIONS.BANTUAN_VIEW_RT_RW]: 'Melihat bantuan di RT/RW mereka',
-    [PERMISSIONS.BANTUAN_VIEW_ALL]: 'Melihat semua bantuan',
-    [PERMISSIONS.BANTUAN_APPROVE]: 'Menyetujui permohonan bantuan',
-    [PERMISSIONS.BANTUAN_DISTRIBUTE]: 'Mendistribusikan bantuan',
-  };
-}
-
 module.exports = {
   PERMISSIONS,
   ROLE_PERMISSIONS,
@@ -336,6 +288,5 @@ module.exports = {
   getRolePermissions,
   canAccessRtRw,
   rapikanRtRw,
-  getPermissionDescriptions,
 };
 
