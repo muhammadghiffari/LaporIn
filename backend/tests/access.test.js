@@ -154,6 +154,20 @@ describe('akun', () => {
     }
     expect((await ubah(await buatUser({ role: 'admin' }))).status).toBe(200);
   });
+  test('email admin lain tidak bisa diubah, email sendiri bisa', async () => {
+    const ubah = async (editor, target, email) => (await request(app).put(`/api/auth/users/${target.id}`).set('Authorization', editor.auth)
+      .send({ name: target.name, role: target.role, email })).status;
+    for (const role of ['admin', 'admin_sistem']) {
+      const editor = await buatUser({ role });
+      for (const sasaran of ['admin', 'admin_sistem']) {
+        const target = await buatUser({ role: sasaran });
+        expect([role, sasaran, await ubah(editor, target, `baru-${target.email}`)]).toEqual([role, sasaran, 403]);
+        expect((await prisma.user.findUnique({ where: { id: target.id } })).email).toBe(target.email);
+      }
+      expect([role, await ubah(editor, editor, `baru-${editor.email}`)]).toEqual([role, 200]);
+      expect(await prisma.user.findUnique({ where: { id: editor.id } })).toMatchObject({ email: `baru-${editor.email}`, role });
+    }
+  });
   test('data warga hanya untuk petugas', async () => {
     const warga = api(await buatUser());
     for (const url of ['/auth/users', '/auth/stats/warga', '/auth/warga/pending-verification', '/reports/stats',

@@ -40,7 +40,7 @@ Boleh memakai endpoint tidak berarti melihat semua isinya. Aturan isinya ada di 
 | GET /auth/stats/warga | - | ya | ya | ya | ya | ya | Statistik warga |
 | GET /auth/users | - | - | ya | ya | ya | ya | Daftar akun |
 | POST /auth/users | - | - | ya | ya | ya | ya | Buat akun di bawah perannya |
-| PUT /auth/users/:id | - | - | - | - | - | ya | Ubah akun, kecuali akun admin |
+| PUT /auth/users/:id | - | - | - | - | - | ya | Ubah akun; peran admin dan email admin lain tidak bisa diubah |
 | DELETE /auth/users/:id | - | - | ya | ya | ya | ya | Hapus akun di bawah perannya, tidak pernah akun admin atau akun sendiri |
 | GET /auth/warga/pending-verification | - | - | ya | ya | ya | ya | Warga yang menunggu verifikasi |
 | POST /auth/warga/:userId/verify | - | - | ya | ya | ya | ya | Terima atau tolak pendaftaran |
@@ -51,13 +51,15 @@ Tanpa masuk (jumlah percobaan dibatasi, kecuali `/health`): `POST /auth/register
 ## Akun admin
 
 Akun `admin` dan `admin_sistem` tidak bisa dihapus lewat aplikasi, dan perannya tidak bisa diubah, juga oleh `admin_sistem`.
-Tanpa aturan kedua, admin bisa dijadikan warga dulu lalu dihapus. `admin_sistem` tetap boleh mengubah nama dan data lain sebuah akun `admin`.
+Tanpa aturan kedua, admin bisa dijadikan warga dulu lalu dihapus. Email admin lain juga tidak bisa diubah, karena itu mengunci
+akunnya. Email sendiri boleh diubah. `admin_sistem` tetap boleh mengubah nama dan data lain sebuah akun admin.
 
 ## Masuk dengan wajah
 
 Hanya untuk warga yang sudah diverifikasi, dan mati sampai warga menyetujuinya. Data wajah terhapus bila warga mematikannya,
-mengganti password, menjadi petugas, akunnya dihapus, atau sudah 12 bulan. Batasnya 5 percobaan gagal dalam 15 menit untuk
-satu email dan 30 untuk satu alamat jaringan. Password tidak ikut terkunci.
+mengganti password, menjadi petugas, verifikasinya dicabut, akunnya dihapus, atau sudah 12 bulan. Batasnya 5 percobaan gagal
+dalam 15 menit untuk satu email dan 30 untuk satu alamat jaringan, dan 10 kali mulai mendaftarkan wajah untuk satu akun.
+Password tidak ikut terkunci.
 
 ## Laporan mana yang terlihat
 

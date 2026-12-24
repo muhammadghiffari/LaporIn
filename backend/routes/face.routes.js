@@ -10,12 +10,17 @@ const router = express.Router();
 const hanyaWarga = [authenticate, requireRole(['warga'])];
 const HABIS = { error: 'Waktu pemeriksaan wajah habis. Mulai lagi.' };
 
-const batasiAlamat = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true });
+// Server yang sibuk (503) bukan kesalahan orang yang mencoba.
+const BATAS_GAGAL = { ...BATAS_COBA, skipSuccessfulRequests: true, requestWasSuccessful: (req, res) => res.statusCode < 400 || res.statusCode === 503 };
+const batasiAlamat = rateLimit({ ...BATAS_GAGAL, limit: 30 });
 // Dihitung juga untuk email tanpa akun, supaya jawabannya tidak membedakan. Kolom email paling panjang 255.
 const batasiEmail = rateLimit({
-  ...BATAS_COBA, limit: 5, skipSuccessfulRequests: true, keyGenerator: (req) => String(req.body.email).toLowerCase().slice(0, 255),
+  ...BATAS_GAGAL, limit: 5,
+  keyGenerator: ({ body: { email } }) => (typeof email === 'string' ? email.toLowerCase().slice(0, 255) : 'bukan-teks'),
 });
 const batasiMulai = rateLimit({ ...BATAS_COBA, limit: 60 });
+// Yang berhasil juga dihitung: satu akun tidak boleh memenuhi antrean atau menggusur tantangan orang lain.
+const batasiDaftar = rateLimit({ ...BATAS_COBA, limit: 10, keyGenerator: (req) => String(req.user.userId) });
 
 const perluKunci = (req, res, next) => (tersedia() ? next() : res.status(503).json({ error: 'Masuk dengan wajah tidak tersedia. Gunakan password.' }));
 
@@ -43,7 +48,7 @@ router.get('/', hanyaWarga, jalankan(async (req, res) => {
   res.json({ tersedia: tersedia(), ...keadaan(baris), persetujuan: PERSETUJUAN });
 }));
 
-router.post('/enroll/start', hanyaWarga, perluKunci, batasiAlamat, jalankan(async (req, res) => {
+router.post('/enroll/start', hanyaWarga, perluKunci, batasiAlamat, batasiDaftar, jalankan(async (req, res) => {
   const { password, setuju, dewasa, versi } = req.body;
   if (setuju !== true) return res.status(400).json({ error: 'Persetujuan wajib diberikan' });
   if (dewasa !== true) return res.status(400).json({ error: 'Masuk dengan wajah hanya untuk usia 18 tahun ke atas' });

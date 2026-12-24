@@ -36,7 +36,12 @@ function mulai() {
   // Dihitung ulang setiap satu bacaan selesai, supaya waktu menunggu giliran tidak ikut terhitung.
   const awasi = () => {
     clearTimeout(batas);
-    if (menunggu.size) batas = setTimeout(() => utas.terminate(), BATAS_WAKTU);
+    if (menunggu.size) {
+      batas = setTimeout(() => {
+        console.error('Mesin wajah dihentikan: satu bacaan lebih dari 30 detik');
+        utas.terminate();
+      }, BATAS_WAKTU);
+    }
   };
   utas.on('message', ({ id, wajah, kode }) => {
     const { resolve, reject } = menunggu.get(id);
