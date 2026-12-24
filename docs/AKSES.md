@@ -58,8 +58,13 @@ akunnya. Email sendiri boleh diubah. `admin_sistem` tetap boleh mengubah nama da
 
 Hanya untuk warga yang sudah diverifikasi, dan mati sampai warga menyetujuinya. Data wajah terhapus bila warga mematikannya,
 mengganti password, menjadi petugas, verifikasinya dicabut, akunnya dihapus, atau sudah 12 bulan. Batasnya 5 percobaan gagal
-dalam 15 menit untuk satu email dan 30 untuk satu alamat jaringan, dan 10 kali mulai mendaftarkan wajah untuk satu akun.
-Password tidak ikut terkunci.
+dalam 15 menit dan 20 dalam 24 jam untuk satu email, 30 dalam 15 menit untuk satu alamat jaringan, dan 10 kali mulai mendaftarkan
+wajah dalam 15 menit untuk satu akun. Password tidak ikut terkunci.
+
+## Ganti password
+
+Semua sesi lama akun itu berakhir; yang mengganti mendapat token baru dan tetap masuk. Batasnya 30 percobaan gagal dalam 15 menit
+untuk satu akun.
 
 ## Laporan mana yang terlihat
 

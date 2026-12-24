@@ -9,8 +9,13 @@
   sesudah 12 bulan. Bila `FACE_SECRET` hilang, data itu tidak bisa dibaca lagi; masuk dengan password tetap jalan.
 - Masuk dengan wajah **tidak menghentikan semua penipuan**. Foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos.
   Batas 0,5 baru diuji dengan kepala 3D karangan. Yang membantu: urutan arah kepala diacak, satu pemeriksaan hanya berlaku sekali
-  selama 90 detik, dan 5 percobaan gagal per email dalam 15 menit. Password tetap lebih aman.
-- Batas percobaan dan pemeriksaan wajah ada di memori, jadi jalankan server sebagai satu proses.
+  selama 90 detik, dan percobaan gagal per email dibatasi 5 dalam 15 menit dan 20 dalam 24 jam. Password tetap lebih aman.
+- Mengganti password mengakhiri semua sesi lama akun itu, juga yang dimulai dengan wajah dan sambungan langsung yang masih terbuka.
+  Mematikan masuk dengan wajah **tidak** mengakhiri sesi yang sedang berjalan (paling lama 7 hari). Curiga ada orang lain yang masuk?
+  Ganti password.
+- Menebak password lama di halaman ganti password dibatasi 30 kali gagal dalam 15 menit per akun.
+- Batas percobaan dan pemeriksaan wajah ada di memori, jadi jalankan server sebagai satu proses. Hitungannya mulai dari nol bila server
+  dimulai ulang.
 - Akun admin tidak bisa dihapus atau diturunkan lewat aplikasi, dan email admin lain tidak bisa diubah.
 - Kunci Google Maps di front end (`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`) terlihat di browser. Batasi di Google Cloud Console
   ke domain Anda dan ke Maps JavaScript API saja.

@@ -2,6 +2,7 @@
 const request = require('supertest');
 const { app } = require('../server');
 const { prisma, buatUser, buatLaporan } = require('./helpers/factory');
+const { userFromToken } = require('../middleware/auth');
 const { emitReport } = require('../services/reportAccess');
 
 const get = async (u, url) => (await request(app).get(`/api${url}`).set('Authorization', u.auth)).body;
@@ -46,7 +47,8 @@ test('petugas yang dipindah tidak lagi menerima laporan wilayah lama lewat sambu
   const warga = await buatUser({ rtRw: 'RT001/RW881' });
   const laporan = { ...(await buatLaporan(warga)), user: warga };
   const terkirim = [];
-  const io = { fetchSockets: async () => [{ data: { viewer: { userId: pengurus.id, role: 'pengurus', rtRw: 'RT001/RW881' } }, emit: (e) => terkirim.push(e) }] };
+  const viewer = await userFromToken(pengurus.auth.split(' ')[1]);
+  const io = { fetchSockets: async () => [{ data: { viewer }, emit: (e) => terkirim.push(e) }] };
   await emitReport(io, 'report:updated', laporan, {});
   expect(terkirim).toHaveLength(1);
   await prisma.user.update({ where: { id: pengurus.id }, data: { rtRw: 'RT002/RW881' } });

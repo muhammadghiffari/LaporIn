@@ -56,7 +56,7 @@ export default function KameraWajah({ langkah, onSelesai, onBatal, saran }: Prop
   }, []);
 
   const ambil = () => {
-    // Klik ganda atau Enter yang ditahan akan memakai arah kepala yang sama untuk langkah berikutnya.
+    // Klik ganda akan memakai arah kepala yang sama untuk langkah berikutnya.
     const jeda = Date.now() - tekanTerakhir.current;
     tekanTerakhir.current = Date.now();
     if (jeda < JEDA_TEKAN) return;
@@ -70,6 +70,9 @@ export default function KameraWajah({ langkah, onSelesai, onBatal, saran }: Prop
     if (semua.length === langkah.length) onSelesai(semua);
     else setGambar(semua);
   };
+
+  /** Enter yang ditahan menekan tombol berulang-ulang, dan jarak pengulangannya bisa lebih lama dari JEDA_TEKAN. */
+  const tahanEnter = (e: React.KeyboardEvent) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };
 
   const arah = langkah[gambar.length];
   const Panah = { kiri: ArrowLeft, kanan: ArrowRight }[arah];
@@ -94,7 +97,7 @@ export default function KameraWajah({ langkah, onSelesai, onBatal, saran }: Prop
         </>
       )}
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
-        {!gagal && <button type="button" onClick={ambil} disabled={!siap} className={TOMBOL}>{siap ? 'Ambil gambar' : 'Membuka kamera...'}</button>}
+        {!gagal && <button type="button" onClick={ambil} onKeyDown={tahanEnter} disabled={!siap} className={TOMBOL}>{siap ? 'Ambil gambar' : 'Membuka kamera...'}</button>}
         <button type="button" onClick={onBatal} className={TOMBOL_PUTIH}>{gagal ? 'Kembali' : 'Batal'}</button>
       </div>
     </div>

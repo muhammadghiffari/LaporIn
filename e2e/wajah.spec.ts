@@ -92,6 +92,10 @@ async function kePengaturan(page: Page, akun: string) {
 }
 const mulaiWajah = (page: Page) => page.getByRole('button', { name: 'Masuk dengan wajah' }).click();
 
+/** Pembaca layar hanya mengumumkan teks yang berubah di dalam elemen yang sudah ada, jadi elemennya ditandai dulu. */
+const tandaiStatus = (page: Page) => kartu(page).getByRole('status').evaluate((e) => { e.dataset.tetap = 'ya'; });
+const statusTetap = (page: Page) => expect(kartu(page).getByRole('status')).toHaveAttribute('data-tetap', 'ya');
+
 async function periksaUkuran(page: Page, layar: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth), layar).toBeLessThanOrEqual(390);
   for (const tombol of await page.getByRole('main').getByRole('button').all()) {
@@ -154,6 +158,7 @@ test('warga setuju, mendaftar, masuk dengan wajah, orang lain ditolak, lalu meng
   await gambar(page, 'kesalahan');
   expect(await page.evaluate(() => window.kamera.diminta)).toBe(0);
 
+  await tandaiStatus(page);
   const terkirim = page.waitForRequest((r) => r.url().endsWith('/auth/face/enroll') && r.method() === 'POST');
   await setujui(page);
   await siapDiambil(page, 1);
@@ -173,6 +178,7 @@ test('warga setuju, mendaftar, masuk dengan wajah, orang lain ditolak, lalu meng
   })), isi)).toEqual(Array(3).fill(['data:image/jpeg;base64,', 640, 640]));
 
   await expect(kartu(page).getByRole('status')).toHaveText('Masuk dengan wajah aktif.', BACAAN_PERTAMA);
+  await statusTetap(page);
   const tahun = new Date().getFullYear();
   await expect(kartu(page).getByText(`${tahun}`, { exact: false }).first()).toBeVisible();
   await expect(kartu(page).getByText(`${tahun + 1}`, { exact: false })).toBeVisible();
@@ -262,6 +268,11 @@ test('ponsel 390 px dan papan ketik: mendaftar sampai aktif, tidak ada yang mele
   await page.getByLabel('Password baru (minimal 8 karakter)').fill(SANDI);
   await page.getByLabel('Ulangi password baru').fill(SANDI);
   await page.getByRole('button', { name: 'Ganti password' }).click();
+  await expect(page.getByText('Password diganti.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Aktifkan masuk dengan wajah' })).toBeVisible();
+
+  // Sesi lama berakhir, tetapi yang mengganti tetap masuk.
+  await page.reload();
   await expect(page.getByRole('button', { name: 'Aktifkan masuk dengan wajah' })).toBeVisible();
 });
 
@@ -331,6 +342,12 @@ test('klik ganda atau menahan Enter hanya mengambil satu gambar', async ({ brows
   for (let i = 0; i < 12; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(100); } // lebih dari satu detik
   await page.keyboard.up('Enter');
   await expect(page.getByText('Langkah 2 dari 3')).toBeVisible();
+
+  // Pengulangan tombol yang lambat, lebih lama dari jeda 700 ms.
+  await siapDiambil(page, 2);
+  for (let i = 0; i < 3; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(800); }
+  await page.keyboard.up('Enter');
+  await expect(page.getByText('Langkah 3 dari 3')).toBeVisible();
 });
 
 test('keadaan gagal dimuat: tanpa jawaban dan jawaban rusak dibedakan', async ({ browser }) => {
@@ -409,11 +426,13 @@ test('server menolak: teksnya tampil dan password tetap jalan', async ({ browser
     await ditahan;
     await r.fulfill({ status: 413, json: { error: terlaluBesar } });
   });
+  await tandaiStatus(page);
   await mulaiWajah(page);
   await siapDiambil(page, 1);
   await periksaUkuran(page, 'masuk, kamera');
   await ambilTiga(page);
   await expect(kartu(page).getByRole('status')).toHaveText('Memeriksa...');
+  await statusTetap(page);
   await expect(kartu(page)).toBeFocused();
   jawab();
   await expect(page.getByRole('alert').filter({ hasText: terlaluBesar })).toBeVisible();

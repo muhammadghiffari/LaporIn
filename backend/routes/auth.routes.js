@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const prisma = require('../database/prisma');
 const { rateLimit } = require('express-rate-limit');
-const { authenticate, requireRole, belumDiverifikasi, jawabanMasuk, BATAS_COBA } = require('../middleware/auth');
+const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, BATAS_COBA } = require('../middleware/auth');
 const { canAccessRtRw } = require('../utils/permissions');
 const { ADMIN, PETUGAS, wilayahWhere } = require('../services/reportAccess');
 const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
@@ -12,6 +12,7 @@ const router = express.Router();
 const RT_RW = /^RT\d{1,3}\/RW\d{1,3}$/i;
 const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
 const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true });
+const batasiGantiSandi = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true, keyGenerator: (req) => String(req.user.userId) });
 const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10 }); // setiap permintaan bisa mengirim email
 
 // Statistik warga berdasarkan jenis kelamin
@@ -809,7 +810,7 @@ router.patch('/profile', authenticate, async (req, res) => {
 });
 
 // Change password (untuk user yang sudah login)
-router.patch('/password', authenticate, async (req, res) => {
+router.patch('/password', authenticate, batasiGantiSandi, async (req, res) => {
   try {
     const userId = req.user.userId;
     const { currentPassword, newPassword } = req.body;
@@ -855,7 +856,8 @@ router.patch('/password', authenticate, async (req, res) => {
     
     res.json({
       success: true,
-      message: 'Password berhasil diubah'
+      message: 'Password berhasil diubah',
+      token: buatToken({ id: userId, passwordHash: newPasswordHash }), // token lama baru saja berhenti berlaku
     });
   } catch (error) {
     console.error('[Password Change] Error:', error);

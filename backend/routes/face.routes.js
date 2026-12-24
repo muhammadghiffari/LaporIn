@@ -14,9 +14,15 @@ const HABIS = { error: 'Waktu pemeriksaan wajah habis. Mulai lagi.' };
 const BATAS_GAGAL = { ...BATAS_COBA, skipSuccessfulRequests: true, requestWasSuccessful: (req, res) => res.statusCode < 400 || res.statusCode === 503 };
 const batasiAlamat = rateLimit({ ...BATAS_GAGAL, limit: 30 });
 // Dihitung juga untuk email tanpa akun, supaya jawabannya tidak membedakan. Kolom email paling panjang 255.
-const batasiEmail = rateLimit({
+const PER_EMAIL = {
   ...BATAS_GAGAL, limit: 5,
   keyGenerator: ({ body: { email } }) => (typeof email === 'string' ? email.toLowerCase().slice(0, 255) : 'bukan-teks'),
+};
+const batasiEmail = rateLimit(PER_EMAIL);
+// Tanpa ini 5 kali per 15 menit masih berarti 480 tebakan sehari.
+const batasiEmailSehari = rateLimit({
+  ...PER_EMAIL, limit: 20, windowMs: 24 * 60 * 60 * 1000,
+  message: { error: 'Terlalu banyak percobaan dengan wajah. Gunakan password, atau coba lagi besok.' },
 });
 const batasiMulai = rateLimit({ ...BATAS_COBA, limit: 60 });
 // Yang berhasil juga dihitung: satu akun tidak boleh memenuhi antrean atau menggusur tantangan orang lain.
@@ -78,7 +84,7 @@ router.delete('/', hanyaWarga, jalankan(async (req, res) => {
 
 router.post('/login/start', perluKunci, batasiMulai, (req, res) => res.json(buatTantangan({})));
 
-router.post('/login', perluKunci, batasiAlamat, batasiEmail, jalankan(async (req, res) => {
+router.post('/login', perluKunci, batasiAlamat, batasiEmail, batasiEmailSehari, jalankan(async (req, res) => {
   const { email, id, gambar } = req.body;
   if (typeof email !== 'string' || !email) return res.status(400).json({ error: 'Email wajib diisi' });
   const tantangan = ambilTantangan(id);

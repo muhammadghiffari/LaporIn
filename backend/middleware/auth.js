@@ -1,7 +1,11 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const prisma = require('../database/prisma');
 
-/** Token -> { userId, role, rtRw, isVerified } dari database, atau null. Peran di dalam token tidak dipercaya. */
+/** Ikut berubah saat password diganti, jadi token lama berhenti berlaku. Hash passwordnya tidak bisa dibaca dari sini. */
+const sidikSandi = ({ id, passwordHash }) => crypto.createHmac('sha256', process.env.JWT_SECRET).update(`sandi:${id}:${passwordHash}`).digest('base64url');
+
+/** Token -> { userId, role, rtRw, isVerified, sandi } dari database, atau null. Peran di dalam token tidak dipercaya. */
 async function userFromToken(token) {
   let decoded;
   try {
@@ -10,16 +14,19 @@ async function userFromToken(token) {
     return null;
   }
   const user = await prisma.user.findUnique({
-    where: { id: decoded.userId }, select: { id: true, role: true, rtRw: true, isVerified: true },
+    where: { id: decoded.userId }, select: { id: true, role: true, rtRw: true, isVerified: true, passwordHash: true },
   });
-  return user && { userId: user.id, role: user.role, rtRw: user.rtRw, isVerified: user.isVerified };
+  if (!user || decoded.sandi !== sidikSandi(user)) return null;
+  return { userId: user.id, role: user.role, rtRw: user.rtRw, isVerified: user.isVerified, sandi: decoded.sandi };
 }
 
 const belumDiverifikasi = (user) => user.role === 'warga' && !user.isVerified;
 
+const buatToken = (user) => jwt.sign({ userId: user.id, sandi: sidikSandi(user) }, process.env.JWT_SECRET, { expiresIn: '7d' });
+
 /** Jawaban yang sama untuk masuk dengan password dan dengan wajah. */
 const jawabanMasuk = (user) => ({
-  token: jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' }),
+  token: buatToken(user),
   user: { id: user.id, email: user.email, name: user.name, role: user.role, rt_rw: user.rtRw },
 });
 
@@ -53,5 +60,5 @@ const requireRole = (roles) => {
   };
 };
 
-module.exports = { authenticate, requireRole, userFromToken, belumDiverifikasi, jawabanMasuk, BATAS_COBA };
+module.exports = { authenticate, requireRole, userFromToken, sidikSandi, buatToken, belumDiverifikasi, jawabanMasuk, BATAS_COBA };
 

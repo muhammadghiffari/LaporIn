@@ -150,10 +150,14 @@ class ApiService {
   }
 
   Future<Response> changePassword(String currentPassword, String newPassword) async {
-    return await _dio.patch(ApiConfig.changePassword, data: {
+    final response = await _dio.patch(ApiConfig.changePassword, data: {
       'currentPassword': currentPassword,
       'newPassword': newPassword,
     });
+    // Token lama berakhir bersama password lama
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('token', response.data['token']);
+    return response;
   }
 }
 
