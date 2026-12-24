@@ -69,6 +69,14 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'LaporIn API is running' });
 });
 
+// Jawaban bawaan Express berisi nama berkas server bila NODE_ENV bukan production.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status ?? 500;
+  if (status >= 500) console.error('[Server] Error:', err.code ?? err.name);
+  res.status(status).json({ error: status < 500 ? 'Permintaan terlalu besar atau tidak bisa dibaca' : 'Terjadi kesalahan di server' });
+});
+
 // Persetujuan masuk dengan wajah berlaku paling lama 12 bulan
 server.on('listening', () => {
   const bersihkan = () => hapusKedaluwarsa().catch((e) => console.error('[Wajah] Gagal menghapus data lama:', e.code ?? e.name));

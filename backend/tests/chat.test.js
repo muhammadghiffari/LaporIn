@@ -3,6 +3,8 @@ const sharp = require('sharp');
 const { startFakeGroq, DRAF } = require('./helpers/fakeGroq');
 const { prisma, buatUser, buatLaporan } = require('./helpers/factory');
 const { daftarDraftLaporan } = require('../services/draftLaporan');
+const { userFromToken } = require('../middleware/auth');
+const alamat = require('../services/geocodingService');
 
 let groq, app;
 const PESAN = 'tolong buatkan laporan lampu jalan mati di gang melati contoh';
@@ -145,6 +147,92 @@ test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim la
     .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, { role: 'user', content: 'kirim laporan' }] });
   expect(body.reportCreated).toBe(true);
   expect(groq.state.diterima.filter((b) => b.includes(isi))).toEqual([]);
+});
+
+describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir', () => {
+  const RT = 'RT001/RW780';
+  const ISI = { title: 'Lampu mati', description: 'Lampu di ujung gang mati sejak kemarin', location: 'Ujung gang', category: 'infrastruktur', urgency: 'low' };
+  const JAUH = { latitude: -6.21, longitude: 106.8 }; // 1,1 km dari pusat RT
+  const formulir = (u, isi) => request(app).post('/api/reports').set('Authorization', u.auth).send(isi);
+  const ketik = (u, draf, lain) => {
+    if (draf) daftarDraftLaporan.set(u.id, { reportData: draf, expiresAt: Date.now() + 60_000 });
+    return request(app).post('/api/chat').set('Authorization', u.auth)
+      .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, { role: 'user', content: 'kirim laporan' }], ...lain });
+  };
+  const jumlah = (u) => prisma.report.count({ where: { userId: u.id } });
+  beforeAll(() => buatUser({ role: 'ketua_rt', rtRw: RT, rtRwLatitude: -6.2, rtRwLongitude: 106.8, rtRwRadius: 100 }));
+  beforeEach(() => {
+    jest.spyOn(alamat, 'reverseGeocode').mockResolvedValue('Ujung gang');
+    jest.spyOn(alamat, 'reverseGeocodeOSM').mockResolvedValue(null);
+  });
+  afterEach(() => { jest.restoreAllMocks(); delete process.env.LOCATION_STRICT_MODE; });
+
+  test('lokasi diperiksa dan disimpan, warga diberi tahu', async () => {
+    const u = await buatUser({ rtRw: RT });
+    const { body } = await ketik(u, ISI, JAUH);
+    expect(body).toMatchObject({ reportCreated: true, report: { locationMismatch: true }, reply: expect.stringContaining('di luar') });
+    expect(await prisma.report.findUnique({ where: { id: body.reportId } })).toMatchObject(JAUH);
+  });
+
+  test('mode ketat: lokasi di luar RT ditolak dengan alasannya, drafnya tetap ada', async () => {
+    process.env.LOCATION_STRICT_MODE = 'true';
+    const u = await buatUser({ rtRw: RT });
+    const { body } = await ketik(u, ISI, JAUH);
+    expect(body).toMatchObject({ reply: expect.stringContaining('di luar'), reportData: ISI });
+    expect(body.reportCreated).toBeUndefined();
+    expect([await jumlah(u), daftarDraftLaporan.has(u.id)]).toEqual([0, true]);
+    expect((await formulir(u, { ...ISI, ...JAUH })).status).toBe(400);
+  });
+
+  test('petugas yang halamannya terbuka menerima laporan itu', async () => {
+    const petugas = await buatUser({ role: 'pengurus', rtRw: RT });
+    const terkirim = [];
+    const viewer = await userFromToken(petugas.auth.split(' ')[1]);
+    jest.spyOn(app.get('io'), 'fetchSockets').mockResolvedValue([{ data: { viewer }, emit: (...a) => terkirim.push(a) }]);
+    const { body } = await ketik(await buatUser({ rtRw: RT }), ISI);
+    expect(terkirim).toEqual([['report:created', expect.objectContaining({ id: body.reportId, title: ISI.title })]]);
+  });
+
+  test('judul dan lokasi paling panjang 255 huruf, kategori asing diabaikan', async () => {
+    const u = await buatUser({ rtRw: RT });
+    expect((await ketik(u, { ...ISI, title: 'x'.repeat(256) })).body.reply).toContain('maksimal 255 huruf');
+    expect((await ketik(u, { ...ISI, location: 'x'.repeat(256) })).body.reply).toContain('maksimal 255 huruf');
+    expect(await jumlah(u)).toBe(0);
+    expect((await ketik(u, { ...ISI, category: '<b>', urgency: 'gawat' })).body.report).toMatchObject({ category: 'infrastruktur' });
+  });
+
+  test('batas 20 laporan dalam 15 menit dihitung bersama formulir', async () => {
+    const u = await buatUser({ rtRw: RT });
+    for (let i = 0; i < 20; i += 1) await formulir(u, {});
+    const r = await ketik(u, ISI);
+    expect([r.status, r.body.error]).toEqual([429, expect.stringContaining('Terlalu banyak')]);
+    expect([await jumlah(u), daftarDraftLaporan.has(u.id)]).toEqual([0, true]);
+  });
+
+  test('catatan anti-ubah cocok', async () => {
+    const u = await buatUser({ rtRw: RT });
+    const { body } = await ketik(u, ISI, JAUH);
+    const cek = await request(app).get(`/api/reports/${body.reportId}/verify`).set('Authorization', u.auth);
+    expect(cek.body).toMatchObject({ valid: true });
+  });
+
+  test('laporan yang sama dua kali di tempat yang sama ditolak, di chat dan di formulir', async () => {
+    const u = await buatUser({ rtRw: RT });
+    expect((await formulir(u, { ...ISI, ...JAUH })).status).toBe(200);
+    const kedua = await formulir(u, { ...ISI, ...JAUH });
+    expect([kedua.status, kedua.body.error]).toEqual([400, expect.stringContaining('duplikat')]);
+    expect((await ketik(u, ISI, JAUH)).body.reply).toContain('duplikat');
+    expect(await jumlah(u)).toBe(1);
+  });
+
+  test('log yang gagal sesudah laporan tersimpan tidak membuat laporan tampak gagal', async () => {
+    jest.spyOn(prisma.aiProcessingLog, 'create').mockRejectedValue(new Error('penuh'));
+    jest.spyOn(app.get('io'), 'fetchSockets').mockRejectedValue(new Error('putus'));
+    const u = await buatUser({ rtRw: RT });
+    expect((await formulir(u, ISI)).status).toBe(200);
+    expect((await ketik(u, { ...ISI, title: 'Got mampet' })).body.reportCreated).toBe(true);
+    expect(await jumlah(u)).toBe(2);
+  });
 });
 
 test('draf yang kedaluwarsa milik orang lain dihapus dari memori saat draf baru disimpan', async () => {

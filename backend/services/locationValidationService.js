@@ -1,4 +1,5 @@
 const turf = require('@turf/turf');
+const prisma = require('../database/prisma');
 
 /**
  * Validate if a report location is within RT/RW boundary
@@ -63,16 +64,9 @@ function validateLocationForRT(reportLat, reportLng, userRtRw, options = {}) {
       }
 
       const polygon = turf.polygon([polygonCoords]);
-      isValid = turf.booleanPointInPolygon(reportPoint, polygon);
-      
-      // Apply tolerance: jika di luar polygon tapi masih dalam tolerance, anggap valid
-      if (!isValid && toleranceMeters > 0) {
-        // Check distance to polygon edge (simplified: use center distance as approximation)
-        // Jika jarak ke center masih dalam radius + tolerance, anggap valid
-        const effectiveRadius = userRtRw.rtRwRadius || 500; // Fallback radius untuk tolerance
-        isValid = distance <= (effectiveRadius + toleranceMeters);
-      }
-      
+      // Negatif berarti di dalam; di luar, jaraknya dihitung dari tepi batas.
+      const jarakTepi = turf.pointToPolygonDistance(reportPoint, polygon, { units: 'meters' });
+      isValid = jarakTepi <= toleranceMeters;
       mismatch = !isValid;
       const shouldBlock = strictMode && mismatch;
 
@@ -91,7 +85,7 @@ function validateLocationForRT(reportLat, reportLng, userRtRw, options = {}) {
         mismatch,
         shouldBlock,
         method: 'polygon',
-        toleranceApplied: !isValid && toleranceMeters > 0 && distance <= (effectiveRadius + toleranceMeters)
+        toleranceApplied: isValid && jarakTepi > 0
       };
     } catch (error) {
       console.error('❌ Polygon validation error:', error.message);
@@ -139,72 +133,11 @@ function validateLocationForRT(reportLat, reportLng, userRtRw, options = {}) {
   };
 }
 
-/**
- * Calculate distance between two points in meters
- * @param {number} lat1 - Latitude point 1
- * @param {number} lng1 - Longitude point 1
- * @param {number} lat2 - Latitude point 2
- * @param {number} lng2 - Longitude point 2
- * @returns {number} Distance in meters
- */
-function calculateDistance(lat1, lng1, lat2, lng2) {
-  const point1 = turf.point([lng1, lat1]);
-  const point2 = turf.point([lng2, lat2]);
-  return turf.distance(point1, point2, { units: 'meters' });
-}
+/** Batas satu RT, dari pengurus RT itu. Admin RW bisa beralamat di RT yang sama, tetapi batasnya untuk seluruh RW. */
+const batasRt = (rtRw) => prisma.user.findFirst({
+  where: { rtRw, role: { in: ['ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'] }, rtRwLatitude: { not: null }, rtRwLongitude: { not: null } },
+  select: { rtRwLatitude: true, rtRwLongitude: true, rtRwRadius: true, rtRwPolygon: true },
+  orderBy: { role: 'asc' }, // ketua_rt lebih dulu
+});
 
-/**
- * Check if a point is within a polygon
- * @param {number} lat - Point latitude
- * @param {number} lng - Point longitude
- * @param {Array} polygonCoords - Array of {lat, lng} or [{lat, lng}, ...]
- * @returns {boolean} True if point is inside polygon
- */
-function isPointInPolygon(lat, lng, polygonCoords) {
-  try {
-    const point = turf.point([lng, lat]);
-    
-    // Convert polygon coordinates
-    const coords = polygonCoords.map(coord => [
-      coord.lng || coord.longitude,
-      coord.lat || coord.latitude
-    ]);
-    
-    // Close polygon
-    if (coords[0][0] !== coords[coords.length - 1][0] || 
-        coords[0][1] !== coords[coords.length - 1][1]) {
-      coords.push(coords[0]);
-    }
-    
-    const polygon = turf.polygon([coords]);
-    return turf.booleanPointInPolygon(point, polygon);
-  } catch (error) {
-    console.error('❌ Point in polygon check error:', error.message);
-    return false;
-  }
-}
-
-/**
- * Check if a point is within a radius
- * @param {number} lat - Point latitude
- * @param {number} lng - Point longitude
- * @param {number} centerLat - Center latitude
- * @param {number} centerLng - Center longitude
- * @param {number} radiusMeters - Radius in meters
- * @returns {Object} { within: boolean, distance: number }
- */
-function isPointInRadius(lat, lng, centerLat, centerLng, radiusMeters) {
-  const distance = calculateDistance(lat, lng, centerLat, centerLng);
-  return {
-    within: distance <= radiusMeters,
-    distance: Math.round(distance)
-  };
-}
-
-module.exports = {
-  validateLocationForRT,
-  calculateDistance,
-  isPointInPolygon,
-  isPointInRadius
-};
-
+module.exports = { validateLocationForRT, batasRt };

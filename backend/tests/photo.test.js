@@ -3,6 +3,7 @@ const sharp = require('sharp');
 const exifr = require('exifr');
 const { prisma, buatUser } = require('./helpers/factory');
 const { app } = require('../server');
+const { validatePhotoLocation } = require('../services/photoValidationService');
 
 afterAll(() => prisma.$disconnect());
 const kirim = async (imageUrl, lain = {}) => {
@@ -41,4 +42,26 @@ test('foto lebih dari 5 MB ditolak', async () => {
   const { res } = await kirim(dataUrl(Buffer.alloc(5 * 1024 * 1024 + 1, 0xff)));
   expect(res.status).toBe(400);
   expect(res.body.error).toMatch('5 MB');
+});
+
+describe('umur foto', () => {
+  const WIB = 7 * 60 * 60 * 1000;
+  /** Foto yang diambil `menit` yang lalu; jam di foto adalah jam setempat. */
+  const cek = async (menit, { zona, geser = WIB } = {}) => {
+    const jam = new Date(Date.now() - menit * 60_000 + geser).toISOString().slice(0, 19).replaceAll('-', ':').replace('T', ' ');
+    const foto = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#888' } }).withExif({
+      IFD2: { DateTimeOriginal: jam, ...(zona && { OffsetTimeOriginal: zona }) },
+      IFD3: { GPSLatitudeRef: 'S', GPSLatitude: '6/1 12/1 0/1', GPSLongitudeRef: 'E', GPSLongitude: '106/1 48/1 0/1' },
+    }).jpeg().toBuffer();
+    return validatePhotoLocation(foto, -6.2, 106.8, { maxAgeMinutes: 60, strictMode: true });
+  };
+  test('foto lama diberi tahu dan ditolak pada mode ketat, foto baru tidak', async () => {
+    expect(await cek(180)).toMatchObject({ isLocationMatch: true, isTimestampValid: false, shouldBlock: true, warning: expect.stringContaining('menit yang lalu') });
+    expect(await cek(5)).toMatchObject({ isLocationMatch: true, isTimestampValid: true, shouldBlock: false });
+  });
+  test('zona waktu di foto dipakai bila ada', async () => {
+    const WIT = { zona: '+09:00', geser: 9 * 60 * 60 * 1000 };
+    expect((await cek(5, WIT)).isTimestampValid).toBe(true);
+    expect((await cek(90, WIT)).isTimestampValid).toBe(false);
+  });
 });
