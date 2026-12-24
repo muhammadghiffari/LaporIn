@@ -1,39 +1,47 @@
+require('dotenv').config({ quiet: true });
+const readline = require('readline');
 const prisma = require('../database/prisma');
 
 /**
- * Truncate application tables while keeping AI training / log tables intact.
- * - Keeps: chatbot_conversations, chatbot_training_data, ai_processing_log, fraud_detection_logs
- * - Clears: users, reports, bantuan, report_status_history, email_verification_codes, ledger_entries, etc.
+ * Mengosongkan SEMUA tabel, juga percakapan chat, data latihan, serta catatan AI dan pemeriksaan kecurangan:
+ * tabel itu menunjuk ke akun dan laporan, jadi tidak bisa tinggal sendiri.
  */
+const TABEL = [
+  'report_status_history',
+  'bantuan',
+  'reports',
+  'email_verification_codes',
+  'ledger_entries',
+  'face_credentials',
+  'chatbot_conversations',
+  'chatbot_training_data',
+  'ai_processing_log',
+  'fraud_detection_logs',
+  'users',
+];
+
 async function main() {
-  console.log('🔄 Clearing application data (AI training tables preserved)...');
-
-  const tables = [
-    'report_status_history',
-    'bantuan',
-    'reports',
-    'email_verification_codes',
-    'ledger_entries',
-    'users'
-  ];
-
-  const truncateSql = `
-    TRUNCATE TABLE
-      ${tables.join(',\n      ')}
-    RESTART IDENTITY CASCADE;
-  `;
-
-  await prisma.$executeRawUnsafe(truncateSql);
-
-  console.log('✅ Done! Application data cleared, AI-related tables untouched.');
+  const { hostname, pathname } = new URL(process.env.DATABASE_URL);
+  console.log(`Semua isi tabel ini akan dihapus dan tidak bisa dikembalikan: ${TABEL.join(', ')}.`);
+  console.log(`Database: ${pathname.slice(1)} di ${hostname}`);
+  process.stdout.write(`Ketik "${hostname}" untuk menghapus: `);
+  const { value: jawaban } = await readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]().next();
+  if (jawaban?.trim() !== hostname) {
+    console.log('\nDibatalkan. Tidak ada yang dihapus.');
+    process.exitCode = 1;
+    return;
+  }
+  // Tanpa CASCADE: tabel baru yang belum tertulis di atas membuat perintah ini gagal, bukan ikut terhapus diam-diam.
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${TABEL.join(', ')} RESTART IDENTITY`);
+  console.log('Selesai. Semua tabel di atas sekarang kosong.');
 }
 
 main()
   .catch((err) => {
-    console.error('❌ Failed to clear data:', err);
-    process.exit(1);
+    console.error('Gagal menghapus data:', err.code ?? err.name);
+    process.exitCode = 1;
   })
-  .finally(async () => {
-    await prisma.$disconnect();
+  .finally(() => {
+    process.stdin.destroy();
+    return prisma.$disconnect();
   });
-

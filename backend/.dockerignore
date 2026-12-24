@@ -1,8 +1,8 @@
 node_modules
 npm-debug.log
-.env
-.env.local
-.env.*.local
+.env*
+.local-db
+generated
 uploads
 *.log
 .DS_Store
