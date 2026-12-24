@@ -22,6 +22,12 @@ Pemeriksaan penuh terakhir sesudah tinjauan atas perbaikan audit ([AUDIT.md](AUD
 Belum terjelaskan: satu layar kesalahan di halaman pengaturan petugas pada satu test awal. Dimuat 40 kali lagi, tidak muncul.
 ~~Belum diperbaiki: dua admin yang mengubah akun yang sama pada saat bersamaan bisa saling menimpa perubahan peran.~~ Sudah diperbaiki: yang kedua ditolak dengan pesan.
 
+## Pemeriksaan akhir, 25 Desember 2026
+
+Dari clone baru di Linux (WSL, Node 22) pada `dad0429`, dengan semua langkah dari `ci.yml`: data pribadi bersih, lint dan tipe tanpa kesalahan,
+293 dari 293 test backend, kontrak terkompilasi, dan 26 dari 26 test browser. CI di GitHub sendiri belum pernah jalan.
+Percobaan pertama menemukan satu kesalahan yang tidak terlihat di Windows: kamera masih menyala sesaat sesudah halaman ditinggalkan. Sudah diperbaiki.
+
 ## Rencana pertama
 
 Angka di tabel ini dari saat itu; yang terbaru ada di atas.
