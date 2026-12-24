@@ -1,5 +1,5 @@
 const WAJIB = ['DATABASE_URL', 'JWT_SECRET', 'LEDGER_SECRET'];
-const KUNCI = ['JWT_SECRET', 'LEDGER_SECRET'];
+const KUNCI = ['JWT_SECRET', 'LEDGER_SECRET', 'FACE_SECRET']; // FACE_SECRET boleh kosong
 const NILAI_CONTOH = /ganti|change|default|example|your[-_]|secret[-_]?key/i;
 
 /** Aplikasi tidak boleh hidup dengan rahasia kosong, pendek, atau nilai contoh. */

@@ -17,6 +17,17 @@ async function userFromToken(token) {
 
 const belumDiverifikasi = (user) => user.role === 'warga' && !user.isVerified;
 
+/** Jawaban yang sama untuk masuk dengan password dan dengan wajah. */
+const jawabanMasuk = (user) => ({
+  token: jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' }),
+  user: { id: user.id, email: user.email, name: user.name, role: user.role, rt_rw: user.rtRw },
+});
+
+const BATAS_COBA = {
+  windowMs: 15 * 60 * 1000, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' },
+};
+
 const authenticate = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];
@@ -42,5 +53,5 @@ const requireRole = (roles) => {
   };
 };
 
-module.exports = { authenticate, requireRole, userFromToken, belumDiverifikasi };
+module.exports = { authenticate, requireRole, userFromToken, belumDiverifikasi, jawabanMasuk, BATAS_COBA };
 

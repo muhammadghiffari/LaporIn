@@ -40,6 +40,7 @@ async function seed(password) {
       ...(akun.role === 'ketua_rt' && { rtRwLatitude: PUSAT.lat + i * 0.001, rtRwLongitude: PUSAT.lng, rtRwRadius: 300 }),
     };
     users[akun.email] = await prisma.user.upsert({ where: { email: akun.email }, update: { passwordHash }, create: data });
+    await prisma.faceCredential.deleteMany({ where: { userId: users[akun.email].id } });
   }
   if (await prisma.report.count()) return { users, laporan: 0 };
   for (const [i, [title, description, location, category, urgency, langkah]] of LAPORAN.entries()) {

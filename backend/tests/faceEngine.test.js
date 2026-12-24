@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { Worker } = require('worker_threads');
 const sharp = require('sharp');
 const { bacaWajah, GagalWajah, jarak, BATAS_COCOK, tutup } = require('../services/faceEngine');
 
@@ -50,9 +51,11 @@ const denganSatu = (gambar) => [gambar, ...foto('a-kiri', 'a-kanan')];
 test.each([
   ['jumlah foto salah', foto('a-depan', 'a-kiri')],
   ['bukan daftar', 'a-depan'],
+  ['bukan teks', denganSatu({ toString: 'x' })],
   ['bukan data URL', denganSatu('https://example.com/foto.jpg')],
   ['teks yang mengaku JPEG', denganSatu(dataUrl(Buffer.from('bukan gambar')))],
   ['SVG', denganSatu(dataUrl(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>'), 'image/svg+xml'))],
+  ['SVG yang mengaku JPEG', denganSatu(dataUrl(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')))],
   ['lebih dari 400 KB', denganSatu(dataUrl(Buffer.concat([berkas('a-depan'), Buffer.alloc(400 * 1024)])))],
 ])('gambar rusak: %s', (_, gambar) => rusak(gambar));
 
@@ -66,17 +69,22 @@ test('antrean penuh ditolak dan server tetap menjawab', async () => {
   await bacaA();
   let lalu = Date.now();
   let telat = 0;
-  const detak = setInterval(() => {
+  let detakan = 0;
+  const ukur = () => {
     telat = Math.max(telat, Date.now() - lalu - 20);
     lalu = Date.now();
-  }, 20);
+    detakan += 1;
+  };
+  const detak = setInterval(ukur, 20);
   const hasil = await Promise.allSettled(Array.from({ length: 11 }, bacaA));
   clearInterval(detak);
+  ukur(); // tanpa ini, server yang macet sampai akhir tidak terukur
   const gagal = hasil.filter((h) => h.status === 'rejected');
   expect(gagal.length).toBeGreaterThanOrEqual(1);
   expect(gagal.map((h) => h.reason.kode)).toEqual(gagal.map(() => 'SIBUK'));
   expect(gagal.length).toBeLessThan(11);
   expect(telat).toBeLessThan(200);
+  expect(detakan).toBeGreaterThan(10);
 });
 
 test('setelah pekerja mati, bacaan berikutnya memakai pekerja baru', async () => {
@@ -93,4 +101,42 @@ test('pekerja yang berhenti karena kesalahan menjawab SIBUK lalu diganti', async
   expect(catat).toHaveBeenCalled();
   catat.mockRestore();
   expect((await bacaA()).angka).toHaveLength(128);
+});
+
+test('bacaan yang macet 30 detik menghentikan pekerja, menunggu giliran tidak dihitung', async () => {
+  await bacaA();
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
+  try {
+    const [pertama, kedua] = [bacaA(), bacaA()];
+    jest.advanceTimersByTime(20000);
+    await pertama;
+    jest.advanceTimersByTime(20000);
+    expect((await kedua).angka).toHaveLength(128);
+
+    const macet = tolak(bacaA(), 'SIBUK');
+    jest.advanceTimersByTime(30000);
+    await macet;
+  } finally {
+    jest.useRealTimers();
+  }
+  expect((await bacaA()).angka).toHaveLength(128);
+});
+
+test('tanpa wasm pekerja berhenti, tidak memakai cara lain yang lambat', async () => {
+  const utas = new Worker(`
+    require('sharp');
+    const { tf } = require('@vladmandic/face-api/dist/face-api.node-wasm.js');
+    const mesin = tf.engine();
+    const asli = mesin.setBackend;
+    mesin.setBackend = async () => { await asli.call(mesin, 'cpu'); return false; };
+    require(${JSON.stringify(require.resolve('../services/faceWorker'))});
+  `, { eval: true });
+  const hasil = await new Promise((selesai) => {
+    utas.once('error', selesai);
+    utas.once('message', selesai);
+    setTimeout(() => selesai({ message: 'pekerja tetap jalan' }), 15000).unref();
+    utas.postMessage({ id: 1, berkas: [berkas('kosong')], langkah: ['depan'] });
+  });
+  await utas.terminate();
+  expect(hasil.message).toMatch('wasm');
 });

@@ -12,6 +12,7 @@
     "secrets": "node scripts/make-env.js",
     "db": "node scripts/local-db.js",
     "seed": "node scripts/seed.js",
+    "wajah:ukur": "node scripts/ukur-wajah.js",
     "dev": "nodemon server.js",
     "start": "node server.js",
     "test": "jest",

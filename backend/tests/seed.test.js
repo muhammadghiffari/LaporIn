@@ -17,10 +17,13 @@ test('data demo: hanya @example.com, bisa masuk, dan laporannya terverifikasi', 
   expect(cek).toMatchObject({ valid: true });
 });
 
-test('dijalankan lagi: kata sandi diganti, laporan tidak dobel', async () => {
+test('dijalankan lagi: kata sandi diganti, data wajah dihapus, laporan tidak dobel', async () => {
   const sebelum = await prisma.report.count();
+  const { id: userId } = await prisma.user.findUnique({ where: { email: 'warga1@example.com' } });
+  await prisma.faceCredential.create({ data: { userId, data: Buffer.from('x'), consentAt: new Date(), consentVersion: 'x', expiresAt: new Date(Date.now() + 864e5) } });
   await seed('sandi-kedua');
   expect((await masuk('warga1@example.com', 'sandi-pertama')).status).toBe(401);
   expect((await masuk('warga1@example.com', 'sandi-kedua')).status).toBe(200);
   expect(await prisma.report.count()).toBe(sebelum);
+  expect(await prisma.faceCredential.count({ where: { userId } })).toBe(0);
 });

@@ -1,23 +1,18 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const prisma = require('../database/prisma');
 const { rateLimit } = require('express-rate-limit');
-const { authenticate, requireRole, belumDiverifikasi } = require('../middleware/auth');
+const { authenticate, requireRole, belumDiverifikasi, jawabanMasuk, BATAS_COBA } = require('../middleware/auth');
 const { canAccessRtRw } = require('../utils/permissions');
-const { PETUGAS, wilayahWhere } = require('../services/reportAccess');
+const { ADMIN, PETUGAS, wilayahWhere } = require('../services/reportAccess');
 const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
 
 const router = express.Router();
-const BATAS = {
-  windowMs: 15 * 60 * 1000, standardHeaders: true, legacyHeaders: false,
-  message: { error: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' },
-};
 /** Format tetap: nilai ini dipakai mencari wilayah, jadi `%` atau `_` tidak boleh lolos. */
 const RT_RW = /^RT\d{1,3}\/RW\d{1,3}$/i;
 const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
-const batasiPercobaan = rateLimit({ ...BATAS, limit: 30, skipSuccessfulRequests: true });
-const batasiKode = rateLimit({ ...BATAS, limit: 10 }); // setiap permintaan bisa mengirim email
+const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true });
+const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10 }); // setiap permintaan bisa mengirim email
 
 // Statistik warga berdasarkan jenis kelamin
 router.get('/stats/warga', authenticate, requireRole(PETUGAS), async (req, res) => {
@@ -287,10 +282,7 @@ router.post('/login', batasiPercobaan, async (req, res) => {
         isVerified: false,
       });
     }
-    res.json({
-      token: jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' }),
-      user: { id: user.id, email: user.email, name: user.name, role: user.role, rt_rw: user.rtRw },
-    });
+    res.json(jawabanMasuk(user));
   } catch (error) {
     console.error('[Login] Error:', error.message);
     res.status(500).json({ error: 'Gagal masuk' });
@@ -369,6 +361,11 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
       }
     }
     
+    // Tanpa ini admin bisa diturunkan dulu, lalu dihapus
+    if (ADMIN.includes(userTarget.role) && role !== userTarget.role) {
+      return res.status(403).json({ error: 'Peran admin tidak dapat diubah' });
+    }
+
     // Cek apakah email sudah digunakan user lain
     if (email !== userTarget.email) {
       const emailExists = await prisma.user.findUnique({
@@ -388,7 +385,7 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     }
     
     // Update user
-    const updatedUser = await prisma.user.update({
+    const [updatedUser] = await prisma.$transaction([prisma.user.update({
       where: { id: parseInt(id) },
       data: {
         name,
@@ -407,7 +404,9 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
         isVerified: true,
         createdAt: true,
       }
-    });
+    }),
+    // Masuk dengan wajah hanya untuk warga
+    prisma.faceCredential.deleteMany({ where: { userId: parseInt(id), user: { role: { not: 'warga' } } } })]);
     
     console.log(`[User Update] User ${editorId} (${editorRole}) updated user ${updatedUser.id} (${role})`);
     
@@ -435,6 +434,8 @@ router.delete('/users/:id', authenticate, async (req, res) => {
   try {
     const target = await prisma.user.findUnique({ where: { id: parseInt(req.params.id) }, select: { id: true, role: true, rtRw: true } });
     if (!target) return res.status(404).json({ error: 'User tidak ditemukan' });
+    if (target.id === req.user.userId) return res.status(403).json({ error: 'Akun sendiri tidak dapat dihapus' });
+    if (ADMIN.includes(target.role)) return res.status(403).json({ error: 'Akun admin tidak dapat dihapus' });
     // Aturan yang sama dengan membuat akun: hanya peran di bawahnya, di wilayahnya sendiri.
     if (!canCreateRole(req.user.role, target.role) || !validateRtRwBoundary(req.user.role, req.user.rtRw, target.rtRw).valid) {
       return res.status(403).json({ error: 'Insufficient permissions' });
@@ -837,13 +838,11 @@ router.patch('/password', authenticate, async (req, res) => {
     // Hash new password
     const newPasswordHash = await bcrypt.hash(newPassword, 10);
     
-    // Update password
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        passwordHash: newPasswordHash,
-      }
-    });
+    // Update password. Wajah ikut dihapus: bisa jadi didaftarkan orang yang tahu password lama.
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: userId }, data: { passwordHash: newPasswordHash } }),
+      prisma.faceCredential.deleteMany({ where: { userId } }),
+    ]);
     
     console.log(`[Password Change] User ${userId} changed password`);
     

@@ -40,8 +40,22 @@ model User {
   bantuan              Bantuan[]
   chatbotConversations ChatbotConversation[]
   emailVerificationCodes EmailVerificationCode[]
+  faceCredential       FaceCredential?
 
   @@map("users")
+}
+
+// Masuk dengan wajah: hanya 128 angka terenkripsi dan persetujuannya, tidak pernah foto
+model FaceCredential {
+  userId         Int      @id @map("user_id")
+  data           Bytes
+  consentAt      DateTime @map("consent_at")
+  consentVersion String   @map("consent_version") @db.VarChar(20)
+  expiresAt      DateTime @map("expires_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("face_credentials")
 }
 
 model Report {
