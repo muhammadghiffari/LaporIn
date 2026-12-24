@@ -16,6 +16,8 @@ interface AuthState {
   isAuthenticated: boolean;
   hasCheckedAuth: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  /** `id` berasal dari `/auth/face/login/start`, gambarnya sesuai urutan langkah dari sana. */
+  loginWajah: (email: string, id: string, gambar: string[]) => Promise<{ success: boolean; error?: string }>;
   /** Hanya mendaftarkan. Akun baru bisa masuk setelah diverifikasi pengurus. */
   register: (userData: {
     email: string;
@@ -28,6 +30,18 @@ interface AuthState {
   checkAuth: () => void;
 }
 
+async function masuk(alamat: string, isi: object, cadangan: string) {
+  try {
+    const { data } = await api.post(alamat, isi);
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    useAuthStore.setState({ user: data.user, token: data.token, isAuthenticated: true, hasCheckedAuth: true });
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: pesanError(error, cadangan) };
+  }
+}
+
 const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
@@ -36,24 +50,8 @@ const useAuthStore = create<AuthState>()(
       isAuthenticated: false,
       hasCheckedAuth: false,
 
-      login: async (email: string, password: string) => {
-        try {
-          const { data } = await api.post('/auth/login', { email, password });
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('token', data.token);
-            localStorage.setItem('user', JSON.stringify(data.user));
-          }
-          set({ 
-            user: data.user, 
-            token: data.token, 
-            isAuthenticated: true, 
-            hasCheckedAuth: true 
-          });
-          return { success: true };
-        } catch (error) {
-          return { success: false, error: pesanError(error, 'Email atau password salah.') };
-        }
-      },
+      login: (email, password) => masuk('/auth/login', { email, password }, 'Email atau password salah.'),
+      loginWajah: (email, id, gambar) => masuk('/auth/face/login', { email, id, gambar }, 'Masuk dengan wajah gagal. Gunakan password.'),
 
       register: async (userData) => {
         try {

@@ -4,23 +4,10 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import useAuthStore from '@/store/authStore';
 import Layout from '@/components/Layout';
+import MasukWajah from '@/components/MasukWajah';
+import { INPUT, KARTU, Kabar, TOMBOL, type Pesan } from '@/components/formulir';
 import api, { pesanError } from '@/lib/api';
 import { getRoleLabel } from '@/lib/permissions';
-
-const INPUT = 'w-full px-4 py-3 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-gray-900';
-const TOMBOL = 'w-full sm:w-auto py-3 px-6 bg-blue-700 text-white rounded-xl hover:bg-blue-800 disabled:opacity-60 font-semibold focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500';
-const KARTU = 'bg-white rounded-2xl shadow-sm border border-gray-200 p-6 space-y-5';
-
-type Pesan = { baik: boolean; teks: string } | null;
-
-function Kabar({ pesan }: { pesan: Pesan }) {
-  if (!pesan) return null;
-  return (
-    <p role={pesan.baik ? 'status' : 'alert'} className={`px-4 py-3 rounded-lg ${pesan.baik ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
-      {pesan.teks}
-    </p>
-  );
-}
 
 export default function PengaturanPage() {
   const { user, isAuthenticated, hasCheckedAuth, checkAuth } = useAuthStore();
@@ -30,6 +17,7 @@ export default function PengaturanPage() {
   const [sandi, setSandi] = useState({ currentPassword: '', newPassword: '', ulangi: '' });
   const [hasilSandi, setHasilSandi] = useState<Pesan>(null);
   const [saving, setSaving] = useState(false);
+  const [versiSandi, setVersiSandi] = useState(0);
 
   useEffect(() => { checkAuth(); }, [checkAuth]);
   useEffect(() => { if (hasCheckedAuth && !isAuthenticated) router.push('/login'); }, [hasCheckedAuth, isAuthenticated, router]);
@@ -61,6 +49,7 @@ export default function PengaturanPage() {
       await api.patch('/auth/password', isi);
       setSandi({ currentPassword: '', newPassword: '', ulangi: '' });
       setHasilSandi({ baik: true, teks: 'Password diganti.' });
+      setVersiSandi(versiSandi + 1); // server menghapus data wajah, jadi keadaannya dibaca lagi
     } catch (err) {
       setHasilSandi({ baik: false, teks: pesanError(err, 'Password gagal diganti.') });
     } finally {
@@ -107,6 +96,8 @@ export default function PengaturanPage() {
           ))}
           <button type="submit" disabled={saving} className={TOMBOL}>Ganti password</button>
         </form>
+
+        {user.role === 'warga' && <MasukWajah key={versiSandi} />}
       </div>
     </Layout>
   );
