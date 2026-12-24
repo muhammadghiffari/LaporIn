@@ -204,6 +204,8 @@ cabang `final/safe-demo` di komputer ini:
    Database baru: buka alamat web, masuk sebagai `admin@example.com` dengan kata sandi dari nomor 4, lalu ganti di **Pengaturan**.
    Akun contoh lain masih memakai kata sandi lama itu. Ganti juga, atau hapus akunnya di halaman **Pengguna**, sebelum warga sungguhan memakai aplikasi.
 9. **Server lama:** hapus folder `uploads/faces` bila masih ada. Isinya foto wajah pengguna.
+10. **Bila web versi lama pernah online:** versi lama memakai Next.js 16.0.3, yang punya celah untuk menjalankan kode di server web.
+    Buat kunci dan kata sandi baru untuk semua rahasia yang tersimpan di hosting **web** itu, lalu hapus yang lama. Versi baru sudah aman dari celah ini.
 
 Laporan dari sebelum versi ini tidak punya catatan anti-ubah dan tampil "belum tercatat". Itu benar.
 
