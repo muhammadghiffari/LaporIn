@@ -190,7 +190,7 @@ cabang `final/safe-demo` di komputer ini:
    ```
    Perintah ini hanya mengubah akun warga yang tidak mendapat hak baru karenanya. Akun lain ditampilkan sebagai nomor, peran, dan RT/RW.
    Simpan daftar itu. Halaman **Pengguna** tidak menampilkan nomornya, jadi sesudah nomor 8 cari akunnya begini: pilih perannya di
-   saringan peran, lalu cari tulisan lama yang sama di kolom **RT/RW**. Bila ada beberapa yang sama, periksa semuanya.
+   saringan peran, lalu cari tulisan lama yang sama di kolom **RT/RW**. Bila ada beberapa yang sama, periksa semuanya. Daftarnya terbagi beberapa halaman: buka semua halaman.
    Bila wilayahnya memang benar, buka **Edit**, lalu simpan. Bila ditolak dengan pesan "RT/RW harus berformat RT001/RW001", tulis dulu
    RT/RW-nya dalam bentuk `RT001/RW005`, lalu simpan lagi.
    Bila menyimpan, RT/RW-nya ditulis dalam bentuk baru dan pemiliknya mendapat hak di wilayah itu.
