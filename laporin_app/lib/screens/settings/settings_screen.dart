@@ -281,13 +281,8 @@ class SettingsScreen extends ConsumerWidget {
                 );
 
                 if (confirm == true) {
+                  // main.dart membuka halaman masuk
                   await ref.read(authProvider.notifier).logout();
-                  if (context.mounted) {
-                    Navigator.of(context).pushNamedAndRemoveUntil(
-                      '/login',
-                      (route) => false,
-                    );
-                  }
                 }
               },
               icon: const Icon(Icons.logout),

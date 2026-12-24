@@ -120,7 +120,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   TextFormField(
                     controller: _rtRwController,
                     decoration: const InputDecoration(
-                      labelText: 'RT/RW (contoh: 05/02)',
+                      labelText: 'RT/RW (contoh: RT001/RW005)',
                       prefixIcon: Icon(Icons.home),
                     ),
                     validator: (value) =>

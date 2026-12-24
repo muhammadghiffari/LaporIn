@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'screens/splash/splash_screen.dart';
+import 'screens/auth/login_screen.dart';
 import 'providers/auth_provider.dart';
+import 'providers/report_provider.dart';
 import 'providers/theme_provider.dart';
 import 'package:flutter/services.dart';
+
+final _navigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,8 +28,19 @@ class LaporInApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeState = ref.watch(themeProvider);
+
+    // Keluar atau sesi berakhir: buang laporan yang sudah dimuat dan tutup semua halaman
+    ref.listen<AuthState>(authProvider, (previous, next) {
+      if (previous?.isAuthenticated != true || next.isAuthenticated) return;
+      ref.invalidate(reportProvider);
+      _navigatorKey.currentState?.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (route) => false,
+      );
+    });
     
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'LaporIn',
       debugShowCheckedModeBanner: false,
       themeMode: themeState.themeMode,

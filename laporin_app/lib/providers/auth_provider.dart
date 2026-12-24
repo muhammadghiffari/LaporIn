@@ -41,6 +41,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   bool _isLoadingFromStorage = true;
 
   AuthNotifier() : super(AuthState()) {
+    _apiService.onSessionEnded = clearAuth;
     // Load auth asynchronously
     _loadAuthFromStorage().catchError((error) {
       // Ensure state is set even on error
@@ -172,12 +173,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = state.copyWith(user: updatedUser);
   }
 
-  Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('token');
-    await prefs.remove('user');
-    state = AuthState();
-  }
+  Future<void> logout() => clearAuth();
 }
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {

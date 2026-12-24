@@ -65,7 +65,7 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
 
       // Convert to base64
       final bytes = await _imageFile!.readAsBytes();
-      _imageBase64 = base64Encode(bytes);
+      _imageBase64 = 'data:image/jpeg;base64,${base64Encode(bytes)}';
     }
   }
 

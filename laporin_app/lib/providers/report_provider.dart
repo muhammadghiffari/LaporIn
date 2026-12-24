@@ -65,6 +65,8 @@ class ReportNotifier extends StateNotifier<ReportState> {
       };
 
       final response = await _apiService.getReports(queryParams: queryParams);
+      // Provider ini diganti saat keluar: jawaban untuk akun lama dibuang
+      if (!mounted) return;
       
       List<Report> reports = [];
       int total = 0;
@@ -104,6 +106,7 @@ class ReportNotifier extends StateNotifier<ReportState> {
         total: total,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         error: e.toString(),
@@ -116,6 +119,7 @@ class ReportNotifier extends StateNotifier<ReportState> {
 
     try {
       final response = await _apiService.createReport(data);
+      if (!mounted) return true;
       final responseData = response.data is Map 
           ? Map<String, dynamic>.from(response.data as Map) 
           : <String, dynamic>{};
@@ -135,6 +139,7 @@ class ReportNotifier extends StateNotifier<ReportState> {
 
       return true;
     } catch (e) {
+      if (!mounted) return false;
       state = state.copyWith(
         isLoading: false,
         error: e.toString(),
@@ -151,6 +156,7 @@ class ReportNotifier extends StateNotifier<ReportState> {
   Future<bool> updateReportStatus(int id, String status, {String? notes}) async {
     try {
       await _apiService.updateReportStatus(id, status, notes: notes);
+      if (!mounted) return true;
       
       state = state.copyWith(
         reports: state.reports.map((report) {
@@ -183,6 +189,7 @@ class ReportNotifier extends StateNotifier<ReportState> {
 
       return true;
     } catch (e) {
+      if (!mounted) return false;
       state = state.copyWith(error: e.toString());
       return false;
     }

@@ -5,6 +5,9 @@ import '../config/api_config.dart';
 class ApiService {
   late Dio _dio;
   static final ApiService _instance = ApiService._internal();
+
+  /// Dipanggil saat server menolak token yang sedang dipakai.
+  Future<void> Function()? onSessionEnded;
   
   factory ApiService() => _instance;
   
@@ -30,11 +33,13 @@ class ApiService {
       },
       onError: (error, handler) async {
         if (error.response?.statusCode == 401) {
-          // Token expired, clear auth
+          // Bukan untuk masuk yang gagal (tanpa token) atau jawaban untuk token lama
           final prefs = await SharedPreferences.getInstance();
-          await prefs.remove('token');
-          await prefs.remove('user');
-          // Navigate to login (handled by app)
+          final token = prefs.getString('token');
+          if (token != null &&
+              error.requestOptions.headers['Authorization'] == 'Bearer $token') {
+            await onSessionEnded?.call();
+          }
         }
         return handler.next(error);
       },
