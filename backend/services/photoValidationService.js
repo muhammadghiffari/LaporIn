@@ -35,7 +35,7 @@ async function extractPhotoMetadata(imageData) {
       gps: true,
       exif: true,
       ifd0: true,
-      translateKeys: false
+      reviveValues: false // jam di foto adalah jam setempat; zonanya dibaca di bawah
     });
 
     if (!exifData) {
@@ -51,21 +51,18 @@ async function extractPhotoMetadata(imageData) {
     let lng = null;
     let timestamp = null;
 
-    if (exifData.GPSLatitude && exifData.GPSLongitude) {
-      lat = exifData.GPSLatitude;
-      lng = exifData.GPSLongitude;
-    } else if (exifData.latitude && exifData.longitude) {
+    // GPSLatitude dari EXIF adalah [derajat, menit, detik]; latitude sudah berupa angka
+    if (exifData.latitude && exifData.longitude) {
       lat = exifData.latitude;
       lng = exifData.longitude;
     }
 
-    // Extract timestamp
-    if (exifData.DateTimeOriginal) {
-      timestamp = new Date(exifData.DateTimeOriginal);
-    } else if (exifData.DateTime) {
-      timestamp = new Date(exifData.DateTime);
-    } else if (exifData.CreateDate) {
-      timestamp = new Date(exifData.CreateDate);
+    const jam = /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/.exec(exifData.DateTimeOriginal ?? exifData.CreateDate ?? exifData.ModifyDate);
+    if (jam) {
+      // Tanpa zona dianggap WIB: untuk WITA dan WIT fotonya lalu tampak lebih baru, tidak pernah lebih lama.
+      const zona = /^[+-]\d\d:\d\d$/.test(exifData.OffsetTimeOriginal) ? exifData.OffsetTimeOriginal : '+07:00';
+      const waktu = new Date(`${jam[1]}-${jam[2]}-${jam[3]}T${jam[4]}${zona}`);
+      if (!isNaN(waktu)) timestamp = waktu;
     }
 
     return {

@@ -6,6 +6,8 @@ const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, B
 const { canAccessRtRw, rapikanRtRw } = require('../utils/permissions');
 const { ADMIN, PETUGAS, wilayahWhere } = require('../services/reportAccess');
 const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
+const { akunBeremail, cariAkun } = require('../utils/email');
+const { deretWaktu } = require('../utils/deretWaktu');
 
 const router = express.Router();
 const AKUN_BERUBAH = { error: 'Akun ini baru saja diubah orang lain. Tutup formulir ini, lalu buka lagi.' };
@@ -80,33 +82,10 @@ router.get('/stats/warga', authenticate, requireRole(PETUGAS), async (req, res) 
       },
       select: {
         createdAt: true
-      },
-      orderBy: {
-        createdAt: 'asc'
       }
     });
     
-    // Group by period
-    const growthMap = {};
-    growthUsers.forEach(user => {
-      let key = '';
-      const date = new Date(user.createdAt);
-      if (period === 'day') {
-        key = date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-      } else if (period === 'week') {
-        const week = Math.ceil(date.getDate() / 7);
-        key = `${week.toString().padStart(2, '0')}/${date.getFullYear()}`;
-      } else { // month
-        key = date.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
-      }
-      growthMap[key] = (growthMap[key] || 0) + 1;
-    });
-    
-    const dataPertumbuhan = Object.entries(growthMap).map(([label, count]) => ({
-      label,
-      date_key: label, // Simplified
-      count: Number(count)
-    })).sort((a, b) => a.label.localeCompare(b.label));
+    const dataPertumbuhan = deretWaktu(growthUsers, period, 'en-GB');
     
     const jumlahLaki = genderCounts.laki_laki;
     const jumlahPerempuan = genderCounts.perempuan;
@@ -169,11 +148,7 @@ router.post('/users', authenticate, async (req, res) => {
     }
     
     // Cek apakah email sudah terdaftar
-    const userTerdaftar = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true }
-    });
-    if (userTerdaftar) {
+    if ((await akunBeremail(email)).length) {
       return res.status(400).json({ error: 'Email sudah terdaftar' });
     }
     
@@ -186,7 +161,7 @@ router.post('/users', authenticate, async (req, res) => {
     // Buat user baru dengan createdBy dan auto-verification
     const userBaru = await prisma.user.create({
       data: {
-        email,
+        email: email.toLowerCase(),
         passwordHash: hashPassword,
         name,
         role,
@@ -245,14 +220,14 @@ router.post('/register', batasiPercobaan, async (req, res) => {
     }
     const rtRw = rt_rw ? rapikanRtRw(rt_rw) : null;
     if (rt_rw && !rtRw) return res.status(400).json(SALAH_RT_RW);
-    if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+    if ((await akunBeremail(email)).length) {
       return res.status(400).json({ error: 'Email sudah terdaftar' });
     }
 
     // Mendaftar sendiri selalu menjadi warga. Peran lain dibuat petugas lewat POST /users.
     const user = await prisma.user.create({
       data: {
-        email, name, role: 'warga', passwordHash: await bcrypt.hash(password, 10),
+        email: email.toLowerCase(), name, role: 'warga', passwordHash: await bcrypt.hash(password, 10),
         rtRw, jenisKelamin: jenis_kelamin || null, isVerified: false,
       },
     });
@@ -273,7 +248,7 @@ router.post('/login', batasiPercobaan, async (req, res) => {
     if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
       return res.status(400).json({ error: 'Email dan password wajib diisi' });
     }
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await cariAkun(email);
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
@@ -333,9 +308,9 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
   try {
     const { role: editorRole, userId: editorId } = req.user;
     const { id } = req.params;
-    const { name, email, role, role_awal, rt_rw, jenis_kelamin } = req.body;
+    const { name, role, role_awal, rt_rw, jenis_kelamin } = req.body;
     
-    if (!name || !email || !role) {
+    if (!name || !req.body.email || !role) {
       return res.status(400).json({ error: 'Nama, email, dan role wajib diisi' });
     }
     const rtRw = rt_rw ? rapikanRtRw(rt_rw) : null;
@@ -351,6 +326,9 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
       return res.status(404).json({ error: 'User tidak ditemukan' });
     }
     
+    // Ejaan lama yang tidak diubah tetap disimpan apa adanya
+    const email = req.body.email === userTarget.email ? userTarget.email : req.body.email.toLowerCase();
+
     // Formulirnya dibuka sebelum admin lain mengubah peran ini
     if (role_awal !== undefined && role_awal !== userTarget.role) return res.status(409).json(AKUN_BERUBAH);
 
@@ -378,11 +356,7 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
 
     // Cek apakah email sudah digunakan user lain
     if (email !== userTarget.email) {
-      const emailExists = await prisma.user.findUnique({
-        where: { email },
-        select: { id: true }
-      });
-      if (emailExists && emailExists.id !== parseInt(id)) {
+      if ((await akunBeremail(email)).some((a) => a.id !== userTarget.id)) {
         return res.status(400).json({ error: 'Email sudah digunakan oleh user lain' });
       }
     }

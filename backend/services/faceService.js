@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const prisma = require('../database/prisma');
+const { cariAkun } = require('../utils/email');
 const { jarak, BATAS_COCOK } = require('./faceEngine');
 
 const PERSETUJUAN = {
@@ -82,8 +83,9 @@ function simpanWajah({ userId, passwordHash, disetujui }, angka) {
 /** Akun yang cocok, atau null tanpa alasan supaya keberadaan akun tidak bocor. */
 async function cariPemilik(email, angka) {
   await hapusKedaluwarsa();
+  const akun = await cariAkun(email);
   const baris = await prisma.faceCredential.findFirst({
-    where: { user: { email, role: 'warga', isVerified: true } }, include: { user: true },
+    where: { userId: akun?.id ?? -1, user: { role: 'warga', isVerified: true } }, include: { user: true },
   });
   const tersimpan = baris && bukaAngka(baris.data, baris.userId);
   return tersimpan && jarak(tersimpan, angka) <= BATAS_COCOK ? baris.user : null;

@@ -1,23 +1,20 @@
 const express = require('express');
 const prisma = require('../database/prisma');
-const { authenticate, requireRole, batasiAkun, SEHARI } = require('../middleware/auth');
+const { authenticate, requireRole, batasiAkun, batasiLaporan } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
 const { PERMISSIONS, hasPermission } = require('../utils/permissions');
-const { processReport } = require('../services/aiService');
 const { canUseBlockchain, getReportBlockchainLogs, getAllBlockchainLogs } = require('../services/blockchainService');
-const { runFraudDetection } = require('../services/fraudDetectionService');
-const { createReport, changeStatus } = require('../services/reportService');
+const { kirimLaporan, LaporanDitolak, formatLaporan, changeStatus } = require('../services/reportService');
 const { verifyReport } = require('../services/ledgerService');
-const { daftarDraftLaporan } = require('../services/draftLaporan');
-const { cleanPhoto, PhotoError } = require('../services/photoService');
+const { PhotoError } = require('../services/photoService');
 const { PETUGAS, canViewReport, visibleReportsWhere, wilayahWhere, emitReport } = require('../services/reportAccess');
 const { forwardGeocode } = require('../services/geocodingService'); // Untuk convert alamat ke koordinat di map
+const { validateLocationForRT, batasRt } = require('../services/locationValidationService');
+const { deretWaktu } = require('../utils/deretWaktu');
 
 const router = express.Router();
 const LAPORAN_MAKS = 1000; // per permintaan; halaman web meminta sisanya sendiri (semuaLaporan di lib/api.ts)
 const batasiAlamat = batasiAkun(30);
-// Satu laporan bisa menyimpan foto 5 MB
-const batasiLaporan = [batasiAkun(20), batasiAkun(50, { windowMs: SEHARI, message: { error: 'Batas 50 laporan hari ini sudah tercapai. Coba lagi besok.' } })];
 const STATUS_PETUGAS = ['pending', 'in_progress', 'resolved', 'rejected'];
 
 /** Memuat laporan ke req.laporan, atau menjawab 404/403. Dipasang di semua rute /:id. */
@@ -35,28 +32,6 @@ const muatLaporan = async (req, res, next) => {
     next(error);
   }
 };
-
-const formatLaporan = (laporan) => ({
-  id: laporan.id,
-  user_id: laporan.userId,
-  title: laporan.title,
-  description: laporan.description,
-  category: laporan.category,
-  urgency: laporan.urgency,
-  status: laporan.status,
-  location: laporan.location,
-  blockchain_tx_hash: laporan.blockchainTxHash,
-  ai_summary: laporan.aiSummary,
-  cancellation_reason: laporan.cancellationReason,
-  is_sensitive: laporan.isSensitive,
-  created_at: laporan.createdAt,
-  updated_at: laporan.updatedAt,
-  user_name: laporan.user?.name,
-  rt_rw: laporan.user?.rtRw ?? null,
-});
-
-const KATEGORI = ['infrastruktur', 'sosial', 'administrasi', 'bantuan'];
-const URGENSI = ['low', 'medium', 'high'];
 
 // Reverse geocoding: Convert lat/lng to address
 router.post('/reverse-geocode', authenticate, batasiAlamat, async (req, res) => {
@@ -88,286 +63,11 @@ router.post('/reverse-geocode', authenticate, batasiAlamat, async (req, res) => 
 // Buat laporan baru
 router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), batasiLaporan, async (req, res) => {
   try {
-    const { title, description, location, imageUrl, latitude, longitude, isSensitive, category, urgency } = req.body;
-    
-    if (![title, description].every((t) => typeof t === 'string' && t.trim()) || title.length > 255) {
-      return res.status(400).json({ error: 'Judul (maksimal 255 huruf) dan deskripsi wajib diisi' });
-    }
-    if (location != null && (typeof location !== 'string' || location.length > 255)) {
-      return res.status(400).json({ error: 'Lokasi maksimal 255 huruf' });
-    }
-    // Diperiksa sebelum lokasinya dibuang: validatePhotoLocation di bawah membaca foto asli.
-    const fotoBersih = imageUrl ? await cleanPhoto(imageUrl) : null;
-    const idUser = req.user.userId;
-    const roleUser = req.user.role;
-    
-    // Get user data untuk validasi lokasi dan verifikasi
-    const user = await prisma.user.findUnique({
-      where: { id: idUser },
-      select: {
-        id: true,
-        isVerified: true,
-        name: true,
-        rtRw: true
-      }
-    });
-    
-    if (!user) {
-      return res.status(404).json({ error: 'User tidak ditemukan' });
-    }
-    
-    // Validasi: warga harus sudah diverifikasi oleh Admin RT/RW
-    if (!user.isVerified) {
-      return res.status(403).json({ 
-        error: 'Akun Anda belum diverifikasi oleh Admin RT/RW. Silakan hubungi Admin RT/RW untuk melakukan verifikasi akun Anda terlebih dahulu sebelum dapat membuat laporan.',
-        requiresVerification: true
-      });
-    }
-    
-    // Handle location dengan validasi terhadap RT/RW boundary
-    let finalLocation = location;
-    let locationWarning = null;
-    let locationMismatch = false;
-    let locationDistance = null;
-    
-    // Basic validation: check if location is provided
-    if (!finalLocation || finalLocation.trim().length === 0) {
-      locationWarning = 'Lokasi tidak disebutkan. Pastikan untuk menyertakan alamat lengkap.';
-    }
-    
-    // Validasi foto: pastikan foto diambil di lokasi kejadian (bukan di rumah)
-    let photoValidation = null;
-    let photoWarning = null;
-    let photoError = null;
-    
-    if (imageUrl && latitude && longitude) {
-      try {
-        const { validatePhotoLocation } = require('../services/photoValidationService');
-        photoValidation = await validatePhotoLocation(
-          imageUrl,
-          parseFloat(latitude),
-          parseFloat(longitude),
-          {
-            maxDistanceMeters: parseInt(process.env.PHOTO_LOCATION_TOLERANCE_METERS || '100'),
-            maxAgeMinutes: parseInt(process.env.PHOTO_MAX_AGE_MINUTES || '60'),
-            strictMode: process.env.PHOTO_STRICT_MODE === 'true'
-          }
-        );
-
-        if (photoValidation.shouldBlock) {
-          return res.status(400).json({
-            error: photoValidation.error || photoValidation.warning || 'Foto tidak valid. Pastikan foto diambil di tempat kejadian dengan GPS aktif.',
-            photoValidation: {
-              isValid: false,
-              distance: photoValidation.distance,
-              isLocationMatch: photoValidation.isLocationMatch
-            }
-          });
-        }
-
-        if (!photoValidation.isValid) {
-          photoWarning = photoValidation.warning || 'Foto tidak memiliki informasi lokasi GPS atau lokasi tidak sesuai. Pastikan foto diambil langsung dari kamera di tempat kejadian.';
-          console.log(`[Report] ⚠️ Photo validation warning: ${photoWarning}`);
-        }
-      } catch (photoError) {
-        console.warn('[Report] Failed to validate photo:', photoError.message);
-        // Continue dengan laporan meskipun validasi foto gagal (non-blocking)
-        photoWarning = 'Tidak dapat memvalidasi metadata foto. Pastikan foto diambil langsung dari kamera dengan GPS aktif.';
-      }
-    } else if (imageUrl && (!latitude || !longitude)) {
-      // Foto ada tapi tidak ada koordinat GPS
-      photoWarning = 'Foto dilampirkan tetapi lokasi GPS tidak tersedia. Pastikan GPS aktif saat mengambil foto dan melaporkan.';
-    }
-    
-    // Validasi lokasi terhadap RT/RW boundary jika ada koordinat GPS
-    if (latitude && longitude && user.rtRw) {
-      try {
-        // Get RT/RW boundary data
-        const rtRwUser = await prisma.user.findFirst({
-          where: { 
-            rtRw: user.rtRw,
-            rtRwLatitude: { not: null },
-            rtRwLongitude: { not: null }
-          },
-          select: {
-            rtRwLatitude: true,
-            rtRwLongitude: true,
-            rtRwRadius: true,
-            rtRwPolygon: true
-          }
-        });
-        
-        if (rtRwUser && rtRwUser.rtRwLatitude && rtRwUser.rtRwLongitude) {
-          const { validateLocationForRT } = require('../services/locationValidationService');
-          // Validasi dengan toleransi (default 50m) dan strict mode (dari env)
-          const validation = validateLocationForRT(
-            parseFloat(latitude), 
-            parseFloat(longitude), 
-            rtRwUser,
-            {
-              toleranceMeters: parseInt(process.env.LOCATION_TOLERANCE_METERS || '50'),
-              strictMode: process.env.LOCATION_STRICT_MODE === 'true'
-            }
-          );
-          locationMismatch = validation.mismatch || false;
-          locationDistance = validation.distance || null;
-          
-          // Jika strict mode aktif dan shouldBlock = true, tolak laporan
-          if (validation.shouldBlock) {
-            return res.status(400).json({ 
-              error: 'Lokasi laporan berada di luar boundary RT/RW Anda. Silakan pastikan lokasi benar atau hubungi Admin RT/RW.',
-              locationMismatch: true,
-              distance: locationDistance
-            });
-          }
-          
-          if (locationMismatch) {
-            locationWarning = `Lokasi laporan berada di luar boundary RT/RW Anda (${locationDistance}m dari pusat RT/RW). Pastikan lokasi benar atau hubungi Admin RT/RW jika ini adalah lokasi yang benar.`;
-            console.log(`[Report] ⚠️ Location mismatch for report: ${locationDistance}m dari center RT/RW`);
-            // Notifikasi email akan dikirim setelah laporan dibuat (lihat di bawah)
-          }
-        }
-      } catch (error) {
-        console.warn('[Report] Failed to validate location:', error.message);
-        // Continue dengan laporan meskipun validasi gagal
-      }
-    }
-    
-    // Proses dengan AI untuk mendapatkan kategori dan urgensi
-    const teksLengkap = `${title}. ${description}`;
-    const rahasia = isSensitive === true || isSensitive === 'true';
-    const hasilAI = await processReport(teksLengkap, rahasia);
-    
-    // Run Fraud Detection (non-blocking, async)
-    let fraudResult = null;
-    try {
-      fraudResult = await runFraudDetection({
-        title,
-        description,
-        rahasia,
-        location: finalLocation,
-        latitude: latitude ? parseFloat(latitude) : null,
-        longitude: longitude ? parseFloat(longitude) : null
-      }, idUser);
-    } catch (fraudError) {
-      console.error('[Fraud Detection] Error (non-blocking):', fraudError.message);
-      // Continue - fraud detection error tidak boleh block laporan
-    }
-    
-    // Simpan laporan dengan hasil AI dan fraud detection (tanpa field fraud jika belum tersedia di DB)
-    const reportDataToSave = {
-      userId: idUser,
-      title,
-      description,
-      location: finalLocation,
-      latitude: latitude ? parseFloat(latitude) : null, // Save GPS coordinates
-      longitude: longitude ? parseFloat(longitude) : null, // Save GPS coordinates
-      imageUrl: fotoBersih, // Tanpa lokasi dan data kamera
-      // Draf chat yang sudah disetujui warga menang atas tebakan otomatis.
-      category: KATEGORI.includes(category) ? category : hasilAI.category,
-      urgency: URGENSI.includes(urgency) ? urgency : hasilAI.urgency,
-      aiSummary: hasilAI.summary,
-      isSensitive: isSensitive === true || isSensitive === 'true', // Laporan sensitif/rahasia
-    };
-    
-    const laporan = await createReport({ userId: idUser, data: reportDataToSave });
-    daftarDraftLaporan.delete(idUser); // draf chat, bila ada, sudah terkirim
-    
-    // Log fraud detection results
-    if (fraudResult) {
-      try {
-        const fraudChecks = [
-          { type: 'duplicate', result: fraudResult.checks.duplicate },
-          { type: 'spam', result: fraudResult.checks.spam },
-          { type: 'quality', result: fraudResult.checks.quality },
-          { type: 'anomaly', result: fraudResult.checks.anomaly }
-        ];
-        
-        for (const check of fraudChecks) {
-          if (check.result && (check.result.confidence > 0 || check.result.score > 0)) {
-            await prisma.fraudDetectionLog.create({
-              data: {
-                reportId: laporan.id,
-                detectionType: check.type,
-                score: check.result.confidence || check.result.score || 0,
-                details: check.result
-              }
-            });
-          }
-        }
-      } catch (logError) {
-        console.error('[Fraud Detection] Error logging results (non-blocking):', logError.message);
-      }
-    }
-    
-    // Catat proses AI
-    await prisma.aiProcessingLog.create({
-      data: {
-        reportId: laporan.id,
-        originalText: teksLengkap,
-        aiSummary: hasilAI.summary,
-        aiCategory: hasilAI.category,
-        aiUrgency: hasilAI.urgency,
-        processingTimeMs: hasilAI.processingTime
-      }
-    });
-    
-    // Send email notification (async, tidak block response)
-    try {
-      const { sendEmailLaporanBaru, sendEmailLocationMismatch } = require('../services/emailService');
-      const reporter = await prisma.user.findUnique({
-        where: { id: idUser }
-      });
-      if (reporter) {
-        // Get report dengan user data untuk email
-        const reportWithUser = await prisma.report.findUnique({
-          where: { id: laporan.id },
-          include: { user: true }
-        });
-        
-        // Send new report notification
-        sendEmailLaporanBaru(reportWithUser, reporter).catch(err => {
-          console.error('[Email] Error sending notification (non-blocking):', err.message);
-        });
-        
-        // Send location mismatch notification jika ada
-        if (locationMismatch && locationDistance) {
-          sendEmailLocationMismatch(reportWithUser, reporter, locationDistance).catch(err => {
-            console.error('[Email] Error sending location mismatch notification (non-blocking):', err.message);
-          });
-        }
-      }
-    } catch (emailError) {
-      console.error('[Email] Error in email notification (non-blocking):', emailError.message);
-      // Continue - email error tidak boleh block laporan
-    }
-    
-    const reportData = {
-      ...formatLaporan({ ...laporan, user }),
-      // Fraud detection info
-      is_fraud: fraudResult?.isFraud || false,
-      fraud_score: fraudResult?.fraudScore || null,
-      fraud_checked: laporan.fraudChecked || false,
-      fraud_reasons: fraudResult?.overallReasons || [],
-      // Location warning (not saved to DB, just for frontend feedback)
-      locationWarning, // Warning message untuk frontend
-      locationMismatch: locationMismatch || false, // Apakah lokasi di luar boundary
-      locationDistance: locationDistance || null, // Jarak dari center RT/RW (meter)
-      // Photo validation warning
-      photoWarning, // Warning message untuk validasi foto
-      photoValidation: photoValidation ? {
-        isValid: photoValidation.isValid,
-        distance: photoValidation.distance,
-        isLocationMatch: photoValidation.isLocationMatch,
-        isTimestampValid: photoValidation.isTimestampValid
-      } : null,
-    };
-    
-    await emitReport(req.app.get('io'), 'report:created', { ...laporan, user }, formatLaporan({ ...laporan, user }));
-    res.json(reportData);
+    res.json(await kirimLaporan(req.app.get('io'), req.user.userId, req.body));
   } catch (error) {
-    if (!(error instanceof PhotoError)) console.error('[Report] Gagal membuat laporan:', error);
-    res.status(400).json({ error: error instanceof PhotoError ? error.message : 'Gagal membuat laporan' });
+    const ditolak = error instanceof LaporanDitolak || error instanceof PhotoError;
+    if (!ditolak) console.error('[Report] Gagal membuat laporan:', error.code ?? error.name);
+    res.status(error.status ?? 400).json({ error: ditolak ? error.message : 'Gagal membuat laporan', ...error.rincian });
   }
 });
 
@@ -521,19 +221,7 @@ router.get('/map', authenticate, async (req, res) => {
     
     const fetchBoundaryForRtRw = async (rtRwValue) => {
       if (!rtRwValue) return null;
-      const boundaryUser = await prisma.user.findFirst({
-        where: { 
-          rtRw: rtRwValue,
-          rtRwLatitude: { not: null },
-          rtRwLongitude: { not: null }
-        },
-        select: {
-          rtRwLatitude: true,
-          rtRwLongitude: true,
-          rtRwRadius: true,
-          rtRwPolygon: true
-        }
-      });
+      const boundaryUser = await batasRt(rtRwValue);
       return boundaryUser ? formatBoundary(boundaryUser) : null;
     };
     
@@ -542,7 +230,7 @@ router.get('/map', authenticate, async (req, res) => {
       const candidates = await prisma.user.findMany({
         where: {
           rtRw: {
-            contains: `/${rwValue}`,
+            endsWith: `/${rwValue}`,
             mode: 'insensitive'
           },
           rtRwLatitude: { not: null },
@@ -597,7 +285,7 @@ router.get('/map', authenticate, async (req, res) => {
         whereClause = {
           user: {
             rtRw: {
-              contains: `/${rwPart}`,
+              endsWith: `/${rwPart}`,
               mode: 'insensitive'
             }
           }
@@ -622,7 +310,7 @@ router.get('/map', authenticate, async (req, res) => {
         whereClause = {
           user: {
             rtRw: {
-              contains: `/${rwFilter}`,
+              endsWith: `/${rwFilter}`,
               mode: 'insensitive'
             }
           }
@@ -659,6 +347,10 @@ router.get('/map', authenticate, async (req, res) => {
       take: 500 // Limit untuk performa
     });
     
+    // Sekali per RT, bukan sekali per laporan
+    const daftarRt = [...new Set(reports.map((r) => r.user.rtRw).filter(Boolean))];
+    const batasPerRt = new Map(await Promise.all(daftarRt.map(async (rtRw) => [rtRw, await batasRt(rtRw)])));
+
     // Format data untuk map (gunakan koordinat tersimpan terlebih dahulu, fallback ke geocoding)
     const mapDataPromises = reports.map(async (report) => {
       let lat = report.latitude;
@@ -703,22 +395,8 @@ router.get('/map', authenticate, async (req, res) => {
       
       if (lat && lng && report.user.rtRw) {
         try {
-          const rtRwUser = await prisma.user.findFirst({
-            where: { 
-              rtRw: report.user.rtRw,
-              rtRwLatitude: { not: null },
-              rtRwLongitude: { not: null }
-            },
-            select: {
-              rtRwLatitude: true,
-              rtRwLongitude: true,
-              rtRwRadius: true,
-              rtRwPolygon: true
-            }
-          });
-          
-          if (rtRwUser && rtRwUser.rtRwLatitude && rtRwUser.rtRwLongitude) {
-            const { validateLocationForRT } = require('../services/locationValidationService');
+          const rtRwUser = batasPerRt.get(report.user.rtRw);
+          if (rtRwUser) {
             const validation = validateLocationForRT(lat, lng, rtRwUser);
             locationMismatch = validation.mismatch || false;
             locationDistance = validation.distance || null;
@@ -966,7 +644,7 @@ router.post('/admin/rt-rw/set-location', authenticate, requirePermission(PERMISS
           where: {
             role: 'admin_rw',
             rtRw: {
-              contains: `/${targetRw}`,
+              endsWith: `/${targetRw}`,
               mode: 'insensitive'
             }
           },
@@ -1340,28 +1018,7 @@ router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
       select: { createdAt: true }
     });
 
-    // Group by period
-    const groupedByPeriod = {};
-    reportsForTimeSeries.forEach(report => {
-      const date = new Date(report.createdAt);
-      let key = '';
-    if (period === 'day') {
-        key = date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-    } else if (period === 'week') {
-        const week = getWeek(date);
-        key = `${week}/${date.getFullYear()}`;
-      } else {
-        key = date.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' });
-      }
-      groupedByPeriod[key] = (groupedByPeriod[key] || 0) + 1;
-    });
-
-    const seriWaktu = Object.entries(groupedByPeriod)
-      .map(([label, count]) => ({ label, count: Number(count) }))
-      .sort((a, b) => {
-        // Simple sort by label (bisa diperbaiki dengan date parsing)
-        return a.label.localeCompare(b.label);
-      });
+    const seriWaktu = deretWaktu(reportsForTimeSeries, period, 'id-ID');
 
     // Status distribution dengan filter
     const dataStatusMentah = await prisma.report.groupBy({
@@ -1435,15 +1092,6 @@ router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
     res.status(400).json({ error: error.message });
   }
 });
-
-// Helper function untuk get week number
-function getWeek(date) {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-}
 
 // GET /api/reports/stats/by-rt - Statistik per RT dalam RW (untuk Admin RW atau Super Admin dengan RW filter)
 router.get('/stats/by-rt', authenticate, async (req, res) => {

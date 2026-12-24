@@ -2,15 +2,13 @@ const express = require('express');
 const router = express.Router();
 require('dotenv').config();
 const { detectIntent, detectIntentWithAI, redactPII, batasiAI } = require('./nlp.routes');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, batasiLaporan } = require('../middleware/auth');
 const prisma = require('../database/prisma');
-const { processReport } = require('../services/aiService');
-const { createReport } = require('../services/reportService');
+const { kirimLaporan, LaporanDitolak } = require('../services/reportService');
 const { daftarDraftLaporan } = require('../services/draftLaporan');
 const { visibleReportsWhere, wilayahWhere } = require('../services/reportAccess');
-const { cleanPhoto } = require('../services/photoService');
+const { PhotoError } = require('../services/photoService');
 const { forwardGeocode } = require('../services/geocodingService');
-// Note: validateLocationForRT dihapus karena field RT/RW boundary tidak ada di schema saat ini
 // Simpan draft laporan yang sudah dirangkum AI agar bisa dikonfirmasi dulu
 const WAKTU_KADALUARSA_DRAFT_MS = 10 * 60 * 1000; // 10 menit
 
@@ -79,168 +77,17 @@ const untukLog = (messages) => (Array.isArray(messages) ? messages : []).slice(-
 
 const MODEL_MATI = 'Maaf, asisten sedang tidak bisa menjawab. Anda tetap bisa mengirim laporan lewat formulir di halaman Dashboard.';
 
-async function buatLaporanDenganAI(dataLaporan, idUser, roleUser = null) {
-  // VALIDASI: Hanya role "warga" yang bisa membuat laporan
-  if (roleUser && roleUser !== 'warga') {
-    throw new Error('Akses ditolak. Hanya warga yang dapat membuat laporan. Role Anda: ' + roleUser);
+/** Batas yang sama dengan formulir. true: permintaan ini sudah dijawab 429. */
+async function lewatBatasLaporan(req, res) {
+  for (const batas of batasiLaporan) {
+    await batas(req, res, () => {});
+    if (res.headersSent) return true;
   }
- 
-  const rahasia = String(dataLaporan.isSensitive) === 'true';
-  // PERBAIKAN: Run Fraud Detection SEBELUM membuat laporan
-  const { runFraudDetection } = require('../services/fraudDetectionService');
-  let fraudResult = null;
-  
-  try {
-    fraudResult = await runFraudDetection({
-      title: dataLaporan.title,
-      description: dataLaporan.description,
-      rahasia,
-      location: dataLaporan.location,
-      latitude: dataLaporan.latitude ? parseFloat(dataLaporan.latitude) : null,
-      longitude: dataLaporan.longitude ? parseFloat(dataLaporan.longitude) : null
-    }, idUser);
-    
-    // PERBAIKAN: Jika duplikat terdeteksi dengan confidence tinggi, TOLAK laporan
-    if (fraudResult && fraudResult.checks && fraudResult.checks.duplicate) {
-      const duplicateCheck = fraudResult.checks.duplicate;
-      if (duplicateCheck.isDuplicate && duplicateCheck.confidence > 0.7) {
-        throw new Error(
-          `Laporan duplikat terdeteksi! ` +
-          `Laporan serupa sudah dibuat sebelumnya (confidence: ${(duplicateCheck.confidence * 100).toFixed(1)}%). ` +
-          `Silakan periksa laporan sebelumnya atau gunakan informasi yang berbeda.`
-        );
-      }
-    }
-    
-    // PERBAIKAN: Jika fraud score tinggi, TOLAK laporan
-    if (fraudResult && fraudResult.isFraud && fraudResult.fraudScore > 0.8) {
-      const reasons = fraudResult.overallReasons.join(', ');
-      throw new Error(
-        `Laporan ditolak oleh sistem fraud detection. ` +
-        `Alasan: ${reasons || 'Terdeteksi sebagai laporan tidak valid'}. ` +
-        `Silakan periksa kembali informasi yang Anda berikan.`
-      );
-    }
-  } catch (fraudError) {
-    // Jika error adalah penolakan fraud, throw error tersebut
-    if (fraudError.message.includes('duplikat') || fraudError.message.includes('ditolak')) {
-      throw fraudError;
-    }
-    // Jika error teknis, log tapi lanjutkan (non-blocking)
-    console.error('[Fraud Detection] Error (non-blocking):', fraudError.message);
-  }
- 
-  const teksLengkap = `${dataLaporan.title}. ${dataLaporan.description}`;
-  const hasilAI = await processReport(teksLengkap, rahasia);
-  const fotoBersih = dataLaporan.imageUrl ? await cleanPhoto(dataLaporan.imageUrl) : null;
-  const laporanDibuat = await createReport({
-    userId: idUser,
-    data: {
-      title: dataLaporan.title,
-      description: dataLaporan.description,
-      location: dataLaporan.location,
-      imageUrl: fotoBersih, // Tanpa lokasi dan data kamera
-      category: dataLaporan.category || hasilAI.category,
-      urgency: dataLaporan.urgency || hasilAI.urgency,
-      aiSummary: hasilAI.summary,
-      isSensitive: dataLaporan.isSensitive === true || dataLaporan.isSensitive === 'true' || false // Laporan sensitif/rahasia
-    }
-  });
-  await prisma.aiProcessingLog.create({
-    data: {
-      reportId: laporanDibuat.id,
-      originalText: teksLengkap,
-      aiSummary: hasilAI.summary,
-      aiCategory: dataLaporan.category || hasilAI.category,
-      aiUrgency: dataLaporan.urgency || hasilAI.urgency,
-      processingTimeMs: hasilAI.processingTime || 0
-    }
-  });
-  
-  // PERBAIKAN: Log fraud detection results jika ada
-  if (fraudResult) {
-    try {
-      const fraudChecks = [
-        { type: 'duplicate', result: fraudResult.checks?.duplicate },
-        { type: 'spam', result: fraudResult.checks?.spam },
-        { type: 'quality', result: fraudResult.checks?.quality },
-        { type: 'anomaly', result: fraudResult.checks?.anomaly }
-      ];
-      
-      for (const check of fraudChecks) {
-        if (check.result && (check.result.confidence > 0 || check.result.score > 0)) {
-          await prisma.fraudDetectionLog.create({
-            data: {
-              reportId: laporanDibuat.id,
-              detectionType: check.type,
-              score: check.result.confidence || check.result.score || 0,
-              details: check.result
-            }
-          });
-        }
-      }
-    } catch (logError) {
-      console.error('[Fraud Detection] Error logging results (non-blocking):', logError.message);
-    }
-  }
-  // Send email notification (async, tidak block response)
-  try {
-    // Get user data untuk email notification
-    const reporter = await prisma.user.findUnique({
-      where: { id: idUser },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        rtRw: true
-      }
-    });
-    
-    if (reporter) {
-      // Get report dengan user data untuk email
-      const reportWithUser = await prisma.report.findUnique({
-        where: { id: laporanDibuat.id },
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              rtRw: true
-            }
-          }
-        }
-      });
-      
-      if (reportWithUser) {
-        const { sendEmailLaporanBaru } = require('../services/emailService');
-        sendEmailLaporanBaru(reportWithUser, reporter).catch(err => {
-          console.error('[Chat] Error sending email notification (non-blocking):', err.message);
-        });
-      }
-    }
-  } catch (emailError) {
-    console.error('[Chat] Error preparing email notification (non-blocking):', emailError.message);
-  }
-  
-  // Transform ke format yang diharapkan
-  const laporanTerformat = {
-    id: laporanDibuat.id,
-    user_id: laporanDibuat.userId,
-    title: laporanDibuat.title,
-    description: laporanDibuat.description,
-    category: laporanDibuat.category,
-    urgency: laporanDibuat.urgency,
-    status: laporanDibuat.status,
-    location: laporanDibuat.location,
-    blockchain_tx_hash: null,
-    ai_summary: laporanDibuat.aiSummary,
-    cancellation_reason: laporanDibuat.cancellationReason,
-    created_at: laporanDibuat.createdAt,
-    updated_at: laporanDibuat.updatedAt
-  };
-  return { createdReport: laporanTerformat };
+  return false;
 }
+
+const alasanDitolak = (error) => (error instanceof LaporanDitolak || error instanceof PhotoError ? error.message : null);
+const peringatan = ({ locationWarning, photoWarning }) => [locationWarning, photoWarning].filter(Boolean).map((p) => `\n\n⚠️ ${p}`).join('');
 
 // Helper function untuk mengambil statistik laporan berdasarkan role
 async function ambilStatistikLaporanUntukUser(viewer) {
@@ -607,12 +454,13 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
       }
      
       
+      if (await lewatBatasLaporan(req, res)) return;
       // Hapus draft SEBELUM membuat laporan untuk mencegah duplikasi
       const reportDataToCreate = draftTertunda.reportData;
       daftarDraftLaporan.delete(idUser);
       
       try {
-        const { createdReport } = await buatLaporanDenganAI(reportDataToCreate, idUser, roleUser);
+        const createdReport = await kirimLaporan(req.app.get('io'), idUser, { ...reportDataToCreate, latitude, longitude });
         return res.json({
           reply:
             `✅ **Laporan berhasil dikirim!**\n\n` +
@@ -623,16 +471,21 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
             `⚡ **Urgensi:** ${createdReport.urgency}\n` +
             `📊 **Status:** Pending (menunggu tindak lanjut)\n\n` +
             `🔐 Tersimpan di catatan tahan-ubah. Buka halaman laporan untuk memeriksanya.\n\n` +
-            `Anda bisa melihat detail laporan di Dashboard → Laporan Saya. Terima kasih sudah melakukan konfirmasi draf!`,
+            `Anda bisa melihat detail laporan di Dashboard → Laporan Saya. Terima kasih sudah melakukan konfirmasi draf!${peringatan(createdReport)}`,
           reportCreated: true,
           reportId: createdReport.id,
           report: createdReport,
           blockchainTxHash: null
         });
       } catch (err) {
-        console.error('❌ Error creating report after confirmation:', err.message);
+        const alasan = alasanDitolak(err);
+        if (!alasan) console.error('❌ Error creating report after confirmation:', err.code ?? err.name);
+        simpanDraftTertunda(idUser, reportDataToCreate); // belum terkirim, jadi drafnya kembali
         return res.json({
-          reply: 'Maaf, ada kendala saat mengirimkan laporan. Silakan coba lagi atau sebutkan jika ada perubahan pada drafnya.',
+          reply: alasan ?? 'Maaf, ada kendala saat mengirimkan laporan. Silakan coba lagi atau sebutkan jika ada perubahan pada drafnya.',
+          reportData: reportDataToCreate,
+          previewMode: true,
+          awaitingConfirmation: true,
         });
       }
     }
@@ -1556,7 +1409,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             }
            
             // PRIORITAS 3: Gunakan location dari NLP entities jika ada (fallback terakhir)
-            // Note: intent didefinisikan di scope function buatLaporanDenganAI, jadi tersedia di sini
             if (isFinalLocationGeneric && (!finalLocation || finalLocation.length <= 2)) {
               // Cek apakah ada intent dengan entities.location (dari detectIntentWithAI)
               // intent didefinisikan di line 471, tersedia di scope ini
@@ -2089,7 +1941,8 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   }
                  
                   // Langsung buat laporan tanpa draft
-                  const { createdReport } = await buatLaporanDenganAI(reportData, idUser, roleUser);
+                  if (await lewatBatasLaporan(req, res)) return;
+                  const createdReport = await kirimLaporan(req.app.get('io'), idUser, { ...reportData, latitude, longitude });
                  
                   // Catat percakapan untuk training data
                   const waktuRespon = Date.now() - waktuMulai;
@@ -2113,7 +1966,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                     reply: `✅ **Laporan berhasil dikirim!**\n\n` +
                       `📋 ID: #${createdReport.id} | 📍 ${createdReport.location}\n` +
                       `🏷️ ${createdReport.category} | ⚡ ${createdReport.urgency}\n\n` +
-                      `Lihat detail di Dashboard → Laporan Saya.`,
+                      `Lihat detail di Dashboard → Laporan Saya.${peringatan(createdReport)}`,
                     reportCreated: true,
                     reportId: createdReport.id,
                     report: createdReport,
@@ -2237,6 +2090,11 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
               // Jika tidak ada gambar + masalah + lokasi, skip dan lanjut ke AI chat
               }
             } catch (aiError) {
+              const alasan = alasanDitolak(aiError);
+              if (alasan) {
+                simpanDraftTertunda(idUser, reportData);
+                return res.json({ reply: alasan, reportData, previewMode: true, awaitingConfirmation: true });
+              }
               // Fallback jika AI error - lanjut ke AI general chat atau manual fallback
               console.error('AI generation error:', aiError);
               // Jangan return early, biarkan lanjut ke AI general chat di bawah

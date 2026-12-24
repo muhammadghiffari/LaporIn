@@ -142,6 +142,10 @@ describe('masuk dengan wajah', () => {
     expect((await kirim('get', '/me', { auth: `Bearer ${r.body.token}` })).body.id).toBe(a.id);
   });
 
+  test('email dengan huruf besar: akun yang sama', async () => {
+    expect((await masuk(a.email.toUpperCase())).body.user?.id).toBe(a.id);
+  });
+
   test.each([
     ['tanpa wajah', { 0: 'kosong' }], ['dua wajah', { 0: 'berdua' }], ['arah salah', { 1: 'a-depan' }],
   ])('%s: 400 tanpa token', async (_, ganti) => {

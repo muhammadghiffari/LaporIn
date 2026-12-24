@@ -109,6 +109,37 @@ describe('akun', () => {
     const user = await prisma.user.findUnique({ where: { id: res.body.user.id } });
     expect(user).toMatchObject({ role: 'warga', isVerified: false });
   });
+  describe('huruf besar dan kecil di email', () => {
+    const password = 'uji-coba-123';
+    const masuk = (email) => request(app).post('/api/auth/login').send({ email, password });
+    const baru = () => `Huruf_${Math.random().toString(36).slice(2)}@Example.com`;
+    test('satu akun: daftar kedua dengan huruf lain ditolak, dan semua cara menulisnya bisa masuk', async () => {
+      const email = baru();
+      const admin = await buatUser({ role: 'admin' });
+      expect((await daftar({ email, password })).status).toBe(200);
+      expect((await daftar({ email: email.toLowerCase() })).status).toBe(400);
+      expect((await api(admin).post('/auth/users', { email: email.toUpperCase(), password, name: 'x', role: 'warga', rt_rw: RT1 })).status).toBe(400);
+      const { id } = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
+      await prisma.user.update({ where: { id }, data: { isVerified: true } });
+      for (const e of [email, email.toLowerCase(), email.toUpperCase()]) expect((await masuk(e)).body.user?.id).toBe(id);
+      const lain = await buatUser();
+      const isi = { name: 'x', role: 'warga', rt_rw: RT1 };
+      expect((await request(app).put(`/api/auth/users/${lain.id}`).set('Authorization', admin.auth).send({ ...isi, email: email.toUpperCase() })).status).toBe(400);
+      // Garis bawah dan persen adalah huruf biasa, bukan pola pencarian
+      expect((await masuk(email.replace('_', 'x'))).status).toBe(401);
+      expect((await masuk(email.replace('Huruf', '%'))).status).toBe(401);
+    });
+    test('dua akun lama yang hanya berbeda huruf tetap terpisah, dan keduanya bisa masuk serta disimpan admin', async () => {
+      const email = baru();
+      const [a, b] = [await buatUser({ email }), await buatUser({ email: email.toLowerCase() })];
+      expect([(await masuk(a.email)).body.user.id, (await masuk(b.email)).body.user.id]).toEqual([a.id, b.id]);
+      expect((await masuk(email.toUpperCase())).status).toBe(401); // tidak menebak akun yang mana
+      expect((await daftar({ email: email.toUpperCase() })).status).toBe(400);
+      const admin = await buatUser({ role: 'admin' });
+      const simpan = await request(app).put(`/api/auth/users/${a.id}`).set('Authorization', admin.auth).send({ name: 'Nama baru', email, role: 'warga', rt_rw: RT1 });
+      expect([simpan.status, simpan.body.user?.email]).toEqual([200, email]);
+    });
+  });
   test('warga yang belum diverifikasi tidak bisa membaca laporan tetangga', async () => {
     expect((await api(await buatUser({ isVerified: false })).get('/reports')).status).toBe(403);
   });
@@ -224,6 +255,14 @@ describe('akun', () => {
 });
 
 describe('tanpa masuk', () => {
+  test('permintaan yang rusak atau terlalu besar: JSON, tanpa nama berkas server', async () => {
+    const kirim = (isi) => request(app).post('/api/auth/login').set('Content-Type', 'application/json').send(isi);
+    for (const [isi, status] of [['{"email": rahasia', 400], [`"${'x'.repeat(11 * 1024 * 1024)}"`, 413]]) {
+      const r = await kirim(isi);
+      expect([r.status, r.body]).toEqual([status, { error: expect.any(String) }]);
+      expect(r.text).not.toMatch(/node_modules|rahasia/);
+    }
+  });
   test.each([
     ['get', '/reports'], ['get', '/reports/1'], ['get', '/reports/1/verify'], ['get', '/reports/map'], ['patch', '/reports/1/status'],
     ['post', '/reports'], ['post', '/chat'], ['post', '/nlp/intent'], ['post', '/nlp/classify'], ['post', '/nlp/redact'],

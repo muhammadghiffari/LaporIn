@@ -39,6 +39,8 @@ const BATAS_COBA = {
 /** Batas per akun, jadi dipasang sesudah authenticate. */
 const batasiAkun = (limit, lain) => rateLimit({ ...BATAS_COBA, limit, keyGenerator: (req) => String(req.user.userId), ...lain });
 const SEHARI = 24 * 60 * 60 * 1000;
+/** Dihitung bersama untuk formulir dan chat: satu laporan bisa menyimpan foto 5 MB. */
+const batasiLaporan = [batasiAkun(20), batasiAkun(50, { windowMs: SEHARI, message: { error: 'Batas 50 laporan hari ini sudah tercapai. Coba lagi besok.' } })];
 
 const authenticate = async (req, res, next) => {
   try {
@@ -65,5 +67,5 @@ const requireRole = (roles) => {
   };
 };
 
-module.exports = { authenticate, requireRole, userFromToken, sidikSandi, buatToken, belumDiverifikasi, jawabanMasuk, BATAS_COBA, batasiAkun, SEHARI };
+module.exports = { authenticate, requireRole, userFromToken, sidikSandi, buatToken, belumDiverifikasi, jawabanMasuk, BATAS_COBA, batasiAkun, batasiLaporan, SEHARI };
 
