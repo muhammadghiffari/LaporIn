@@ -1,64 +1,229 @@
-# Yang harus dilakukan pemilik
+# Yang tersisa untuk pemilik
 
-Nilai kata sandi, email, dan kunci sengaja tidak ditulis di sini.
+Hanya hal yang butuh kamu: kunci, kamera, ponsel, hosting, pengaturan GitHub, membaca, dan push.
+Kerjakan berurutan. Waktunya perkiraan. Semua perintah untuk PowerShell, mulai dari folder utama repo (`LaporIn`).
+Jangan menempel kunci, kata sandi, atau alamat database di chat, issue, atau berkas selain `backend/.env`.
 
-## 1. Segera: data pribadi masih terbuka di GitHub
+**Belum pernah dijalankan:** CI di GitHub, Docker, aplikasi Flutter, kamera asli, ponsel asli, Safari, Firefox, dan pembaca layar.
 
-Cabang ini membersihkan berkas yang sekarang, tetapi `main` di GitHub dan seluruh riwayatnya masih berisi:
+## 1. Periksa fork (3 menit)
 
-- **3 foto wajah pengguna** di `backend/uploads/faces/` (tidak dibuka saat dibersihkan, hanya dihapus)
-- daftar akun dengan alamat email asli dan satu kata sandi yang sama (`USER_CREDENTIALS.md`, `DEMO_ACCOUNTS.md`, seeder lama)
-- **sandi aplikasi email** (App Password) di `backend/scripts/update-email-password.js`
-- **kata sandi tiap peran**, termasuk admin sistem, di `backend/scripts/seed.js` lama dan beberapa dokumen (`docs/CARA_JALANKAN.md`,
-  `docs/SETUP_GUIDE.md`, `docs/QUICK_START.md`, `docs/TROUBLESHOOTING.md`)
+Repo sudah private, tetapi salinan orang lain diatur sendiri-sendiri.
 
-Langkahnya, berurutan:
+1. Buka repo di GitHub → **Insights** → **Forks**.
+2. Bila ada fork yang publik, minta pemiliknya membuatnya private.
+3. Minta Abhi memastikan repo miliknya juga private.
 
-1. **Tutup repo dulu.** GitHub → repo → Settings → General → Danger Zone → Change repository visibility → Private.
-   Lakukan untuk salinan `muhammadghiffari/LaporIn`, dan minta Abhi melakukan yang sama untuk repo miliknya.
-   Fork yang sudah ada tidak ikut tertutup: periksa di Insights → Forks.
-2. **Cabut App Password email.** Pemilik akun email itu membuka https://myaccount.google.com/apppasswords, menghapus
-   sandi untuk LaporIn, lalu memeriksa aktivitas keamanan akunnya.
-3. **Ganti kata sandi** setiap akun yang pernah memakai kata sandi demo atau dibuat oleh seeder lama (admin sistem, admin RW, ketua RT, sekretaris, pengurus, warga), di aplikasi LaporIn yang sedang online
-   dan di layanan lain bila sandinya sama. Akun demo dengan email asli di server online lebih baik dihapus.
-4. **Beri tahu orangnya.** Pemilik email dan tiga orang di foto berhak tahu bahwa datanya pernah terbuka.
-5. **Ganti kunci server.** Buat `JWT_SECRET` baru (semua orang harus masuk lagi), dan ganti kunci lain
-   (Groq, Google Maps, dompet uji) bila pernah ditaruh di berkas repo.
+## 2. Baca dan setujui keputusan ini (10 menit)
 
-### Riwayat Git lama: pilih satu, bersama Abhi
+- **Masuk dengan wajah** ada lagi, hanya untuk warga dewasa yang setuju. Ini **tidak menghentikan semua penipuan**: foto dari
+  beberapa arah, video, topeng, atau orang yang mirip bisa lolos. Baca [SECURITY.md](../SECURITY.md).
+- **Akun admin tidak bisa lagi dihapus atau diturunkan lewat aplikasi**, oleh siapa pun. Kalau perlu, hanya langsung di database.
+- **Admin tidak bisa mengubah email admin lain.** Email admin yang salah diperbaiki oleh admin itu sendiri, atau di database.
+- Alasan keputusan lain ada di [DECISIONS.md](DECISIONS.md).
 
-- **A. Biarkan riwayat, setelah semua sandi diganti.** Paling mudah. Foto wajah dan email tetap bisa dilihat siapa pun
-  yang punya akses, jadi repo harus tetap private. Untuk memamerkan proyek, buat repo baru dari berkas sekarang tanpa riwayat.
-- **B. Hapus dari riwayat dengan `git filter-repo`.** Mengubah semua nomor commit, jadi semua orang harus clone ulang.
-  Pilih ini bila repo ingin publik lagi. Buat cadangan dulu, lalu di clone baru:
+Tidak setuju dengan salah satunya? Katakan sebelum push.
+
+## 3. Buat kunci di komputer ini (5 menit)
+
+```powershell
+cd backend
+npm install
+npm run secrets
+cd ..
+```
+
+Ini membuat `backend/.env` berisi `JWT_SECRET`, `LEDGER_SECRET`, dan `FACE_SECRET` acak.
+
+Bila muncul "sudah ada, tidak diubah", periksa apakah `FACE_SECRET` sudah terisi. Bila kosong, perintah ini menyalin satu kunci baru
+ke clipboard tanpa menampilkannya. Tempel di `backend/.env` sesudah `FACE_SECRET=`:
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" | Set-Clipboard
+```
+
+- Bentuk `FACE_SECRET`: minimal 32 karakter dan bukan kata contoh. Perintah di atas memberi 64 karakter.
+- Kosong: masuk dengan wajah tidak tersedia, yang lain tetap jalan.
+- Hilang atau diganti: data wajah lama tidak bisa dibaca lagi. Warga masuk dengan password, lalu mendaftarkan wajahnya lagi.
+- `LEDGER_SECRET` jangan pernah diganti: catatan laporan lama akan gagal diperiksa. Simpan salinannya di pengelola kata sandi.
+
+## 4. Coba dengan webcam (20 menit)
+
+Pakai wajahmu sendiri atau orang dewasa yang setuju. Terminal 1, biarkan terbuka:
+
+```powershell
+cd backend
+npm run db
+```
+
+Terminal 2. Kata sandi akun contoh tampil **sekali**, jadi catat:
+
+```powershell
+cd backend
+npm run seed
+npm run dev
+```
+
+Terminal 3:
+
+```powershell
+npm install
+npm run dev
+```
+
+1. Buka http://localhost:3000 dan masuk sebagai `warga1@example.com`.
+2. **Pengaturan** → **Masuk dengan wajah** → **Aktifkan masuk dengan wajah**. Centang dua kotak, isi password, lalu ambil tiga gambar.
+3. Keluar. Di halaman masuk isi email, lalu tekan **Masuk dengan wajah**. Pemeriksaan pertama sesudah server hidup bisa sekitar 5 detik.
+4. Minta orang dewasa lain yang setuju mencoba masuk ke akun itu. Harus ditolak.
+5. Coba juga di cahaya redup dan dengan kacamata. Catat berapa kali gagal.
+6. Selesai: **Pengaturan** → **Matikan dan hapus data wajah**.
+
+Bila muncul layar kesalahan, buka alat pengembang browser (F12 → Console) dan simpan teksnya.
+
+## 5. Baca cabang ini, lalu push (45 menit)
+
+Push sengaja dimatikan di komputer ini. Baca dulu:
+
+```powershell
+git log --oneline main..final/safe-demo
+git diff --stat main final/safe-demo
+```
+
+Bila setuju, nyalakan push, kirim, dan buat pull request:
+
+```powershell
+git remote set-url --push origin https://github.com/muhammadghiffari/LaporIn
+git push -u origin final/safe-demo
+gh pr create --repo muhammadghiffari/LaporIn --base main --head final/safe-demo --title "LaporIn: versi aman untuk demo" --body "Lihat docs/PROGRESS.md dan docs/HUMAN.md."
+```
+
+Bila `gh` meminta masuk, jalankan `gh auth login` dulu. Lalu lihat hasil CI:
+
+```powershell
+gh pr checks final/safe-demo --repo muhammadghiffari/LaporIn --watch
+```
+
+Ada empat pekerjaan: `web`, `backend`, `blockchain`, `perjalanan`. Gabungkan (merge) hanya bila semuanya hijau.
+
+## 6. Pengaturan GitHub (5 menit)
+
+1. Bila CI tidak mulai: **Settings** → **Actions** → **General** → izinkan Actions. Bila repo ini fork, buka juga tab **Actions** dan nyalakan.
+2. **Settings** → bagian keamanan kode → nyalakan **Dependabot alerts**.
+3. **Settings** → **Branches** → lindungi `main`: wajib pull request dan CI hijau. Pada repo private ini mungkin butuh paket berbayar;
+   bila tidak tersedia, lewati.
+
+## 7. Ukur batas wajah dengan orang asli (30 menit)
+
+Batas 0,5 baru diuji dengan kepala 3D karangan. Lakukan ini sebelum warga sungguhan memakainya.
+
+1. Ajak beberapa orang dewasa yang setuju. Lebih banyak orang memberi angka yang lebih berarti.
+2. Buat folder **di luar repo**, satu subfolder per orang, tanpa nama asli. Isi masing-masing minimal 3 foto JPG atau PNG yang
+   **menghadap depan**, dari hari atau cahaya berbeda:
+   ```
+   C:\ukur-wajah\orang-1\
+   C:\ukur-wajah\orang-2\
+   ```
+3. Jalankan:
+   ```powershell
+   cd backend
+   npm run wajah:ukur -- "C:\ukur-wajah"
+   ```
+4. Hasilnya: jumlah foto yang terbaca dan dilewati per orang, lalu dua baris ini:
+   - `Orang yang sama: ... lolos di 0.5: N`: N sebaiknya hampir sama dengan jumlah pasang. Bila jauh lebih kecil, orang yang benar sering ditolak.
+   - `Orang berbeda: ... lolos di 0.5: N`: N harus **0**. Bila tidak, kosongkan `FACE_SECRET` di server dan minta batasnya diperbaiki.
+5. Hapus fotonya. Perintah ini tidak menyimpan atau mengirim apa pun, dan menolak folder di dalam repo.
+   ```powershell
+   Remove-Item -Recurse "C:\ukur-wajah"
+   ```
+
+## 8. Hosting (1 sampai 2 jam)
+
+Yang dibutuhkan server backend:
+
+- **Memori lebih dari 512 MB.** Pembaca wajah membuat server memakai sekitar 310 MB, jadi 512 MB terlalu sempit.
+- **Satu proses saja** (satu instance atau replica). Batas percobaan dan pemeriksaan wajah disimpan di memori satu proses.
+- **HTTPS.** Tanpa itu kamera tidak bisa dibuka dari ponsel.
+
+Urutannya penting:
+
+1. **Isi pengaturan (environment variables) server:**
+
+   | Nama | Isi |
+   | --- | --- |
+   | `DATABASE_URL` | alamat database dari hosting |
+   | `JWT_SECRET`, `LEDGER_SECRET`, `FACE_SECRET` | tiga kunci berbeda; buat dengan perintah di langkah 3 |
+   | `NODE_ENV` | `production` |
+   | `TRUST_PROXY` | `1` di Railway atau Render. Tanpa ini semua orang terhitung satu alamat dan bisa saling mengunci |
+   | `FRONTEND_URL` | alamat web |
+   | `EMAIL_USER`, `EMAIL_PASS` | bila ingin mengirim email. Contoh lama menulis `EMAIL_PASSWORD`; nama itu tidak pernah dibaca |
+
+   Bila server lama sudah punya `LEDGER_SECRET`, jangan diganti.
+2. **Cadangkan database** lewat menu backup di hosting. Jangan lanjut tanpa cadangan.
+3. **Hentikan versi lama**, lalu pasang skema **sebelum versi baru hidup**. Tanpa tabel baru, ganti password dan ubah akun akan gagal.
+   ```powershell
+   cd backend
+   $env:DATABASE_URL = Read-Host "Alamat database"
+   npx prisma db push
+   ```
+   Pada database lama, Prisma berhenti dan menyebut kolom `face_descriptor` dan `face_verified` (mungkin juga tabel
+   `face_verification_logs`). Itu data wajah versi lama dan memang harus hilang **permanen**. Bila daftarnya **hanya** tentang `face`:
+   ```powershell
+   npx prisma db push --accept-data-loss
+   ```
+   Bila ada nama lain di daftar itu, berhenti dan tanya dulu.
+4. **Database baru yang kosong saja:** buat akun contoh dari komputer ini. Isi `LEDGER_SECRET` yang **sama dengan server**.
+   ```powershell
+   $env:LEDGER_SECRET = Read-Host "LEDGER_SECRET server"
+   npm run seed
+   ```
+   Semua akun contoh memakai kata sandi yang tampil sekali itu. Masuk sebagai `admin@example.com` dan ganti passwordnya.
+5. **Bersihkan terminal:** tutup jendela PowerShell itu.
+6. **Pasang versi baru.** Untuk Railway, biarkan Root Directory kosong supaya `Dockerfile` di folder utama dipakai. Image ini belum
+   pernah dicoba, jadi baca log build-nya.
+7. **Pasang web** (misalnya Vercel) dengan `NEXT_PUBLIC_API_URL` = alamat backend, tanpa `/api`.
+8. **Periksa:** buka `https://<alamat-backend>/api/health`. Harus ada `"status":"ok"`.
+9. **Server lama:** hapus folder `uploads/faces` bila masih ada. Isinya foto wajah pengguna.
+
+Laporan dari sebelum versi ini tidak punya catatan anti-ubah dan tampil "belum tercatat". Itu benar.
+
+## 9. Coba di ponsel (15 menit)
+
+Sesudah langkah 8, buka alamat web `https://...` di ponsel. Ulangi langkah 4 nomor 2 sampai 6 dengan akun contoh.
+Bila ada, coba Chrome di Android dan Safari di iPhone. Perhatikan apakah "Wajah tidak terlihat" sering muncul saat kepala diputar.
+
+## 10. Pilihan, bila perlu
+
+- **Chat AI:** isi `GROQ_API_KEY` di `backend/.env` atau di server. Tanpa kunci, warga memakai formulir.
+- **Peta Google:** isi `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` di `.env.local` atau di hosting web, dan batasi kuncinya (lihat SECURITY.md).
+- **Jaringan uji Polygon Amoy:** lihat [blockchain/README.md](../blockchain/README.md).
+- **Lisensi:** README lama menyebut MIT, tetapi berkas `LICENSE` tidak pernah ada. Sepakati dengan tim, lalu tambahkan berkasnya bila setuju.
+- **Aplikasi Android:** belum dikompilasi sejak perubahan terakhir, dan hanya memakai password. Di komputer dengan Flutter 3:
+  ```powershell
+  cd laporin_app
+  flutter create .
+  flutter pub get
+  flutter analyze
+  flutter build apk --release --dart-define=API_BASE_URL=https://<alamat-backend>/api
   ```
+
+## 11. Riwayat Git lama (tidak mendesak, pilihan)
+
+Tiga foto wajah pengguna dan alamat email asli masih ada di riwayat Git. **Selama repo tetap private, tidak ada yang harus dilakukan sekarang.**
+Foto itu milik orangnya: bila ia meminta dihapus, pakai pilihan B.
+
+Sebelum repo dibuka untuk umum, pilih satu:
+
+- **A. Repo baru tanpa riwayat (paling mudah).** Salin berkas yang sekarang saja, dan biarkan repo lama private:
+  ```powershell
+  git archive --format=zip -o ..\laporin-tanpa-riwayat.zip final/safe-demo
+  ```
+  Buka zip itu di folder baru, lalu buat repo baru dari sana.
+- **B. Bersihkan riwayat, bersama Abhi.** Semua nomor commit berubah, jadi semua orang harus clone ulang. Buat cadangan dulu.
+  Butuh [git filter-repo](https://github.com/newren/git-filter-repo), yang tidak ada di komputer ini, jadi perintah ini belum pernah dijalankan di sini:
+  ```powershell
   git clone --mirror <alamat-repo> laporin-bersih
   cd laporin-bersih
-  git filter-repo --invert-paths --path backend/uploads --path USER_CREDENTIALS.md --path DEMO_ACCOUNTS.md --path backend/scripts/update-email-password.js --path backend/scripts/seed-real-jakarta.js --path backend/scripts/seed-admin-kelurahan.js --path backend/scripts/seed-rt-rw-structure.js --path backend/scripts/preview-email-templates.js --path backend/scripts/test-rt-dashboard-api.js --path backend/SEEDER_GUIDE.md --path backend/SEED_DATA_GUIDE.md --path public/laporin.apk
+  git filter-repo --invert-paths --path uploads --path USER_CREDENTIALS.md --path DEMO_ACCOUNTS.md --path backend/scripts/update-email-password.js --path backend/scripts/seed-real-jakarta.js --path backend/scripts/seed-admin-kelurahan.js --path backend/scripts/seed-rt-rw-structure.js --path backend/scripts/preview-email-templates.js --path backend/scripts/test-rt-dashboard-api.js --path backend/SEEDER_GUIDE.md --path backend/SEED_DATA_GUIDE.md --path public/laporin.apk
   ```
-  Dokumen lama di `docs/` juga memuat email: ganti isinya dengan `--replace-text`. Setelah push paksa, minta GitHub Support
-  menghapus cache commit lama, karena commit lama masih bisa dibuka lewat alamatnya.
-
-## 2. Server dan database yang sudah online
-
-- Tambahkan `LEDGER_SECRET` (acak, minimal 32 karakter) sebelum memasang versi ini. Tanpa itu server tidak hidup.
-  Jangan diganti sesudahnya: catatan lama akan gagal diperiksa.
-- Isi `TRUST_PROXY=1` di Railway atau Render. Tanpa itu semua orang terhitung satu alamat, dan 30 kali salah kata sandi mengunci login semua orang selama 15 menit.
-- Nama variabel email sekarang `EMAIL_PASS` (contoh lama menulis `EMAIL_PASSWORD`, yang tidak pernah dibaca).
-- Cadangkan database, lalu jalankan `npx prisma db push`. Ini **menghapus permanen kolom wajah** dan tabel log wajah.
-  Prisma akan meminta `--accept-data-loss`; itu memang tujuannya.
-- Hapus juga folder `uploads/faces` di server bila ada.
-- Laporan yang dibuat sebelum versi ini tidak punya catatan anti-ubah dan akan tampil "belum tercatat".
-
-## 3. Aplikasi Android
-
-- `public/laporin.apk` dihapus karena masih berisi masuk dengan wajah. Tautan unduhnya juga dihapus.
-- Flutter tidak ada di komputer ini, jadi perubahan di `laporin_app/` **belum dikompilasi**. Di komputer dengan Flutter 3:
-  `cd laporin_app`, `flutter pub get`, `flutter analyze`, lalu `flutter build apk --release`.
-
-## 4. Pilihan, bila perlu
-
-- Chat AI: isi `GROQ_API_KEY` di `backend/.env`. Tanpa kunci, warga memakai formulir.
-- Jaringan uji Polygon Amoy: lihat `blockchain/README.md`. Tidak wajib.
-- CI: `.github/workflows/ci.yml` baru berjalan setelah cabang ini di-push. Hasil hijau di GitHub belum pernah terlihat.
-- Lisensi: README lama menyebut MIT, tetapi berkas `LICENSE` tidak pernah ada. Sebutan itu dihapus. Bila memang MIT, sepakati dengan tim lalu tambahkan berkasnya.
+  Dokumen lama lain juga memuat email: ganti isinya dengan `--replace-text`. Sesudah push paksa, minta GitHub Support menghapus
+  salinan commit lama. Fork harus dibersihkan sendiri oleh pemiliknya.
