@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { pantau, tanpaGalat } from './galat';
 
@@ -112,5 +113,97 @@ test('ponsel 390 px dan papan ketik: masuk dan melapor tanpa tetikus, tidak ada 
     await page.goto(alamat);
     await page.waitForLoadState('networkidle');
     expect(await page.evaluate(() => document.documentElement.scrollWidth), alamat).toBeLessThanOrEqual(390);
+  }
+});
+
+const API = 'http://127.0.0.1:3011/api';
+const tokenDi = (page: Page) => page.evaluate(() => localStorage.getItem('token')!);
+
+test('chat dengan empat foto besar tetap berjalan, dan pesan batas dari server terlihat', async ({ browser }) => {
+  const page = await masuk(browser, 'warga9');
+  const badan: { ukuran: number; foto: number }[] = [];
+  page.on('request', (r) => {
+    if (!r.url().endsWith('/api/chat') || r.method() !== 'POST') return;
+    const isi = r.postData()!;
+    badan.push({ ukuran: isi.length, foto: isi.split('data:image/').length - 1 });
+  });
+  // Gambar acak 1160 x 1160 tanpa kompresi, sekitar 4 MB.
+  const bmp = randomBytes(54 + 1160 * 1160 * 3).fill(0, 0, 54);
+  bmp.write('BM');
+  for (const [nilai, letak] of [[bmp.length, 2], [54, 10], [40, 14], [1160, 18], [1160, 22], [0x180001, 26]]) bmp.writeUInt32LE(nilai, letak);
+
+  await page.getByRole('button', { name: 'Chat Asisten' }).click();
+  const jawaban = page.locator('#chat-widget').getByText('Jawaban tetap dari model tiruan.');
+  for (const [i, foto] of [true, true, true, true, false].entries()) {
+    if (foto) await page.locator('#chat-widget input[type=file]').setInputFiles({ name: 'acak.bmp', mimeType: 'image/bmp', buffer: bmp });
+    await page.getByLabel('Ketik pesan').fill(`halo ${i}`);
+    await page.getByRole('button', { name: 'Kirim', exact: true }).click();
+    await expect(jawaban).toHaveCount(i + 1);
+  }
+  expect(badan.map((b) => b.foto)).toEqual([1, 2, 2, 2, 1]); // hanya tiga pesan terakhir, jawaban asisten ikut dihitung
+  expect(Math.max(...badan.map((b) => b.ukuran))).toBeLessThan(5_000_000);
+
+  await page.route('**/api/chat', (r) => r.fulfill({ status: 429, json: { error: 'Terlalu banyak percobaan.' } }));
+  await page.getByLabel('Ketik pesan').fill('halo lagi');
+  await page.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(page.getByText('Terlalu banyak percobaan.')).toBeVisible();
+});
+
+test('jawaban 401 untuk token lama tidak mengeluarkan sesi yang baru', async ({ browser }) => {
+  const page = await masuk(browser, 'warga7');
+  let lepas = () => {};
+  const gerbang = new Promise<void>((ok) => { lepas = ok; });
+  await page.route('**/api/reports**', async (r) => { await gerbang; await r.continue(); });
+  const tertahan = page.waitForRequest('**/api/reports**');
+  const ditolak = page.waitForResponse((r) => r.url().includes('/api/reports') && r.status() === 401);
+  await tertahan;
+  // Tab lain mengganti password: token lama mati, token baru tersimpan.
+  const sandi = process.env.E2E_PASSWORD;
+  const { token } = await (await page.request.patch(`${API}/auth/password`, {
+    headers: { Authorization: `Bearer ${await tokenDi(page)}` },
+    data: { currentPassword: sandi, newPassword: sandi },
+  })).json();
+  expect(typeof token).toBe('string');
+  await page.evaluate((t) => localStorage.setItem('token', t), token);
+  lepas();
+  await ditolak;
+  await page.waitForTimeout(1000);
+  expect(await tokenDi(page) === token).toBe(true);
+  expect(page.url()).toContain('/dashboard');
+
+  // Token yang sedang dipakai ditolak: tetap keluar.
+  await page.evaluate(() => localStorage.setItem('token', 'salah'));
+  await page.reload();
+  await page.waitForURL('**/login');
+});
+
+test('formulir akun yang sudah diubah admin lain ditolak dengan pesan', async ({ browser }) => {
+  const page = await masuk(browser, 'admin');
+  await page.goto('/pengguna');
+  await page.getByPlaceholder(/Cari/i).first().fill('warga7@');
+  const baris = page.getByRole('row').filter({ hasText: 'warga7@example.com' });
+  await baris.getByRole('menuitem', { name: 'Edit' }).click();
+  const headers = { Authorization: `Bearer ${await tokenDi(page)}` };
+  const { data: [akun] } = await (await page.request.get(`${API}/auth/users?search=warga7@`, { headers })).json();
+  const ubah = await page.request.put(`${API}/auth/users/${akun.id}`, { headers, data: { ...akun, role: 'pengurus' } });
+  expect(ubah.status()).toBe(200);
+  await page.getByRole('button', { name: 'Simpan Perubahan' }).click();
+  await expect(page.getByRole('dialog').getByText(/baru saja diubah orang lain/)).toBeVisible();
+  await page.getByRole('button', { name: 'Batal' }).click();
+  await expect(baris.getByText('Pengurus')).toBeVisible(); // daftarnya sudah memuat peran yang baru
+});
+
+test('daftar laporan mengambil halaman berikutnya sampai semua laporan ada', async ({ browser }) => {
+  const page = await masuk(browser, 'pengurus1');
+  const laporan = (id: number) => ({
+    id, title: `Laporan halaman ${id}`, description: 'x', status: 'pending', urgency: 'low', category: 'lainnya', location: 'x', created_at: new Date().toISOString(),
+  });
+  // Laporan 1 terkirim dua kali: laporan baru di antara dua permintaan menggeser halaman.
+  await page.route('**/api/reports?**', (r) => r.fulfill({
+    json: { total: 3, data: new URL(r.request().url()).searchParams.get('offset') === '1' ? [laporan(1), laporan(2)] : [laporan(1)] },
+  }));
+  for (const alamat of ['/dashboard', '/laporan']) {
+    await page.goto(alamat);
+    await expect(page.getByText('Laporan halaman 2').first(), alamat).toBeVisible();
   }
 });

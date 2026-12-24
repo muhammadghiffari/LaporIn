@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import api from '@/lib/api';
+import api, { pesanError } from '@/lib/api';
 import { MessageCircle, Sparkles, X, Send, Maximize2, Minimize2, Bot, Zap, CheckCircle2, XCircle, Image as ImageIcon, Paperclip, Edit2, Save, MapPin, Tag, AlertTriangle, FileImage, Clock3 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { useToast } from '@/hooks/useToast';
@@ -13,6 +13,27 @@ const createMessage = (msg: Omit<Msg, 'timestamp'> & { timestamp?: string }): Ms
   ...msg,
   timestamp: msg.timestamp ?? new Date().toISOString(),
 });
+
+/** Server hanya melihat foto di tiga pesan terakhir; mengirim semuanya melewati batas ukuran permintaan. */
+const untukServer = (messages: Msg[]) => messages.map(({ role, content, imageUrl }, i) => ({
+  role, content, imageUrl: i >= messages.length - 3 ? imageUrl : undefined,
+}));
+
+const SISI_FOTO = 1600;
+/** Foto dari kamera ponsel bisa 5 MB, padahal ukuran ini cukup untuk melihat masalahnya. */
+async function kecilkanFoto(file: File): Promise<string> {
+  const foto = await createImageBitmap(file);
+  const skala = Math.min(1, SISI_FOTO / Math.max(foto.width, foto.height));
+  const kanvas = document.createElement('canvas');
+  kanvas.width = Math.round(foto.width * skala);
+  kanvas.height = Math.round(foto.height * skala);
+  const kuas = kanvas.getContext('2d')!;
+  kuas.fillStyle = '#fff'; // JPEG tidak punya bagian tembus pandang
+  kuas.fillRect(0, 0, kanvas.width, kanvas.height);
+  kuas.drawImage(foto, 0, 0, kanvas.width, kanvas.height);
+  foto.close();
+  return kanvas.toDataURL('image/jpeg', 0.8);
+}
 
 const isSameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() &&
@@ -177,35 +198,29 @@ export default function ChatWidget() {
   const send = async () => {
     if ((!input.trim() && !imageFile) || loading) return;
     
-    // Convert image to base64 if exists
-    let imageBase64 = null;
+    setLoading(true);
+    let foto: string | undefined;
     if (imageFile) {
-      const reader = new FileReader();
-      imageBase64 = await new Promise<string>((resolve, reject) => {
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(imageFile);
-      });
+      try {
+        foto = await kecilkanFoto(imageFile);
+      } catch {
+        setLoading(false);
+        showError('Foto ini tidak bisa dibuka. Pakai foto JPG atau PNG.');
+        return;
+      }
     }
     
     const userMsg = createMessage({ 
       role: 'user' as const, 
       content: input || (imageFile ? '[Gambar terlampir]' : ''),
-      imageUrl: imageBase64 || undefined
+      imageUrl: foto
     });
     const next: Msg[] = [...messages, userMsg];
     setMessages(next);
     setInput('');
     removeImage();
-    setLoading(true);
     try {
-      const { data } = await api.post('/chat', { 
-        messages: next.map(m => ({
-          role: m.role,
-          content: m.content,
-          imageUrl: m.imageUrl
-        }))
-      });
+      const { data } = await api.post('/chat', { messages: untukServer(next) });
       const assistantMsg = createMessage({ 
         role: 'assistant' as const, 
         content: data.reply,
@@ -265,10 +280,10 @@ export default function ChatWidget() {
           new CustomEvent('chat-report-data', { detail: data.reportData })
         );
       }
-    } catch {
+    } catch (error) {
       setMessages([
         ...next,
-        createMessage({ role: 'assistant' as const, content: 'Maaf, asisten sedang tidak bisa menjawab. Anda tetap bisa mengirim laporan lewat formulir.', keFormulir: true }),
+        createMessage({ role: 'assistant' as const, content: pesanError(error, 'Maaf, asisten sedang tidak bisa menjawab. Anda tetap bisa mengirim laporan lewat formulir.'), keFormulir: true }),
       ]);
     } finally {
       setLoading(false);
@@ -337,7 +352,7 @@ export default function ChatWidget() {
       const next: Msg[] = [...messages, createMessage({ role: 'user' as const, content: cancelMessage })];
       setMessages(next);
       
-      const { data } = await api.post('/chat', { messages: next });
+      const { data } = await api.post('/chat', { messages: untukServer(next) });
       setMessages([...next, createMessage({ role: 'assistant' as const, content: data.reply })]);
     } catch {
       setMessages([

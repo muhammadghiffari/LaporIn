@@ -130,6 +130,12 @@ describe('angka di chat mengikuti hak lihat', () => {
   });
 });
 
+test('pesan tanpa tempat: lokasi draf memakai RT/RW warga', async () => {
+  const u = await buatUser({ rtRw: 'RT004/RW779' });
+  const { body } = await chat(u, 'tolong buatkan laporan, lampu mati di sekitar sini sejak kemarin');
+  expect(body.reportData?.location).toBe('RT004/RW779');
+});
+
 test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim lagi ke model', async () => {
   const u = await buatUser();
   const isi = 'Tetangga saya mengalami masalah di rumahnya';
