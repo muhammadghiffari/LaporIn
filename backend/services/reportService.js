@@ -34,7 +34,7 @@ function titipkanKeJaringanUji(entry, simpan) {
 const rapi = (teks) => (teks ?? '').trim().toLowerCase();
 const adaGps = ({ latitude, longitude }) => !!(latitude && longitude);
 
-/** Hanya ulangan yang sama persis. Yang mirip tetap diterima dan ditandai untuk petugas oleh runFraudDetection. */
+/** Hanya ulangan yang sama persis. Yang mirip tetap diterima; runFraudDetection hanya mencatatnya di log pemeriksaan. */
 async function tolakUlangan(tx, userId, baru) {
   // Akunnya dikunci, supaya tombol yang ditekan dua kali tidak menyimpan dua laporan.
   await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;

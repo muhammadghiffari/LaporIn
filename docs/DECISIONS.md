@@ -57,6 +57,6 @@
 ## Perbaikan audit (24 Desember 2026)
 
 - Laporan dari formulir dan dari chat lewat satu fungsi, `kirimLaporan`. ~~Akibatnya formulir juga menolak laporan sendiri yang sama di tempat yang sama dalam sehari, dan~~ Laporan dari chat ikut dihitung dalam batas laporan.
-- Yang ditolak hanya ulangan persis dalam 24 jam: judul, deskripsi, lokasi, dan tanda rahasia sama, jaraknya paling jauh 50 meter (atau keduanya tanpa GPS), dan laporan lamanya tidak dibatalkan. Yang hanya mirip diterima dan ditandai untuk petugas.
+- Yang ditolak hanya ulangan persis dalam 24 jam: judul, deskripsi, lokasi, dan tanda rahasia sama, jaraknya paling jauh 50 meter (atau keduanya tanpa GPS), dan laporan lamanya tidak dibatalkan. Yang hanya mirip diterima dan dicatat di log pemeriksaan. Log itu belum tampil di halaman petugas.
 - Posisi alamat untuk peta hanya disimpan di memori, tidak pernah ditulis ke laporan, karena isi laporan tercatat.
 - Email baru disimpan dengan huruf kecil. Dua akun lama yang hanya berbeda huruf besar tidak digabungkan; masing-masing masuk dengan ejaan persisnya.
