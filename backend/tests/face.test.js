@@ -1,6 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { Worker } = require('worker_threads');
 const request = require('supertest');
 const sharp = require('sharp');
 const { prisma, buatUser } = require('./helpers/factory');
@@ -52,6 +53,12 @@ describe('persetujuan', () => {
       tersedia: true, aktif: false, disetujui_pada: null, versi: null, sampai: null,
       persetujuan: { versi: '2026-12-24', judul: 'Masuk dengan wajah', isi: Array(5).fill(expect.any(String)) },
     });
+  });
+
+  test('teksnya menyebut verifikasi yang dicabut dan tipuan dengan foto', async () => {
+    const { persetujuan: { isi } } = await keadaan(await buatUser());
+    expect(isi[2]).toMatch('verifikasi akun Anda dicabut');
+    expect(isi[4]).toMatch('foto dari beberapa arah');
   });
 
   test.each([
@@ -111,10 +118,14 @@ describe('mendaftarkan wajah', () => {
   ])('%s saat wajah sedang dibaca: tidak ada data yang tertinggal', async (_, data) => {
     const u = await buatUser();
     const { body: { id, langkah } } = await mulaiDaftar(u);
-    const janji = kirim('post', '/face/enroll', { auth: u.auth, isi: { id, gambar: jawab(langkah) } }).then((r) => r);
-    await new Promise((ok) => { setTimeout(ok, 100); }); // sudah lewat pemeriksaan token, belum selesai membaca
-    await prisma.user.update({ where: { id: u.id }, data });
-    expect((await janji).status).toBe(409);
+    // Akun diubah tepat saat pembacaan dimulai: sudah lewat pemeriksaan token, belum disimpan.
+    const asli = Worker.prototype.postMessage;
+    const mulaiBaca = jest.spyOn(Worker.prototype, 'postMessage').mockImplementation(function kirimNanti(pesan) {
+      prisma.user.update({ where: { id: u.id }, data }).then(() => asli.call(this, pesan));
+    });
+    const r = await kirim('post', '/face/enroll', { auth: u.auth, isi: { id, gambar: jawab(langkah) } });
+    expect(mulaiBaca).toHaveBeenCalledTimes(1);
+    expect(r.status).toBe(409);
     expect(await baris(u)).toBeNull();
   });
 });
@@ -247,6 +258,33 @@ describe('batas percobaan', () => {
     expect((await gagal('y@example.com', dari)).status).toBe(429);
   });
 
+  test('10 kali mulai mendaftar untuk satu akun, juga bila semuanya berhasil dan alamatnya berganti', async () => {
+    const [u, lain] = [await buatUser(), await buatUser()];
+    for (let i = 0; i < 10; i += 1) expect((await mulaiDaftar(u)).status).toBe(200);
+    expect((await mulaiDaftar(u)).status).toBe(429);
+    expect((await mulaiDaftar(lain)).status).toBe(200);
+  });
+
+  test('server sibuk tidak dihitung sebagai percobaan gagal', async () => {
+    const a = await wargaBerwajah();
+    const dari = alamatBaru();
+    const tahan = jest.spyOn(Worker.prototype, 'postMessage').mockImplementation(() => {}); // antrean penuh dan tidak bergerak
+    const antre = Promise.allSettled(Array.from({ length: 10 }, () => bacaWajah([foto('a-depan')], ['depan'])));
+    try {
+      for (let i = 0; i < 31; i += 1) expect((await masuk(a.email, { dari })).status).toBe(503);
+    } finally {
+      tahan.mockRestore();
+      await tutup();
+      await antre;
+    }
+    expect((await masuk(a.email, { dari })).status).toBe(200);
+  });
+
+  test('email yang bukan teks tidak merusak pembatas', async () => {
+    const r = await gagal({ toString: 1, valueOf: 1 });
+    expect([r.status, r.body]).toEqual([400, { error: 'Email wajib diisi' }]);
+  });
+
   test('60 tantangan masuk dari satu alamat', async () => {
     const dari = alamatBaru();
     for (let i = 0; i < 60; i += 1) expect((await kirim('post', '/face/login/start', { dari })).status).toBe(200);
@@ -288,6 +326,16 @@ describe('menghapus', () => {
     await pasang(w);
     expect((await kirim('delete', `/users/${w.id}`, { auth: admin.auth })).status).toBe(200);
     expect(await baris(w)).toBeNull();
+  });
+
+  test('verifikasi dicabut: barisnya hilang, dan diverifikasi lagi tidak menghidupkannya', async () => {
+    const admin = await buatUser({ role: 'admin' });
+    const u = await wargaBerwajah();
+    const verifikasi = async (approved) => (await kirim('post', `/warga/${u.id}/verify`, { auth: admin.auth, isi: { approved } })).status;
+    expect(await verifikasi(false)).toBe(200);
+    expect(await baris(u)).toBeNull();
+    expect(await verifikasi(true)).toBe(200);
+    expect((await masuk(u.email)).status).toBe(401);
   });
 
   const habis = { expiresAt: new Date(Date.now() - 1000) };

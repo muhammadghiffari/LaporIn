@@ -8,9 +8,9 @@ const PERSETUJUAN = {
   isi: [
     'Yang disimpan: 128 angka yang menggambarkan wajah Anda, dalam bentuk terkunci (terenkripsi), beserta waktu dan versi persetujuan ini. Foto tidak pernah disimpan.',
     'Untuk apa: hanya untuk memeriksa bahwa Anda yang masuk ke akun ini. Angka itu tidak dikirim ke pihak lain.',
-    'Berapa lama: paling lama 12 bulan. Terhapus lebih cepat bila Anda mematikannya, mengganti password, menjadi pengurus, atau akun Anda dihapus.',
+    'Berapa lama: paling lama 12 bulan. Terhapus lebih cepat bila Anda mematikannya, mengganti password, menjadi pengurus, verifikasi akun Anda dicabut, atau akun Anda dihapus.',
     'Cara menghapus: buka Pengaturan, bagian Masuk dengan wajah, lalu tekan "Matikan dan hapus data wajah".',
-    'Batasnya: pemeriksaan ini tidak menghentikan semua penipuan. Video, topeng, atau orang yang sangat mirip bisa lolos. Password tetap bisa dipakai kapan saja.',
+    'Batasnya: pemeriksaan ini tidak menghentikan semua penipuan. Video, foto dari beberapa arah, topeng, atau orang yang sangat mirip bisa lolos. Password tetap bisa dipakai kapan saja.',
   ],
 };
 const LANGKAH = [['depan', 'kiri', 'kanan'], ['depan', 'kanan', 'kiri'], ['depan', 'kiri', 'depan'], ['depan', 'kanan', 'depan']];
@@ -44,7 +44,7 @@ function bukaAngka(data, userId) {
   }
 }
 
-// shortcut: tantangan hanya ada di memori satu proses server, pindahkan ke database bila servernya lebih dari satu
+// shortcut: tantangan ini dan hitungan batas percobaan di face.routes.js hanya ada di memori satu proses server, pindahkan ke database bila servernya lebih dari satu
 const tantangan = new Map();
 
 function buatTantangan(isi) {

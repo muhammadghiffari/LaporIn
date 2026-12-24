@@ -338,12 +338,6 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     }
     if (rt_rw && !RT_RW.test(rt_rw)) return res.status(400).json(SALAH_RT_RW);
     
-    // Validasi role
-    const daftarRoleValid = ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw', 'admin'];
-    if (!daftarRoleValid.includes(role)) {
-      return res.status(400).json({ error: 'Role tidak valid' });
-    }
-    
     // Cek apakah user target ada
     const userTarget = await prisma.user.findUnique({
       where: { id: parseInt(id) },
@@ -354,8 +348,14 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
       return res.status(404).json({ error: 'User tidak ditemukan' });
     }
     
+    // Validasi role. Role yang tidak berubah selalu boleh, supaya admin_sistem bisa mengubah datanya sendiri.
+    const daftarRoleValid = ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw', 'admin'];
+    if (role !== userTarget.role && !daftarRoleValid.includes(role)) {
+      return res.status(400).json({ error: 'Role tidak valid' });
+    }
+
     // Cegah edit admin lain kecuali admin sistem
-    if (editorRole !== 'admin_sistem') {
+    if (editorRole !== 'admin_sistem' && userTarget.id !== editorId) {
       if (userTarget.role === 'admin' || userTarget.role === 'admin_sistem') {
         return res.status(403).json({ error: 'Tidak dapat mengedit admin lain' });
       }
@@ -364,6 +364,10 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
     // Tanpa ini admin bisa diturunkan dulu, lalu dihapus
     if (ADMIN.includes(userTarget.role) && role !== userTarget.role) {
       return res.status(403).json({ error: 'Peran admin tidak dapat diubah' });
+    }
+    // Mengganti email admin lain sama dengan mengunci akunnya
+    if (ADMIN.includes(userTarget.role) && userTarget.id !== editorId && email !== userTarget.email) {
+      return res.status(403).json({ error: 'Email admin lain tidak dapat diubah' });
     }
 
     // Cek apakah email sudah digunakan user lain
@@ -711,7 +715,7 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
     }
     
     // Update status verifikasi
-    const updatedWarga = await prisma.user.update({
+    const [updatedWarga] = await prisma.$transaction([prisma.user.update({
       where: { id: parseInt(userId) },
       data: {
         isVerified: approved,
@@ -736,7 +740,9 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
           }
         }
       }
-    });
+    }),
+    // Warga yang belum diverifikasi tidak bisa masuk, jadi tidak bisa menghapus data wajahnya sendiri
+    prisma.faceCredential.deleteMany({ where: { userId: parseInt(userId), user: { isVerified: false } } })]);
     
     console.log(`[User Verification] User ${idUser} (${roleUser}) ${approved ? 'approved' : 'rejected'} verification for warga ${userId}`);
     

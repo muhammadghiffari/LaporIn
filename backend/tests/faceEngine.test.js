@@ -105,6 +105,7 @@ test('pekerja yang berhenti karena kesalahan menjawab SIBUK lalu diganti', async
 
 test('bacaan yang macet 30 detik menghentikan pekerja, menunggu giliran tidak dihitung', async () => {
   await bacaA();
+  const catat = jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   try {
     const [pertama, kedua] = [bacaA(), bacaA()];
@@ -114,10 +115,13 @@ test('bacaan yang macet 30 detik menghentikan pekerja, menunggu giliran tidak di
     expect((await kedua).angka).toHaveLength(128);
 
     const macet = tolak(bacaA(), 'SIBUK');
+    expect(catat).not.toHaveBeenCalled();
     jest.advanceTimersByTime(30000);
     await macet;
+    expect(catat).toHaveBeenCalledTimes(1);
   } finally {
     jest.useRealTimers();
+    catat.mockRestore();
   }
   expect((await bacaA()).angka).toHaveLength(128);
 });
