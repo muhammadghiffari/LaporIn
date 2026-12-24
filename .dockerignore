@@ -1,0 +1,11 @@
+# Dockerfile di folder ini hanya memakai backend/, jadi yang lain tidak pernah masuk ke image.
+*
+!backend
+**/node_modules
+**/.env*
+**/*.log
+backend/.local-db
+backend/generated
+backend/uploads
+backend/coverage
+backend/tests

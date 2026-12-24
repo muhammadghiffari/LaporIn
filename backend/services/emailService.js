@@ -31,17 +31,21 @@ function initEmailService() {
 // Initialize on module load
 const isEmailEnabled = initEmailService();
 
+const TANDA_HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+/** Isi dari orang atau AI harus tampil sebagai teks, bukan menjadi link atau tombol di email resmi. */
+const aman = (teks) => String(teks ?? '').replace(/[&<>"']/g, (c) => TANDA_HTML[c]);
+/** Untuk judul email dan isian pendek di teks biasa: ganti baris bisa meniru bagian lain dari email. */
+const satuBaris = (teks) => String(teks ?? '').replace(/\s+/g, ' ');
+
 /**
  * Replace template variables dengan data real
  */
 function replaceTemplateVariables(template, data) {
-  let result = template;
-  
   const variables = {
-    '{nama_warga}': data.namaWarga || data.name || 'Warga',
-    '{judul_laporan}': data.judulLaporan || data.title || 'Laporan',
+    '{nama_warga}': satuBaris(data.namaWarga || data.name || 'Warga'),
+    '{judul_laporan}': satuBaris(data.judulLaporan || data.title || 'Laporan'),
     '{deskripsi}': data.deskripsi || data.description || '',
-    '{lokasi}': data.lokasi || data.location || '',
+    '{lokasi}': satuBaris(data.lokasi || data.location || ''),
     '{status}': data.status || 'pending',
     '{tanggal}': data.tanggal || new Date().toLocaleDateString('id-ID', {
       weekday: 'long',
@@ -55,11 +59,7 @@ function replaceTemplateVariables(template, data) {
     '{link_detail}': data.linkDetail || `${process.env.FRONTEND_URL || 'http://localhost:3000'}/reports/${data.reportId || ''}`
   };
   
-  for (const [key, value] of Object.entries(variables)) {
-    result = result.replace(new RegExp(key, 'g'), value);
-  }
-  
-  return result;
+  return template.replace(/\{\w+\}/g, (kunci) => variables[kunci] ?? kunci);
 }
 
 /**
@@ -184,7 +184,7 @@ async function sendEmailLaporanBaru(report, reporter) {
         return transporter.sendMail({
           from: `"LaporIn System" <${process.env.EMAIL_USER}>`,
           to: admin.email,
-          subject: `🔒 [SENSITIF] Laporan Baru dari ${reporter.name} - RT/RW ${rtRwLaporan || 'Tidak diketahui'}`,
+          subject: `🔒 [SENSITIF] Laporan Baru dari ${satuBaris(reporter.name)} - RT/RW ${satuBaris(rtRwLaporan || 'Tidak diketahui')}`,
           text: emailContent.replace(/<[^>]*>/g, ''),
           html: `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -192,12 +192,12 @@ async function sendEmailLaporanBaru(report, reporter) {
                 <p style="color: #991B1B; font-weight: bold; margin: 0;">🔒 LAPORAN SENSITIF/RAHASIA</p>
                 <p style="color: #7F1D1D; margin: 4px 0 0 0; font-size: 14px;">Laporan ini bersifat sensitif. Hanya Superadmin yang menerima notifikasi ini.</p>
               </div>
-              <h2 style="color: #3B82F6;">🔔 Laporan Baru dari ${reporter.name}</h2>
+              <h2 style="color: #3B82F6;">🔔 Laporan Baru dari ${aman(reporter.name)}</h2>
               <div style="background: #F3F4F6; padding: 20px; border-radius: 8px; margin: 20px 0;">
-                <p><strong>📋 Judul:</strong> ${report.title}</p>
-                <p><strong>📍 Lokasi:</strong> ${report.location || 'Tidak disebutkan'}</p>
+                <p><strong>📋 Judul:</strong> ${aman(report.title)}</p>
+                <p><strong>📍 Lokasi:</strong> ${aman(report.location || 'Tidak disebutkan')}</p>
                 <p><strong>📝 Deskripsi:</strong></p>
-                <p>${report.description}</p>
+                <p>${aman(report.description)}</p>
                 <p><strong>📅 Tanggal:</strong> ${new Date(report.createdAt).toLocaleDateString('id-ID', {
                   weekday: 'long',
                   year: 'numeric',
@@ -206,8 +206,8 @@ async function sendEmailLaporanBaru(report, reporter) {
                   hour: '2-digit',
                   minute: '2-digit'
                 })}</p>
-                <p><strong>Kategori:</strong> ${report.category || 'Tidak disebutkan'}</p>
-                <p><strong>Urgensi:</strong> ${report.urgency || 'Tidak disebutkan'}</p>
+                <p><strong>Kategori:</strong> ${aman(report.category || 'Tidak disebutkan')}</p>
+                <p><strong>Urgensi:</strong> ${aman(report.urgency || 'Tidak disebutkan')}</p>
               </div>
               <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/reports/${report.id}" 
                  style="background: #3B82F6; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">
@@ -308,19 +308,19 @@ async function sendEmailLaporanBaru(report, reporter) {
       return transporter.sendMail({
         from: `"LaporIn System" <${process.env.EMAIL_USER}>`,
         to: admin.email,
-        subject: `📋 Laporan Baru dari ${reporter.name} - RT/RW ${rtRwLaporan || 'Tidak diketahui'}`,
+        subject: `📋 Laporan Baru dari ${satuBaris(reporter.name)} - RT/RW ${satuBaris(rtRwLaporan || 'Tidak diketahui')}`,
         text: emailContent.replace(/<[^>]*>/g, ''), // Remove HTML tags for text version
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #3B82F6;">🔔 Laporan Baru dari ${reporter.name}</h2>
+            <h2 style="color: #3B82F6;">🔔 Laporan Baru dari ${aman(reporter.name)}</h2>
             ${isSuperAdmin ? '<p style="background: #FEF3C7; padding: 8px; border-radius: 4px; color: #92400E;"><strong>📌 Notifikasi Superadmin:</strong> Laporan ini dikirim ke semua superadmin untuk monitoring.</p>' : ''}
             <div style="background: #F3F4F6; padding: 20px; border-radius: 8px; margin: 20px 0;">
-              <p><strong>📋 Judul:</strong> ${report.title}</p>
-              <p><strong>👤 Pelapor:</strong> ${reporter.name}</p>
-              <p><strong>📍 Lokasi:</strong> ${report.location || 'Tidak disebutkan'}</p>
-              <p><strong>🏘️ RT/RW:</strong> ${rtRwLaporan || 'Tidak diketahui'}</p>
+              <p><strong>📋 Judul:</strong> ${aman(report.title)}</p>
+              <p><strong>👤 Pelapor:</strong> ${aman(reporter.name)}</p>
+              <p><strong>📍 Lokasi:</strong> ${aman(report.location || 'Tidak disebutkan')}</p>
+              <p><strong>🏘️ RT/RW:</strong> ${aman(rtRwLaporan || 'Tidak diketahui')}</p>
               <p><strong>📝 Deskripsi:</strong></p>
-              <p>${report.description}</p>
+              <p>${aman(report.description)}</p>
               <p><strong>📅 Tanggal:</strong> ${new Date(report.createdAt).toLocaleDateString('id-ID', {
                 weekday: 'long',
                 year: 'numeric',
@@ -329,15 +329,15 @@ async function sendEmailLaporanBaru(report, reporter) {
                 hour: '2-digit',
                 minute: '2-digit'
               })}</p>
-              ${report.category ? `<p><strong>🏷️ Kategori:</strong> ${report.category}</p>` : ''}
-              ${report.urgency ? `<p><strong>⚡ Urgensi:</strong> ${report.urgency}</p>` : ''}
+              ${report.category ? `<p><strong>🏷️ Kategori:</strong> ${aman(report.category)}</p>` : ''}
+              ${report.urgency ? `<p><strong>⚡ Urgensi:</strong> ${aman(report.urgency)}</p>` : ''}
             </div>
             <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/reports/${report.id}" 
                style="background: #3B82F6; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block; margin-top: 10px;">
               Lihat Detail Laporan
             </a>
             <p style="color: #6B7280; margin-top: 20px; font-size: 14px;">
-              Anda menerima email ini sebagai ${roleLabel}${rtRwLaporan ? ` untuk RT/RW ${rtRwLaporan}` : ''}
+              Anda menerima email ini sebagai ${roleLabel}${rtRwLaporan ? ` untuk RT/RW ${aman(rtRwLaporan)}` : ''}
             </p>
           </div>
         `
@@ -414,20 +414,20 @@ async function sendEmailStatusUpdate(report, reporter, oldStatus, newStatus) {
       text: emailContent,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #10B981;">${subject}</h2>
+          <h2 style="color: #10B981;">${aman(subject)}</h2>
           <div style="background: #F3F4F6; padding: 20px; border-radius: 8px; margin: 20px 0;">
-            <p><strong>📋 Judul:</strong> ${report.title}</p>
+            <p><strong>📋 Judul:</strong> ${aman(report.title)}</p>
             <p><strong>📊 Status:</strong> <span style="background: #10B981; color: white; padding: 4px 8px; border-radius: 4px;">${statusLabel}</span></p>
-            <p><strong>📍 Lokasi:</strong> ${report.location || 'Tidak disebutkan'}</p>
+            <p><strong>📍 Lokasi:</strong> ${aman(report.location || 'Tidak disebutkan')}</p>
             <p><strong>📝 Deskripsi:</strong></p>
-            <p>${report.description}</p>
+            <p>${aman(report.description)}</p>
           </div>
           <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/reports/${report.id}" 
              style="background: #10B981; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">
             Lihat Detail Laporan
           </a>
           <p style="color: #6B7280; margin-top: 20px; font-size: 14px;">
-            RT/RW ${report.user?.rtRw || reporter.rtRw || ''}
+            RT/RW ${aman(report.user?.rtRw || reporter.rtRw || '')}
           </p>
         </div>
       `
@@ -468,21 +468,21 @@ async function broadcastEmailKeWarga(rtRw, subject, message) {
     }
 
     const emailPromises = wargas.map(warga => {
-      const personalizedMessage = message.replace('{nama_warga}', warga.name);
+      const personalizedMessage = message.replace('{nama_warga}', () => satuBaris(warga.name));
       
       return transporter.sendMail({
         from: `"LaporIn System" <${process.env.EMAIL_USER}>`,
         to: warga.email,
-        subject: subject,
+        subject: satuBaris(subject),
         text: personalizedMessage,
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #3B82F6;">${subject}</h2>
+            <h2 style="color: #3B82F6;">${aman(subject)}</h2>
             <div style="background: #F3F4F6; padding: 20px; border-radius: 8px; margin: 20px 0;">
-              <p>${personalizedMessage.replace(/\n/g, '<br>')}</p>
+              <p>${aman(personalizedMessage).replace(/\n/g, '<br>')}</p>
             </div>
             <p style="color: #6B7280; margin-top: 20px; font-size: 14px;">
-              RT/RW ${rtRw}
+              RT/RW ${aman(rtRw)}
             </p>
           </div>
         `
@@ -539,7 +539,7 @@ LaporIn - Sistem Pelaporan Warga
       `.trim(),
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #3B82F6;">${subject}</h2>
+          <h2 style="color: #3B82F6;">${aman(subject)}</h2>
           <div style="background: #F3F4F6; padding: 30px; border-radius: 8px; margin: 20px 0; text-align: center;">
             <p style="font-size: 14px; color: #6B7280; margin-bottom: 20px;">Kode verifikasi Anda:</p>
             <div style="background: white; padding: 20px; border-radius: 8px; display: inline-block; border: 2px dashed #3B82F6;">
@@ -616,13 +616,13 @@ async function sendEmailLocationMismatch(report, reporter, distanceMeters) {
         text: `
 ⚠️ PERINGATAN: Lokasi Laporan di Luar Boundary
 
-Halo ${admin.name},
+Halo ${satuBaris(admin.name)},
 
-Sebuah laporan baru dari ${reporter.name} memiliki lokasi yang berada di luar boundary RT/RW ${report.user?.rtRw || reporter.rtRw || ''}.
+Sebuah laporan baru dari ${satuBaris(reporter.name)} memiliki lokasi yang berada di luar boundary RT/RW ${report.user?.rtRw || reporter.rtRw || ''}.
 
 📋 Detail Laporan:
-- Judul: ${report.title}
-- Lokasi: ${report.location || 'Tidak disebutkan'}
+- Judul: ${satuBaris(report.title)}
+- Lokasi: ${satuBaris(report.location || 'Tidak disebutkan')}
 - Koordinat: ${report.latitude ? `${report.latitude}, ${report.longitude}` : 'Tidak tersedia'}
 - Jarak dari center RT/RW: ${distanceMeters}m
 
@@ -642,15 +642,15 @@ Sistem LaporIn
               <h2 style="color: #92400E; margin: 0;">⚠️ Peringatan: Lokasi di Luar Boundary</h2>
             </div>
             
-            <p>Halo <strong>${admin.name}</strong>,</p>
+            <p>Halo <strong>${aman(admin.name)}</strong>,</p>
             
-            <p>Sebuah laporan baru dari <strong>${reporter.name}</strong> memiliki lokasi yang berada di luar boundary RT/RW <strong>${report.user?.rtRw || reporter.rtRw || ''}</strong>.</p>
+            <p>Sebuah laporan baru dari <strong>${aman(reporter.name)}</strong> memiliki lokasi yang berada di luar boundary RT/RW <strong>${aman(report.user?.rtRw || reporter.rtRw || '')}</strong>.</p>
             
             <div style="background: #F3F4F6; padding: 20px; border-radius: 8px; margin: 20px 0;">
               <h3 style="color: #111827; margin-top: 0;">📋 Detail Laporan</h3>
-              <p><strong>Judul:</strong> ${report.title}</p>
-              <p><strong>Lokasi:</strong> ${report.location || 'Tidak disebutkan'}</p>
-              ${report.latitude ? `<p><strong>Koordinat:</strong> ${report.latitude}, ${report.longitude}</p>` : ''}
+              <p><strong>Judul:</strong> ${aman(report.title)}</p>
+              <p><strong>Lokasi:</strong> ${aman(report.location || 'Tidak disebutkan')}</p>
+              ${report.latitude ? `<p><strong>Koordinat:</strong> ${aman(report.latitude)}, ${aman(report.longitude)}</p>` : ''}
               <p><strong>Jarak dari center RT/RW:</strong> <span style="color: #DC2626; font-weight: bold;">${distanceMeters}m</span></p>
             </div>
             
@@ -671,7 +671,7 @@ Sistem LaporIn
             ` : ''}
             
             <p style="color: #6B7280; margin-top: 20px; font-size: 14px;">
-              RT/RW ${report.user?.rtRw || reporter.rtRw || ''}
+              RT/RW ${aman(report.user?.rtRw || reporter.rtRw || '')}
             </p>
           </div>
         `
