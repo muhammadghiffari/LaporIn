@@ -161,7 +161,7 @@ cabang `final/safe-demo` di komputer ini:
    | `NODE_ENV` | `production` |
    | `TRUST_PROXY` | `1` di Railway atau Render. Tanpa ini semua orang terhitung satu alamat dan bisa saling mengunci |
    | `FRONTEND_URL` | alamat web. Bila belum punya, isi sesudah nomor 7 |
-   | `EMAIL_USER`, `EMAIL_PASS` | bila ingin mengirim email. Contoh lama menulis `EMAIL_PASSWORD`; nama itu tidak pernah dibaca |
+   | `EMAIL_HOST`, `EMAIL_USER`, `EMAIL_PASS` | bila ingin mengirim email; ketiganya wajib, misalnya `smtp.gmail.com` untuk yang pertama. Contoh lama menulis `EMAIL_PASSWORD`; nama itu tidak pernah dibaca |
 
    Bila server lama sudah punya `LEDGER_SECRET`, jangan diganti.
 2. **Cadangkan database** lewat menu backup di hosting. Jangan lanjut tanpa cadangan.
@@ -183,7 +183,7 @@ cabang `final/safe-demo` di komputer ini:
    $env:LEDGER_SECRET = Read-Host "LEDGER_SECRET server"
    npm run seed
    ```
-   Semua akun contoh memakai kata sandi yang tampil sekali itu. Masuk sebagai `admin@example.com` dan ganti passwordnya.
+   Semua akun contoh memakai kata sandi yang tampil sekali itu. **Simpan sekarang di pengelola kata sandi.** Masuk dan menggantinya baru bisa di nomor 8.
    **Database lama saja:** rapikan cara menulis RT/RW, misalnya `rt1/rw5` menjadi `RT001/RW005`. Jalankan di jendela yang sama.
    ```powershell
    node scripts/rapikan-rt-rw.js
@@ -192,12 +192,14 @@ cabang `final/safe-demo` di komputer ini:
    Periksa satu per satu: bila wilayahnya memang benar, buka akunnya di halaman **Pengguna** sesudah nomor 8, lalu simpan.
    Bila menyimpan, RT/RW-nya ditulis dalam bentuk baru dan pemiliknya mendapat hak di wilayah itu.
 5. **Bersihkan terminal:** tutup jendela PowerShell itu.
-6. **Pasang versi baru:** gabungkan pull request dari langkah 5. Bila hosting tidak memasangnya sendiri, mulai pemasangan di sana.
+6. **Pasang versi baru:** gabungkan pull request dari langkah 5, bila belum. Bila hosting tidak memasangnya sendiri, mulai pemasangan di sana.
    Sesudah ini **semua orang harus masuk sekali lagi**, juga di aplikasi Android, karena token lama tidak berlaku.
    Untuk Railway, biarkan Root Directory kosong supaya `Dockerfile` di folder utama dipakai. Image ini belum pernah dicoba, jadi baca log build-nya.
 7. **Pasang web** (misalnya Vercel) dengan `NEXT_PUBLIC_API_URL` = alamat backend, tanpa `/api`.
    Lalu isi `FRONTEND_URL` di server dengan alamat web itu.
 8. **Periksa:** buka `https://<alamat-backend>/api/health`. Harus ada `"status":"ok"`.
+   Database baru: buka alamat web, masuk sebagai `admin@example.com` dengan kata sandi dari nomor 4, lalu ganti di **Pengaturan**.
+   Akun contoh lain masih memakai kata sandi lama itu. Ganti juga, atau hapus akunnya di halaman **Pengguna**, sebelum warga sungguhan memakai aplikasi.
 9. **Server lama:** hapus folder `uploads/faces` bila masih ada. Isinya foto wajah pengguna.
 
 Laporan dari sebelum versi ini tidak punya catatan anti-ubah dan tampil "belum tercatat". Itu benar.
@@ -221,8 +223,27 @@ Bila ada, coba Chrome di Android dan Safari di iPhone. Perhatikan apakah "Wajah 
   flutter analyze
   flutter build apk --release --dart-define=API_BASE_URL=https://<alamat-backend>/api
   ```
+  Kodenya diubah tanpa bisa dicoba di sini. Sesudah terpasang di ponsel, coba lima hal ini satu kali:
+  1. Kirim laporan dengan foto lewat formulir. Laporannya terkirim dan fotonya tampil.
+  2. Kirim foto di chat. Fotonya tampil di chat dan asisten menjawab. Kirim beberapa pesan lagi sesudahnya.
+  3. Ganti password akun itu di web, lalu buka daftar laporan di ponsel. Halaman masuk harus terbuka.
+  4. Tekan **Keluar**, lalu masuk dengan akun lain. Laporan akun pertama tidak boleh tampil.
+  5. Buka halaman pendaftaran. Contoh RT/RW tertulis `RT001/RW005`, dan pendaftaran dengan bentuk itu diterima.
+- **Merapikan aplikasi Android:** 19 paket di `laporin_app/pubspec.yaml` tidak dipakai (daftar contoh di [AUDIT.md](AUDIT.md) nomor 20), dan
+  tiap berkas Gradle ada dua kali. Hapus hanya di komputer dengan Flutter, lalu bangun aplikasinya sekali lagi.
 
-## 11. Riwayat Git lama (tidak mendesak, pilihan)
+## 11. Keputusan untukmu (tidak mendesak)
+
+Tidak ada yang dihapus. Pilih, lalu minta dikerjakan:
+
+- **Lupa password:** belum ada cara mengatur ulang password yang lupa. Sekarang hanya bisa lewat database. Perlu dibuat?
+- **Kode lewat email:** kode verifikasi email tidak melindungi apa pun, karena pendaftaran tidak memintanya. Mengganti email di aplikasi
+  Android juga belum benar-benar mengubah email. Selesaikan atau hapus?
+- **Tabel `Bantuan` dan `ChatbotTrainingData`**, juga bagian Bantuan di kontrak blockchain, tidak dipakai kode mana pun. Pakai atau hapus?
+- **Email dengan huruf besar:** akun baru disimpan dengan huruf kecil. Dua akun lama yang emailnya hanya berbeda huruf besar tetap terpisah,
+  dan pemiliknya harus menulis email persis seperti saat mendaftar. Bila ada, hapus yang tidak dipakai.
+
+## 12. Riwayat Git lama (tidak mendesak, pilihan)
 
 Tiga foto wajah pengguna dan alamat email asli masih ada di riwayat Git. **Selama repo tetap private, tidak ada yang harus dilakukan sekarang.**
 Foto itu milik orangnya: bila ia meminta dihapus, pakai pilihan B.
