@@ -30,7 +30,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && typeof window !== 'undefined') {
+    // 401 dari masuk dengan wajah berarti wajahnya tidak cocok, bukan sesi habis
+    if (error.response?.status === 401 && error.config?.url !== '/auth/face/login' && typeof window !== 'undefined') {
       // Token invalid atau expired, clear auth state
       localStorage.removeItem('token');
       localStorage.removeItem('user');

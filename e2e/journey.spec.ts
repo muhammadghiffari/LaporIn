@@ -11,7 +11,7 @@ async function masuk(browser: Browser, akun: string): Promise<Page> {
   await page.goto('/login');
   await page.getByLabel('Email').fill(`${akun}@example.com`);
   await page.getByLabel('Password').fill(process.env.E2E_PASSWORD!);
-  await page.getByRole('button', { name: 'Masuk' }).click();
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click();
   await page.waitForURL('**/dashboard');
   return page;
 }

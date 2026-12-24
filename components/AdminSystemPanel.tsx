@@ -543,12 +543,8 @@ export default function AdminSystemPanel() {
                 let canDelete = false;
                 
                 if (currentRole === 'admin' || currentRole === 'admin_sistem') {
-                  // Super Admin: bisa hapus semua kecuali admin lain (kecuali admin_sistem)
-                  if (currentRole === 'admin_sistem') {
-                    canDelete = true; // Admin sistem bisa hapus semua
-                  } else {
-                    canDelete = targetRole !== 'admin' && targetRole !== 'admin_sistem';
-                  }
+                  // Akun admin tidak bisa dihapus siapa pun
+                  canDelete = targetRole !== 'admin' && targetRole !== 'admin_sistem';
                 } else if (currentRole === 'admin_rw') {
                   // Admin RW: hanya bisa hapus RT dan warga di RW mereka
                   const allowedRoles = ['warga', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'];

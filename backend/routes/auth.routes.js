@@ -429,8 +429,9 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
       }
     });
   } catch (error) {
-    console.error('[User Update Error]', error);
-    res.status(400).json({ error: error.message });
+    // Pesan Prisma bisa mengutip email, jadi hanya kodenya yang dicatat.
+    console.error('[User Update] Error:', error.code ?? error.name);
+    res.status(400).json({ error: 'Gagal memperbarui user' });
   }
 });
 

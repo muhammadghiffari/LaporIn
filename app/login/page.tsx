@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import useAuthStore from '@/store/authStore';
+import KameraWajah from '@/components/KameraWajah';
+import { Kabar, type Pesan } from '@/components/formulir';
+import api, { pesanError } from '@/lib/api';
 import AppIcon from '@/app/assets/logo/icon.png';
 
 const INPUT = 'w-full px-4 py-3 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder:text-gray-500';
@@ -15,7 +18,13 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
+  const [tantangan, setTantangan] = useState<{ id: string; langkah: string[] } | null>(null);
+  const [pesanWajah, setPesanWajah] = useState<Pesan>(null);
+  const [sibukWajah, setSibukWajah] = useState(false);
+  const kolomEmail = useRef<HTMLInputElement>(null);
+  const bagianWajah = useRef<HTMLElement>(null);
   const login = useAuthStore((s) => s.login);
+  const loginWajah = useAuthStore((s) => s.loginWajah);
   const router = useRouter();
 
   useEffect(() => {
@@ -36,6 +45,34 @@ export default function LoginPage() {
     else setError(hasil.error || 'Email atau password salah.');
   };
 
+  // Tombol yang baru ditekan hilang, jadi fokus dipindah supaya pesannya terlihat dan Tab berlanjut dari sini.
+  const gagalWajah = (teks: string) => {
+    setPesanWajah({ baik: false, teks });
+    bagianWajah.current?.focus();
+  };
+
+  const mulaiWajah = async () => {
+    if (!kolomEmail.current!.reportValidity()) return;
+    setPesanWajah(null);
+    setSibukWajah(true);
+    try {
+      setTantangan((await api.post('/auth/face/login/start')).data);
+    } catch (err) {
+      gagalWajah(pesanError(err, 'Masuk dengan wajah gagal. Gunakan password.'));
+    } finally {
+      setSibukWajah(false);
+    }
+  };
+
+  const kirimWajah = async (gambar: string[]) => {
+    setTantangan(null);
+    setSibukWajah(true);
+    const hasil = await loginWajah(email, tantangan!.id, gambar);
+    setSibukWajah(false);
+    if (hasil.success) router.push('/dashboard');
+    else gagalWajah(hasil.error!);
+  };
+
   return (
     <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-indigo-50 p-4">
       <div className="max-w-md w-full space-y-6 p-6 sm:p-8 bg-white rounded-2xl shadow-xl border border-gray-100">
@@ -50,7 +87,7 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
             <label htmlFor="email" className="block text-sm font-semibold text-gray-800 mb-2">Email</label>
-            <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@example.com" className={INPUT} />
+            <input id="email" ref={kolomEmail} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@example.com" className={INPUT} />
           </div>
           <div>
             <label htmlFor="password" className="block text-sm font-semibold text-gray-800 mb-2">Password</label>
@@ -60,6 +97,20 @@ export default function LoginPage() {
             {loading ? 'Memeriksa...' : 'Masuk'}
           </button>
         </form>
+
+        <section ref={bagianWajah} tabIndex={-1} aria-label="Masuk dengan wajah" className="focus:outline-none space-y-4 border-t border-gray-200 pt-6">
+          <Kabar pesan={pesanWajah} />
+          {tantangan ? (
+            <KameraWajah langkah={tantangan.langkah} onSelesai={kirimWajah} onBatal={() => { setTantangan(null); bagianWajah.current?.focus(); }} />
+          ) : (
+            <>
+              <button type="button" onClick={mulaiWajah} disabled={sibukWajah} className="w-full py-3 px-4 bg-white border border-gray-400 text-gray-900 rounded-xl hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 font-semibold disabled:opacity-60">
+                {sibukWajah ? 'Memeriksa...' : 'Masuk dengan wajah'}
+              </button>
+              <p className="text-center text-sm text-gray-700">Masuk dengan wajah tidak wajib dan bisa ditipu dengan foto, jadi password tetap lebih aman.</p>
+            </>
+          )}
+        </section>
 
         <p className="text-center text-sm text-gray-700">
           Belum punya akun?{' '}

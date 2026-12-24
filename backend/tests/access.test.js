@@ -154,6 +154,28 @@ describe('akun', () => {
     }
     expect((await ubah(await buatUser({ role: 'admin' }))).status).toBe(200);
   });
+  test('admin biasa tidak bisa mengubah perannya sendiri', async () => {
+    const admin = await buatUser({ role: 'admin' });
+    for (const [role, status] of [['admin_sistem', 400], ['warga', 403]]) {
+      const res = await request(app).put(`/api/auth/users/${admin.id}`).set('Authorization', admin.auth).send({ name: admin.name, email: admin.email, role });
+      expect([role, res.status]).toEqual([role, status]);
+    }
+    expect((await prisma.user.findUnique({ where: { id: admin.id } })).role).toBe('admin');
+  });
+  test('kesalahan database saat mengubah akun tidak menulis email ke log atau jawaban', async () => {
+    const catat = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const [admin, target] = [await buatUser({ role: 'admin' }), await buatUser()];
+      // Nama yang bukan teks ditolak Prisma, dan pesannya mengutip semua isi kolom.
+      const res = await request(app).put(`/api/auth/users/${target.id}`).set('Authorization', admin.auth)
+        .send({ name: { salah: 1 }, email: target.email, role: 'warga' });
+      expect([res.status, res.body]).toEqual([400, { error: 'Gagal memperbarui user' }]);
+      expect(catat).toHaveBeenCalledTimes(1);
+      expect(require('util').inspect(catat.mock.calls)).not.toContain(target.email);
+    } finally {
+      catat.mockRestore();
+    }
+  });
   test('email admin lain tidak bisa diubah, email sendiri bisa', async () => {
     const ubah = async (editor, target, email) => (await request(app).put(`/api/auth/users/${target.id}`).set('Authorization', editor.auth)
       .send({ name: target.name, role: target.role, email })).status;
