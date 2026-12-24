@@ -1204,7 +1204,7 @@ Ada yang bisa saya bantu?`;
 **Konteks User:**
 - User SUDAH TERAUTENTIKASI - tidak perlu login lagi
 - Role: Warga
-- RT/RW: ${user.rt_rw || 'belum disebutkan'}
+- RT/RW: ${userTerformat.rt_rw || 'belum disebutkan'}
 ${hasImage ? '**PENTING:** User telah melampirkan FOTO/GAMBAR dalam percakapan. Deskripsi laporan harus menjelaskan kondisi masalah yang terlihat dalam foto tersebut dengan detail. Jangan hanya copy-paste pesan user, tapi kembangkan menjadi deskripsi lengkap berdasarkan konteks bahwa ada foto terlampir.\n\n' : ''}${conversationContext ? `**Riwayat Percakapan:**\n${conversationContext}\n\n` : ''}**Pesan Terakhir User:** "${fullContext}"
 ${hasExplicitCreateRequest ? '**PENTING:** User meminta untuk MEMBUAT LAPORAN berdasarkan masalah yang disebutkan sebelumnya. Pastikan untuk membuat laporan dengan data lengkap dari percakapan.\n\n' : ''}
 **CONTOH LAPORAN MASALAH (BUAT LAPORAN):**
@@ -1250,7 +1250,7 @@ ${hasExplicitCreateRequest ? '**PENTING:** User meminta untuk MEMBUAT LAPORAN be
 {
   "title": "Judul ringkas dan jelas (maks 100 karakter, contoh: 'Pohon Runtuh di Lapangan Basket'). **PENTING:** Jangan gunakan kata generic seperti 'Alamat', 'Lokasi', 'Tempat' di judul. Gunakan lokasi spesifik seperti 'Blok C', 'Depan Rumah', 'Jl. Merdeka', dll. Jika lokasi tidak spesifik, cukup gunakan masalah saja tanpa lokasi (contoh: 'Jalan Rusak' bukan 'Jalan Rusak di Alamat').",
   "description": "Deskripsi LENGKAP dan DETAIL (minimal 2-3 kalimat): \n- Perluas dan jelaskan kondisi masalah dengan detail\n- ${hasImage ? '**PENTING:** User telah melampirkan foto. Deskripsi harus menjelaskan kondisi masalah yang terlihat dalam foto dengan detail, bukan hanya copy-paste pesan user. Contoh: Jika user kirim foto jalan rusak dengan pesan "jalan rusak", deskripsi harus: "Jalan di lokasi tersebut mengalami kerusakan parah dengan banyak lubang dan permukaan tidak rata seperti terlihat dalam foto. Kondisi ini membahayakan pengendara dan kendaraan yang melintas, terutama saat hujan. Perlu perbaikan segera untuk keselamatan warga."\n- ' : ''}Jika user hanya bilang singkat (misal 'lampu mati'), kembangkan menjadi deskripsi lengkap: 'Lampu di lokasi tersebut mengalami kerusakan dan tidak menyala. Kondisi ini mengganggu aktivitas warga terutama pada malam hari. Perlu perbaikan segera untuk keamanan dan kenyamanan warga.'\n- JANGAN hanya copy-paste pesan singkat user sebagai description\n- Jelaskan dampak/akibat jika disebutkan atau bisa diinfer, waktu jika ada, detail lokasi\n- Contoh: User bilang 'jalan rusak' → description: 'Jalan di lokasi tersebut mengalami kerusakan dengan banyak lubang dan permukaan tidak rata. Kondisi ini membahayakan pengendara dan kendaraan yang melintas, terutama saat hujan. Perlu perbaikan segera untuk keselamatan warga.'",
-  "location": "Lokasi spesifik yang disebutkan di pesan. **PENTING:** JANGAN gunakan placeholder seperti '[alamat]', 'Alamat', 'Lokasi', 'Tempat', atau kata generic lainnya. Jika user menyebutkan alamat spesifik seperti 'jl sigma nomor 69', 'jl digidaw nomr 121', 'blok C', 'depan rumah', gunakan itu. Jika user menyebutkan 'di jl bla bla nomor 69' atau 'jl digidaw nomr 121', ekstrak menjadi 'Jl Bla Bla No 69' atau 'Jl Digidaw No 121'. Catatan: 'nomr' sama dengan 'nomor'. Jika tidak ada lokasi spesifik di pesan, gunakan '${user.rt_rw || 'Lokasi tidak disebutkan'}'",
+  "location": "Lokasi spesifik yang disebutkan di pesan. **PENTING:** JANGAN gunakan placeholder seperti '[alamat]', 'Alamat', 'Lokasi', 'Tempat', atau kata generic lainnya. Jika user menyebutkan alamat spesifik seperti 'jl sigma nomor 69', 'jl digidaw nomr 121', 'blok C', 'depan rumah', gunakan itu. Jika user menyebutkan 'di jl bla bla nomor 69' atau 'jl digidaw nomr 121', ekstrak menjadi 'Jl Bla Bla No 69' atau 'Jl Digidaw No 121'. Catatan: 'nomr' sama dengan 'nomor'. Jika tidak ada lokasi spesifik di pesan, gunakan '${userTerformat.rt_rw || 'Lokasi tidak disebutkan'}'",
   "category": "infrastruktur|sosial|administrasi|bantuan",
   "urgency": "low|medium|high"
 }
@@ -1336,7 +1336,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             reportData = {
               title: lastUserMsg.length > 100 ? lastUserMsg.substring(0, 97) + '...' : lastUserMsg,
               description: lastUserMsg,
-              location: user.rt_rw || 'Lokasi tidak disebutkan',
+              location: userTerformat.rt_rw || 'Lokasi tidak disebutkan',
               category: 'infrastruktur',
               urgency: 'medium',
               isSensitive: detectSensitiveReport(lastUserMsg), // Deteksi laporan sensitif
@@ -1430,7 +1430,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           reportData.description = finalDescription;
          
           // POST-PROCESSING: Ekstrak location dari pesan jika AI mengembalikan placeholder
-          let finalLocation = (reportData.location || user.rt_rw || 'Lokasi tidak disebutkan').trim();
+          let finalLocation = (reportData.location || userTerformat.rt_rw || 'Lokasi tidak disebutkan').trim();
          
           // Cek apakah location adalah placeholder generic
           const genericLocationPatterns = ['alamat', 'lokasi', 'tempat', 'tidak disebutkan', 'unknown', '\\[alamat\\]', '\\[lokasi\\]'];
@@ -1459,7 +1459,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 const namaJalanFormatted = namaJalan.split(/\s+/).map(word =>
                   word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
                 ).join(' ');
-                finalLocation = `Jl ${namaJalanFormatted} No ${nomor}` + (user.rt_rw ? `, ${user.rt_rw}` : '');
+                finalLocation = `Jl ${namaJalanFormatted} No ${nomor}` + (userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '');
               }
             } else {
               // Pattern 2: "jl [multiple words] blok [x] nomor [angka]" - cek di lastUserMsg dulu
@@ -1486,11 +1486,11 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                     locationParts.push(`Blok ${blokFormatted}`);
                   }
                   if (nomor) locationParts.push(`No ${nomor}`);
-                  finalLocation = locationParts.join(', ') + (user.rt_rw ? `, ${user.rt_rw}` : '');
+                  finalLocation = locationParts.join(', ') + (userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '');
                 }
               } else {
                 // Fallback ke RT/RW jika tidak ada lokasi spesifik
-                finalLocation = user.rt_rw || 'Lokasi tidak disebutkan';
+                finalLocation = userTerformat.rt_rw || 'Lokasi tidak disebutkan';
               }
             }
           }
@@ -1531,7 +1531,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
                 ).join(' ');
                 finalLocation = `Jl ${namaJalanFormatted}`;
-                finalLocation += user.rt_rw ? `, ${user.rt_rw}` : '';
+                finalLocation += userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '';
               }
             }
            
@@ -1550,7 +1550,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                     word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
                   ).join(' ');
                   finalLocation = locFormatted;
-                  finalLocation += user.rt_rw ? `, ${user.rt_rw}` : '';
+                  finalLocation += userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '';
                 }
               }
             }
@@ -1578,7 +1578,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                       word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
                     ).join(' ');
                     finalLocation = formattedLocation;
-                    finalLocation += user.rt_rw ? `, ${user.rt_rw}` : '';
+                    finalLocation += userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '';
                   }
                 }
               } catch (err) {
@@ -1593,7 +1593,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             });
            
             if (stillGenericAfterAggressive || finalLocation.toLowerCase() === 'alamat' || finalLocation.toLowerCase().includes('[alamat]')) {
-              finalLocation = user.rt_rw || 'Lokasi tidak disebutkan';
+              finalLocation = userTerformat.rt_rw || 'Lokasi tidak disebutkan';
             }
           }
          
@@ -1604,12 +1604,12 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             finalLocation.toLowerCase().includes('[alamat]') ||
             (finalLocation.toLowerCase().includes('alamat') && !finalLocation.toLowerCase().includes('jalan'))
           )) {
-            finalLocation = user.rt_rw || 'Lokasi tidak disebutkan';
+            finalLocation = userTerformat.rt_rw || 'Lokasi tidak disebutkan';
           }
          
           // PRIORITAS: Gunakan GPS location jika tersedia (lebih akurat)
           if (gpsLocation) {
-            reportData.location = gpsLocation + (user.rt_rw ? `, ${user.rt_rw}` : '');
+            reportData.location = gpsLocation + (userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '');
           } else {
             reportData.location = finalLocation;
           }
@@ -1620,7 +1620,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             reportData.location.toLowerCase().includes('[alamat]') ||
             (reportData.location.toLowerCase().includes('alamat') && !reportData.location.toLowerCase().includes('jalan'))
           )) {
-            reportData.location = user.rt_rw || 'Lokasi tidak disebutkan';
+            reportData.location = userTerformat.rt_rw || 'Lokasi tidak disebutkan';
           }
           // Cek apakah ini benar-benar laporan atau hanya ucapan (terima kasih, dll)
           // JANGAN deteksi sebagai terima kasih jika ada masalah disebutkan
@@ -1960,7 +1960,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
               // reportData.location sudah valid, tidak perlu diubah
             } else {
               // Fallback: gunakan RT/RW atau "Lokasi tidak disebutkan"
-              reportData.location = user.rt_rw || 'Lokasi tidak disebutkan';
+              reportData.location = userTerformat.rt_rw || 'Lokasi tidak disebutkan';
             }
            
             // Simpan warning ke reportData untuk ditampilkan ke user
@@ -1985,7 +1985,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
          
           // PRIORITAS: Gunakan GPS location jika tersedia (lebih akurat)
           if (gpsLocation && (!reportData.location || reportData.location === 'Lokasi tidak disebutkan' || reportData.location === 'Alamat' || reportData.location.toLowerCase() === 'alamat')) {
-            reportData.location = gpsLocation + (user.rt_rw ? `, ${user.rt_rw}` : '');
+            reportData.location = gpsLocation + (userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '');
           }
           
           // Cek lokasi valid (bukan generic) - pastikan lokasi sudah di-extract
@@ -2001,7 +2001,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 const namaJalanFormatted = namaJalan.split(/\s+/).map(word =>
                   word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
                 ).join(' ');
-                reportData.location = `Jl ${namaJalanFormatted} No ${nomor}` + (user.rt_rw ? `, ${user.rt_rw}` : '');
+                reportData.location = `Jl ${namaJalanFormatted} No ${nomor}` + (userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '');
               }
             } else {
               // Pattern 2: "jl [multiple words] blok [x] nomor [angka]" - PERBAIKAN: tambahkan "nomr", gunakan greedy +
@@ -2022,7 +2022,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                     locationParts.push(`Blok ${blokFormatted}`);
                   }
                 if (nomor) locationParts.push(`No ${nomor}`);
-                  reportData.location = locationParts.join(', ') + (user.rt_rw ? `, ${user.rt_rw}` : '');
+                  reportData.location = locationParts.join(', ') + (userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '');
                 }
               }
             }
@@ -2191,7 +2191,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 
                 // PRIORITAS: Gunakan GPS location jika tersedia
                 if (gpsLocation && (!reportData.location || reportData.location === 'Lokasi tidak disebutkan' || reportData.location === 'Alamat')) {
-                  reportData.location = gpsLocation + (user.rt_rw ? `, ${user.rt_rw}` : '');
+                  reportData.location = gpsLocation + (userTerformat.rt_rw ? `, ${userTerformat.rt_rw}` : '');
                 }
                
                 // Simpan draft

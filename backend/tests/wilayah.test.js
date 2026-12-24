@@ -146,3 +146,26 @@ describe('RT/RW ditulis dengan cara lain', () => {
     }
   });
 });
+
+test('daftar dan grafik tidak membaca foto dari database; daftar dibatasi 1000 per halaman tanpa menyembunyikan sisanya', async () => {
+  const warga = await buatUser({ rtRw: 'RT001/RW882' });
+  await prisma.report.createMany({ data: Array.from({ length: 1001 }, () => ({
+    userId: warga.id, title: 'Lampu mati', description: 'Lampu mati', imageUrl: 'data:image/jpeg;base64,AAAA',
+  })) });
+  const u = await buatUser({ role: 'pengurus', rtRw: 'RT001/RW882' });
+  const { findMany } = prisma.report;
+  const dibaca = [];
+  prisma.report.findMany = async (q) => { const r = await findMany.call(prisma.report, q); dibaca.push(...r); return r; };
+  try {
+    const semua = await get(u, '/reports');
+    expect([semua.data.length, semua.total]).toEqual([1000, 1001]);
+    expect((await get(u, '/reports?limit=5000')).data).toHaveLength(1000);
+    const sisa = (await get(u, '/reports?offset=1000')).data;
+    expect(new Set([...semua.data, ...sisa].map((r) => r.id)).size).toBe(1001);
+    await get(u, '/reports/stats');
+  } finally {
+    prisma.report.findMany = findMany;
+  }
+  expect(dibaca.length).toBeGreaterThan(3000);
+  expect(dibaca.filter((r) => 'imageUrl' in r)).toHaveLength(0);
+});

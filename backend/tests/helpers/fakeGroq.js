@@ -13,7 +13,11 @@ function jawab(messages) {
     const laporan = /Pesan User:\*\* ".*lampu/i.test(semua);
     return JSON.stringify({ intent: laporan ? 'CREATE_REPORT' : 'GENERAL', confidence: 0.95, entities: {} });
   }
-  if (semua.includes('struktur data laporan')) return JSON.stringify(DRAF);
+  if (semua.includes('struktur data laporan')) {
+    // Tanpa tempat di pesannya, model memakai cadangan yang disebut di perintahnya.
+    const cadangan = /Jika tidak ada lokasi spesifik di pesan, gunakan '([^']*)'/.exec(semua)?.[1];
+    return JSON.stringify(/melati/i.test(semua) ? DRAF : { ...DRAF, location: cadangan });
+  }
   if (semua.includes('mendeteksi spam')) return JSON.stringify({ isSpam: false, confidence: 0.1, reason: '' });
   return 'Jawaban tetap dari model tiruan.';
 }

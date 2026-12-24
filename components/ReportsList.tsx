@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useMemo, useCallback, memo } from 'react';
-import api from '@/lib/api';
+import { semuaLaporan } from '@/lib/api';
 import { labelStatus } from '@/lib/status';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -76,27 +76,7 @@ function ReportsList({ filter }: ReportsListProps) {
       if (params.has('my_reports')) {
         params.delete('my_reports');
       }
-      const response = await api.get(`/reports?${params}`);
-      
-      // Backend returns { data: [...], total, page, limit }
-      // But also handle direct array response for backward compatibility
-      let reportsData: Report[] = [];
-      
-      if (Array.isArray(response.data)) {
-        // Direct array response
-        reportsData = response.data;
-      } else if (response.data && typeof response.data === 'object') {
-        // Wrapped response with pagination
-        reportsData = response.data.data || response.data.reports || response.data.results || [];
-      }
-      
-      // Ensure it's an array and filter out any null/undefined
-      reportsData = Array.isArray(reportsData) 
-        ? reportsData.filter((r: any) => r != null) 
-        : [];
-      
-      
-      setReports(reportsData);
+      setReports(await semuaLaporan<Report>(params));
     } catch (error: any) {
       console.error('Error fetching reports:', error);
       

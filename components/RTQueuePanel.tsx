@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import api from '@/lib/api';
+import api, { semuaLaporan } from '@/lib/api';
 import useAuthStore from '@/store/authStore';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
@@ -38,20 +38,7 @@ export default function RTQueuePanel() {
       setLoading(true);
     }
     try {
-      const response = await api.get('/reports');
-      
-      let reportsData: Report[] = [];
-      if (Array.isArray(response.data)) {
-        reportsData = response.data;
-      } else if (response.data && typeof response.data === 'object') {
-        reportsData = response.data.data || response.data.reports || response.data.results || [];
-      }
-      
-      if (!Array.isArray(reportsData)) {
-        reportsData = [];
-      }
-      
-      let list: Report[] = [...reportsData];
+      let list = await semuaLaporan<Report>();
       
       // Filter berdasarkan status jika checkbox checked
       if (onlyPending) {

@@ -14,6 +14,7 @@ const { PETUGAS, canViewReport, visibleReportsWhere, wilayahWhere, emitReport } 
 const { forwardGeocode } = require('../services/geocodingService'); // Untuk convert alamat ke koordinat di map
 
 const router = express.Router();
+const LAPORAN_MAKS = 1000; // per permintaan; halaman web meminta sisanya sendiri (semuaLaporan di lib/api.ts)
 const batasiAlamat = batasiAkun(30);
 // Satu laporan bisa menyimpan foto 5 MB
 const batasiLaporan = [batasiAkun(20), batasiAkun(50, { windowMs: SEHARI, message: { error: 'Batas 50 laporan hari ini sudah tercapai. Coba lagi besok.' } })];
@@ -386,7 +387,7 @@ router.get('/', authenticate, async (req, res) => {
     kondisiDan.push(myReportsOnly ? { userId: idUser } : visibleReportsWhere(req.user));
     
     // Validasi limit dan offset untuk mencegah error
-    const parsedLimit = limit ? parseInt(limit) : undefined;
+    const parsedLimit = Math.min(limit ? parseInt(limit) : LAPORAN_MAKS, LAPORAN_MAKS);
     const parsedOffset = offset ? parseInt(offset) : undefined;
     
     if (limit && (isNaN(parsedLimit) || parsedLimit < 0)) {
@@ -438,6 +439,7 @@ router.get('/', authenticate, async (req, res) => {
     const [daftarLaporan, totalLaporan] = await Promise.all([
       prisma.report.findMany({
         where: finalWhere,
+        omit: { imageUrl: true }, // foto tersimpan sebagai teks besar dan tidak pernah dikirim di daftar
         include: {
           user: {
             select: {
@@ -447,7 +449,7 @@ router.get('/', authenticate, async (req, res) => {
             }
           }
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: parsedLimit,
         skip: parsedOffset
       }),
@@ -1335,13 +1337,7 @@ router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
           gte: new Date(Date.now() - timeWindowMs)
         }
       },
-      include: {
-        user: {
-          select: {
-            rtRw: true
-          }
-        }
-      }
+      select: { createdAt: true }
     });
 
     // Group by period

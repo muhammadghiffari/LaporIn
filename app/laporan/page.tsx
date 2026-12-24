@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import useAuthStore from '@/store/authStore';
-import api from '@/lib/api';
+import { semuaLaporan } from '@/lib/api';
 import Layout from '@/components/Layout';
 import {
   Paper,
@@ -121,26 +121,11 @@ export default function LaporanPage() {
       if (filterStatus) params.append('status', filterStatus);
       if (filterUrgency) params.append('urgency', filterUrgency);
       
-      // Fetch more data untuk client-side filtering/sorting (DataGrid akan handle pagination)
-      params.append('limit', '1000'); // Fetch banyak data, DataGrid handle pagination
-
       if (search) {
         params.append('search', search);
       }
       
-      const response = await api.get(`/reports?${params}`);
-      const data = response.data;
-      
-      // Handle both old format (array) and new format (object with data, total, page)
-      let reports: Laporan[] = [];
-      
-      if (Array.isArray(data)) {
-        reports = data;
-      } else if (data && data.data) {
-        reports = data.data;
-      }
-      
-      setLaporan(reports);
+      setLaporan(await semuaLaporan<Laporan>(params)); // DataGrid membagi halamannya sendiri
     } catch (error) {
       console.error('Error fetching laporan:', error);
     } finally {

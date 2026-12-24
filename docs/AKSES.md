@@ -76,6 +76,8 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 | `POST /reports` | 20 | 50 |
 | `POST /reports/reverse-geocode` | 30 | - |
 
+`GET /reports` memberi paling banyak 1000 laporan per permintaan; `total` menyebut jumlah semuanya, dan `offset` meminta sisanya.
+
 ## Mengubah akun
 
 `PUT /auth/users/:id` menjawab 409 bila peran atau email akun itu berubah sejak dibaca. Formulir web mengirim `role_awal`, peran saat
