@@ -6,13 +6,16 @@ Jangan menempel kunci, kata sandi, atau alamat database di chat, issue, atau ber
 
 **Belum pernah dijalankan:** CI di GitHub, Docker, aplikasi Flutter, kamera asli, ponsel asli, Safari, Firefox, dan pembaca layar.
 
-## 1. Periksa fork (3 menit)
+## 1. Web versi lama masih online: minta diamankan (3 menit)
 
-Repo sudah private, tetapi salinan orang lain diatur sendiri-sendiri.
+Diperiksa 25 Desember 2026: https://weladalah-laporin.vercel.app masih hidup dan memakai Next.js 16.0.3, yang punya celah untuk
+menjalankan kode di server web. Proyek Vercel-nya tidak ada di akun Vercel milik pemilik repo, jadi mungkin dipegang Abhi atau anggota lain.
 
-1. Buka repo di GitHub → **Insights** → **Forks**.
-2. Bila ada fork yang publik, minta pemiliknya membuatnya private.
-3. Minta Abhi memastikan repo miliknya juga private.
+1. Tanya tim siapa pemegang proyek Vercel itu, dan di mana backend serta database-nya.
+2. Minta orang itu menghentikan situsnya sampai versi baru siap: di Vercel, **Settings** → **General** → **Pause Project** (atau hapus proyeknya).
+3. Rahasia di hosting itu diganti di langkah 8 nomor 10.
+
+~~Periksa fork.~~ Repo private dan jumlah fork 0 (diperiksa 25 Desember 2026). Kalau Abhi punya repo sendiri di luar repo ini, minta ia memastikan repo itu private.
 
 ## 2. Baca dan setujui keputusan ini (10 menit)
 
@@ -22,7 +25,7 @@ Repo sudah private, tetapi salinan orang lain diatur sendiri-sendiri.
 - **Admin tidak bisa mengubah email admin lain.** Email admin yang salah diperbaiki oleh admin itu sendiri, atau di database.
 - Alasan keputusan lain ada di [DECISIONS.md](DECISIONS.md).
 
-Tidak setuju dengan salah satunya? Katakan sebelum push.
+Tidak setuju dengan salah satunya? Katakan sebelum merge.
 
 ## 3. Buat kunci di komputer ini (5 menit)
 
@@ -81,20 +84,18 @@ npm run dev
 
 Bila muncul layar kesalahan, buka alat pengembang browser (F12 → Console) dan simpan teksnya.
 
-## 5. Baca cabang ini, lalu push (45 menit)
+## 5. Baca cabang ini, lalu buka pull request (45 menit)
 
-Push sengaja dimatikan di komputer ini. Baca dulu:
+Cabang ini sudah di-push pada 25 Desember 2026. `main` belum berubah. Baca dulu:
 
 ```powershell
 git log --oneline main..final/safe-demo
 git diff --stat main final/safe-demo
 ```
 
-Bila setuju, nyalakan push, kirim, dan buat pull request:
+Bila setuju, buat pull request. CI baru mulai sesudah ini:
 
 ```powershell
-git remote set-url --push origin https://github.com/muhammadghiffari/LaporIn
-git push -u origin final/safe-demo
 gh pr create --repo muhammadghiffari/LaporIn --base main --head final/safe-demo --title "LaporIn: versi aman untuk demo" --body "Lihat docs/PROGRESS.md dan docs/HUMAN.md."
 ```
 
@@ -106,9 +107,9 @@ gh pr checks final/safe-demo --repo muhammadghiffari/LaporIn --watch
 
 Ada empat pekerjaan: `web`, `backend`, `blockchain`, `perjalanan`. Semuanya harus hijau.
 
-**Jangan gabungkan (merge) dulu bila LaporIn sudah terpasang di Railway, Render, atau Vercel.** Hosting bisa memasang isi `main` sendiri
+**Jangan gabungkan (merge) dulu: web versi lama masih online di Vercel (langkah 1).** Hosting bisa memasang isi `main` sendiri
 begitu digabungkan, padahal tabel baru dan `LEDGER_SECRET` belum ada di sana. Kerjakan langkah 8 nomor 1 sampai 5 dulu; penggabungannya
-ada di nomor 6. Bila belum pernah terpasang di mana pun, boleh digabungkan sekarang.
+ada di nomor 6.
 
 ## 6. Pengaturan GitHub (5 menit)
 
@@ -204,7 +205,7 @@ cabang `final/safe-demo` di komputer ini:
    Database baru: buka alamat web, masuk sebagai `admin@example.com` dengan kata sandi dari nomor 4, lalu ganti di **Pengaturan**.
    Akun contoh lain masih memakai kata sandi lama itu. Ganti juga, atau hapus akunnya di halaman **Pengguna**, sebelum warga sungguhan memakai aplikasi.
 9. **Server lama:** hapus folder `uploads/faces` bila masih ada. Isinya foto wajah pengguna.
-10. **Bila web versi lama pernah online:** versi lama memakai Next.js 16.0.3, yang punya celah untuk menjalankan kode di server web.
+10. **Web versi lama memang online** (langkah 1). Versi itu memakai Next.js 16.0.3, yang punya celah untuk menjalankan kode di server web.
     Buat kunci dan kata sandi baru untuk semua rahasia yang tersimpan di hosting **web** itu, lalu hapus yang lama. Versi baru sudah aman dari celah ini.
 
 Laporan dari sebelum versi ini tidak punya catatan anti-ubah dan tampil "belum tercatat". Itu benar.
