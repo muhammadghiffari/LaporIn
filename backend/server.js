@@ -77,7 +77,7 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: status < 500 ? 'Permintaan terlalu besar atau tidak bisa dibaca' : 'Terjadi kesalahan di server' });
 });
 
-// Persetujuan masuk dengan wajah berlaku paling lama 12 bulan
+// Data wajah kedaluwarsa ditolak saat login dan GET; dibersihkan saat server mulai dan setiap 24 jam selama berjalan, bisa tertunda bila server mati atau database gagal
 server.on('listening', () => {
   const bersihkan = () => hapusKedaluwarsa().catch((e) => console.error('[Wajah] Gagal menghapus data lama:', e.code ?? e.name));
   bersihkan();

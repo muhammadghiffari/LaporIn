@@ -32,7 +32,7 @@
 - Server yang membaca wajah dan memutuskan; browser hanya mengirim tiga gambar. Hasil hitungan dari browser bisa dipalsukan.
 - Yang disimpan hanya 128 angka terenkripsi dan persetujuannya. Kuncinya `FACE_SECRET`, terpisah dari kunci lain dan boleh kosong.
 - Data wajah hilang bila password diganti: orang yang tahu password lama bisa saja sudah mendaftarkan wajahnya sendiri.
-- Data wajah juga hilang bila warga menjadi petugas, verifikasinya dicabut, akunnya dihapus, atau sesudah 12 bulan.
+- Data wajah kedaluwarsa setelah 12 bulan ditolak saat login dan oleh `GET /auth/face`; pembersihan dilakukan saat server mulai dan setiap 24 jam selama server berjalan, dan bisa tertunda bila server mati atau database gagal. Data wajah juga hilang bila warga mematikannya, menjadi petugas, verifikasinya dicabut, atau akunnya dihapus.
 - Menghapus data wajah tetap bisa tanpa `FACE_SECRET`, karena warga harus selalu bisa menghapusnya.
 - Tidak ada foto orang asli untuk menguji batas 0,5. Seberapa sering orang lain lolos belum diketahui; pemilik mengukurnya dengan `npm run wajah:ukur`.
 - Halaman, README, dan persetujuan mengatakan terus terang bahwa ini tidak menghentikan semua penipuan.

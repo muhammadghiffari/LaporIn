@@ -5,8 +5,9 @@
 - `npm run check:secrets` mencari kunci dan data pribadi di semua berkas. CI menjalankannya setiap push.
 - Masuk dengan wajah hanya untuk warga dewasa yang setuju. Yang disimpan: 128 angka wajah, terenkripsi (AES-256-GCM) dengan
   `FACE_SECRET`, beserta waktu dan versi persetujuan. Foto hanya ada di memori selama diperiksa, tidak disimpan atau dicatat di log.
-- Data wajah terhapus bila warga mematikannya, mengganti password, menjadi petugas, verifikasinya dicabut, akunnya dihapus, atau
-  sesudah 12 bulan. Bila `FACE_SECRET` hilang, data itu tidak bisa dibaca lagi; masuk dengan password tetap jalan.
+- Data wajah kedaluwarsa setelah 12 bulan ditolak saat login dan oleh `GET /auth/face`. Pembersihan dijalankan saat server mulai dan
+  setiap 24 jam selama server berjalan; bisa tertunda bila server mati atau database gagal. Data wajah juga terhapus bila warga
+  mematikannya, mengganti password, menjadi petugas, verifikasinya dicabut, atau akunnya dihapus. Bila `FACE_SECRET` hilang, data itu tidak bisa dibaca lagi; masuk dengan password tetap jalan.
 - Masuk dengan wajah **tidak menghentikan semua penipuan**. Foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos.
   Batas 0,5 baru diuji dengan kepala 3D karangan. Yang membantu: urutan arah kepala diacak, satu pemeriksaan hanya berlaku sekali
   selama 90 detik, dan percobaan gagal per email dibatasi 5 dalam 15 menit dan 20 dalam 24 jam. Password tetap lebih aman.

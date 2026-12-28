@@ -4,7 +4,7 @@ const { rateLimit } = require('express-rate-limit');
 const prisma = require('../database/prisma');
 const { authenticate, requireRole, jawabanMasuk, BATAS_COBA, batasiAkun } = require('../middleware/auth');
 const { bacaWajah, GagalWajah } = require('../services/faceEngine');
-const { PERSETUJUAN, tersedia, buatTantangan, ambilTantangan, hapusKedaluwarsa, simpanWajah, cariPemilik } = require('../services/faceService');
+const { PERSETUJUAN, tersedia, generasiSaatIni, buatTantangan, ambilTantangan, hapusKedaluwarsa, simpanWajah, hapusWajah, cariPemilik } = require('../services/faceService');
 
 const router = express.Router();
 const hanyaWarga = [authenticate, requireRole(['warga'])];
@@ -50,7 +50,9 @@ const keadaan = (baris) => ({
 
 router.get('/', hanyaWarga, jalankan(async (req, res) => {
   await hapusKedaluwarsa();
-  const baris = await prisma.faceCredential.findUnique({ where: { userId: req.user.userId } });
+  const baris = await prisma.faceCredential.findFirst({
+    where: { userId: req.user.userId, expiresAt: { gt: new Date() } },
+  });
   res.json({ tersedia: tersedia(), ...keadaan(baris), persetujuan: PERSETUJUAN });
 }));
 
@@ -60,11 +62,15 @@ router.post('/enroll/start', hanyaWarga, perluKunci, batasiAlamat, batasiDaftar,
   if (dewasa !== true) return res.status(400).json({ error: 'Masuk dengan wajah hanya untuk usia 18 tahun ke atas' });
   if (versi !== PERSETUJUAN.versi) return res.status(400).json({ error: 'Teks persetujuan sudah berubah. Muat ulang halaman dan baca lagi.' });
   const { userId } = req.user;
+  // Generasi dicatat sebelum menunggu database dan bcrypt, supaya hapusWajah di tengah pemeriksaan tidak lolos.
+  const generasiAwal = generasiSaatIni(userId);
   const { passwordHash } = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
   if (typeof password !== 'string' || !(await bcrypt.compare(password, passwordHash))) {
     return res.status(400).json({ error: 'Password tidak benar' }); // bukan 401: itu tanda sesi habis
   }
-  res.json(buatTantangan({ userId, passwordHash, disetujui: new Date() }));
+  const tantangan = buatTantangan({ userId, passwordHash, disetujui: new Date() }, generasiAwal);
+  if (!tantangan) return res.status(409).json({ error: 'Akun Anda berubah saat wajah didaftarkan. Mulai lagi.' });
+  res.json(tantangan);
 }));
 
 router.post('/enroll', hanyaWarga, perluKunci, jalankan(async (req, res) => {
@@ -78,7 +84,7 @@ router.post('/enroll', hanyaWarga, perluKunci, jalankan(async (req, res) => {
 
 // Tanpa perluKunci: data wajah harus selalu bisa dihapus.
 router.delete('/', hanyaWarga, jalankan(async (req, res) => {
-  await prisma.faceCredential.deleteMany({ where: { userId: req.user.userId } });
+  await hapusWajah(req.user.userId);
   res.json({ aktif: false });
 }));
 

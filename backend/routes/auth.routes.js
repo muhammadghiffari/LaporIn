@@ -428,9 +428,11 @@ router.delete('/users/:id', authenticate, async (req, res) => {
     if (!canCreateRole(req.user.role, target.role) || !validateRtRwBoundary(req.user.role, req.user.rtRw, target.rtRw).valid) {
       return res.status(403).json({ error: 'Insufficient permissions' });
     }
-    await prisma.user.delete({ where: { id: target.id } });
+    // Peran dan wilayah yang sudah diperiksa ikut syarat hapus: akun yang berubah bersamaan tidak ikut terhapus.
+    await prisma.user.delete({ where: { id: target.id, role: target.role, rtRw: target.rtRw } });
     res.json({ success: true });
   } catch (error) {
+    if (error.code === 'P2025') return res.status(409).json(AKUN_BERUBAH);
     if (error.code === 'P2003') {
       return res.status(409).json({ error: 'Akun ini punya laporan atau riwayat, jadi tidak bisa dihapus' });
     }
@@ -700,7 +702,8 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
     
     // Update status verifikasi
     const [updatedWarga] = await prisma.$transaction([prisma.user.update({
-      where: { id: parseInt(userId) },
+      // Peran, wilayah, dan status yang sudah diperiksa ikut syarat update.
+      where: { id: parseInt(userId), role: warga.role, rtRw: warga.rtRw, isVerified: warga.isVerified },
       data: {
         isVerified: approved,
         verifiedBy: approved ? idUser : null,
@@ -736,6 +739,7 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
       warga: updatedWarga
     });
   } catch (error) {
+    if (error.code === 'P2025') return res.status(409).json(AKUN_BERUBAH);
     console.error('Error verifying warga:', error);
     res.status(500).json({ error: 'Gagal melakukan verifikasi warga' });
   }

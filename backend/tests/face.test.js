@@ -9,6 +9,14 @@ const { app, server, io } = require('../server');
 const { bacaWajah, tutup } = require('../services/faceEngine');
 
 jest.setTimeout(60000);
+/** Menunggu satu titik sinkronisasi dengan batas waktu, supaya tes race tidak menggantung. */
+const tunggu = (janji, nama, ms = 5000) => {
+  let timer;
+  return Promise.race([
+    Promise.resolve(janji).finally(() => clearTimeout(timer)),
+    new Promise((_, gagal) => { timer = setTimeout(() => gagal(new Error(`Waktu menunggu ${nama} habis`)), ms); }),
+  ]);
+};
 app.set('trust proxy', 1); // supaya setiap permintaan bisa datang dari alamat lain dan tidak terkena batas test sebelumnya
 afterAll(async () => { await tutup(); await prisma.$disconnect(); });
 afterEach(() => jest.restoreAllMocks());
@@ -60,6 +68,15 @@ describe('persetujuan', () => {
     expect(isi[0]).toMatch('Tiga foto dari kamera dikirim ke server kami, diperiksa di sana, lalu langsung dibuang.');
     expect(isi[2]).toMatch('verifikasi akun Anda dicabut');
     expect(isi[4]).toMatch('foto dari beberapa arah');
+  });
+
+  test('teks retensi menyebut masa berlaku, penolakan login dan GET, jadwal pembersihan, serta kemungkinan tertunda', async () => {
+    const { persetujuan: { isi } } = await keadaan(await buatUser());
+    expect(isi[2]).toMatch('Masa berlaku: 12 bulan; data dapat digunakan sampai 12 bulan.');
+    expect(isi[2]).not.toMatch(/Berapa lama|paling lama/);
+    expect(isi[2]).toMatch('Setelah lewat 12 bulan, data kedaluwarsa ditolak saat login dan oleh GET /auth/face');
+    expect(isi[2]).toMatch('dibersihkan saat server mulai dan setiap 24 jam selama server berjalan');
+    expect(isi[2]).toMatch('pembersihan bisa tertunda bila server mati atau database gagal');
   });
 
   test.each([
@@ -374,12 +391,183 @@ describe('menghapus', () => {
     expect(await baris(u)).toBeNull();
   });
 
+  test('baris kedaluwarsa ditolak walau pembersihan belum berjalan', async () => {
+    const u = await wargaBerwajah();
+    await prisma.faceCredential.update({ where: { userId: u.id }, data: habis });
+    const bersihkan = jest.spyOn(prisma.faceCredential, 'deleteMany').mockResolvedValue({ count: 0 });
+    try {
+      expect((await keadaan(u)).aktif).toBe(false);
+      expect((await masuk(u.email)).status).toBe(401);
+    } finally {
+      bersihkan.mockRestore();
+    }
+  });
+
   test('yang lewat batas dihapus saat server mulai', async () => {
     const u = await buatUser();
     await prisma.faceCredential.create({ data: { userId: u.id, data: Buffer.from('x'), consentAt: new Date(), consentVersion: 'x', ...habis } });
     await new Promise((ok) => { server.listen(0, '127.0.0.1', ok); });
     for (let i = 0; i < 50 && await baris(u); i += 1) await new Promise((ok) => { setTimeout(ok, 50); });
     await new Promise((ok) => { io.close(ok); });
+    expect(await baris(u)).toBeNull();
+  });
+});
+
+describe('menghapus saat pendaftaran berjalan', () => {
+  test('hapus saat password sedang diperiksa: tantangan tidak diterbitkan', async () => {
+    const u = await buatUser();
+    const asliFind = prisma.user.findUnique.bind(prisma.user);
+    let tandaiDibaca;
+    const sudahDibaca = new Promise((ok) => { tandaiDibaca = ok; });
+    let lepas;
+    const tahan = new Promise((ok) => { lepas = ok; });
+    let tertahan = false;
+    const tanya = jest.spyOn(prisma.user, 'findUnique').mockImplementation(async (...args) => {
+      const [q, ...rest] = args;
+      const hanyaHash = q?.select?.passwordHash === true && Object.keys(q.select).length === 1;
+      if (hanyaHash && !tertahan) {
+        tertahan = true;
+        tandaiDibaca();
+        await tahan;
+      }
+      return asliFind(...args);
+    });
+    let mulai;
+    let hapus;
+    let res;
+    try {
+      // Supertest baru mengirim permintaan saat .then dipanggil.
+      mulai = kirim('post', '/face/enroll/start', { auth: u.auth, isi: setuju() }).then((r) => r);
+      await tunggu(sudahDibaca, 'pemeriksaan password dimulai');
+      hapus = await tunggu(kirim('delete', '/face', { auth: u.auth }).then((r) => r), 'jawaban hapus');
+      lepas();
+      res = await tunggu(mulai, 'jawaban mulai pendaftaran');
+    } finally {
+      lepas();
+      tanya.mockRestore();
+      if (mulai && !res) await tunggu(mulai, 'jawaban mulai pendaftaran sesudah gagal', 2000).catch(() => {});
+      // Bersihkan tantangan yang mungkin sudah terbit pada implementasi yang masih bug.
+      await kirim('delete', '/face', { auth: u.auth });
+    }
+    expect(hapus.status).toBe(200);
+    expect(res.status).toBe(409);
+    expect(res.body).not.toHaveProperty('id');
+    expect(await baris(u)).toBeNull();
+  });
+
+  test('hapus membatalkan tantangan pendaftaran yang belum dikirim', async () => {
+    const u = await buatUser();
+    const { body: { id, langkah } } = await mulaiDaftar(u);
+    expect((await kirim('delete', '/face', { auth: u.auth })).status).toBe(200);
+    const r = await kirim('post', '/face/enroll', { auth: u.auth, isi: { id, gambar: jawab(langkah) } });
+    expect(r.status).toBe(400);
+    expect(await baris(u)).toBeNull();
+  });
+
+  test('hapus saat gambar sedang diproses: tidak menyimpan sesudah penghapusan selesai', async () => {
+    const u = await buatUser();
+    const { body: { id, langkah } } = await mulaiDaftar(u);
+    const asli = Worker.prototype.postMessage;
+    let hapus;
+    const mulaiBaca = jest.spyOn(Worker.prototype, 'postMessage').mockImplementation(function kirimNanti(pesan) {
+      const utas = this;
+      hapus = (async () => {
+        const r = await kirim('delete', '/face', { auth: u.auth });
+        asli.call(utas, pesan);
+        return r;
+      })();
+    });
+    const r = await kirim('post', '/face/enroll', { auth: u.auth, isi: { id, gambar: jawab(langkah) } });
+    const d = await hapus;
+    expect(mulaiBaca).toHaveBeenCalledTimes(1);
+    expect([d.status, r.status]).toEqual([200, 409]);
+    expect(await baris(u)).toBeNull();
+  });
+
+  test('transaksi simpan yang baru mulai sesudah hapus selesai ditolak', async () => {
+    const u = await buatUser();
+    const { body: { id, langkah } } = await mulaiDaftar(u);
+    const asliTx = prisma.$transaction.bind(prisma);
+    let hapus;
+    let sedangHapus = false;
+    jest.spyOn(prisma, '$transaction').mockImplementation((arg, ...rest) => {
+      if (!hapus && !sedangHapus && typeof arg === 'function') {
+        sedangHapus = true;
+        return (async () => {
+          hapus = await kirim('delete', '/face', { auth: u.auth });
+          return asliTx(arg, ...rest);
+        })();
+      }
+      return asliTx(arg, ...rest);
+    });
+    const r = await kirim('post', '/face/enroll', { auth: u.auth, isi: { id, gambar: jawab(langkah) } });
+    const d = await hapus;
+    expect([d.status, r.status]).toEqual([200, 409]);
+    expect(await baris(u)).toBeNull();
+  });
+
+  test('hapus bersamaan dengan transaksi simpan: baris tetap terhapus sesudah keduanya selesai', async () => {
+    const u = await buatUser();
+    const { body: { id, langkah } } = await mulaiDaftar(u);
+    const asliTx = prisma.$transaction.bind(prisma);
+    const deleteManyAsli = prisma.faceCredential.deleteMany.bind(prisma.faceCredential);
+    let lepasUpsert;
+    const tahanUpsert = new Promise((ok) => { lepasUpsert = ok; });
+    let tandaiSiap;
+    const upsertSiap = new Promise((ok) => { tandaiSiap = ok; });
+    let tandaiHapus;
+    const hapusDimulai = new Promise((ok) => { tandaiHapus = ok; });
+    let transaksi = 0;
+    jest.spyOn(prisma, '$transaction').mockImplementation((arg, ...rest) => {
+      transaksi += 1;
+      if (transaksi === 2) tandaiHapus();
+      if (typeof arg !== 'function') return asliTx(arg, ...rest);
+      return asliTx((tx) => {
+        const dibungkus = new Proxy(tx, {
+          get(target, prop) {
+            if (prop === 'faceCredential') {
+              return new Proxy(target.faceCredential, {
+                get(t, p) {
+                  if (p === 'upsert') {
+                    return async (...args) => {
+                      tandaiSiap();
+                      await tahanUpsert;
+                      return t.upsert(...args);
+                    };
+                  }
+                  const nilai = t[p];
+                  return typeof nilai === 'function' ? nilai.bind(t) : nilai;
+                },
+              });
+            }
+            const nilai = target[prop];
+            return typeof nilai === 'function' ? nilai.bind(target) : nilai;
+          },
+        });
+        return arg(dibungkus);
+      }, ...rest);
+    });
+    jest.spyOn(prisma.faceCredential, 'deleteMany').mockImplementation((...args) => {
+      tandaiHapus();
+      return deleteManyAsli(...args);
+    });
+    let pendaftaran;
+    let penghapusan;
+    try {
+      // Supertest baru mengirim permintaan saat .then dipanggil.
+      pendaftaran = kirim('post', '/face/enroll', { auth: u.auth, isi: { id, gambar: jawab(langkah) } }).then((r) => r);
+      await tunggu(upsertSiap, 'transaksi simpan mencapai upsert');
+      penghapusan = kirim('delete', '/face', { auth: u.auth }).then((r) => r);
+      await tunggu(hapusDimulai, 'permintaan hapus mulai berjalan');
+    } finally {
+      lepasUpsert();
+    }
+    const [r, d] = await Promise.all([
+      tunggu(pendaftaran ?? Promise.resolve({ status: 0 }), 'jawaban pendaftaran'),
+      tunggu(penghapusan ?? Promise.resolve({ status: 0 }), 'jawaban penghapusan'),
+    ]);
+    expect(d.status).toBe(200);
+    expect(r.status).toBeLessThan(300);
     expect(await baris(u)).toBeNull();
   });
 });
@@ -429,8 +617,9 @@ test('tidak ada gambar, angka wajah, atau email di log dan jawaban', async () =>
   const jawaban = [await daftar(u), await masuk(u.email), await masuk(u.email, { orang: 'b' }), await masuk(u.email, { ganti: { 0: 'kosong' } })];
   await prisma.faceCredential.update({ where: { userId: u.id }, data: { data: Buffer.from('rusak') } });
   jawaban.push(await masuk(u.email));
-  jest.spyOn(prisma, '$transaction').mockRejectedValue(new Error(`database mati untuk ${u.email}`));
+  const transaksi = jest.spyOn(prisma, '$transaction').mockRejectedValue(new Error(`database mati untuk ${u.email}`));
   const mati = await daftar(u);
+  transaksi.mockRestore();
   jawaban.push(mati, await kirim('delete', '/face', { auth: u.auth }));
   expect(jawaban.map((r) => r.status)).toEqual([200, 200, 401, 400, 401, 500, 200]);
 
