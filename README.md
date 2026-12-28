@@ -60,7 +60,7 @@ Pilihan untuk warga dewasa yang sudah diverifikasi, dan mati sampai warga setuju
 
 - **Caranya**: browser mengirim tiga gambar (depan, lalu arah yang diacak). Server memeriksa wajah dan arah kepala, lalu memutuskan.
 - **Yang disimpan**: 128 angka yang menggambarkan wajah, terenkripsi, beserta waktu dan versi persetujuan. Foto tidak disimpan.
-- **Berapa lama**: paling lama 12 bulan. Terhapus lebih cepat bila warga mematikannya di Pengaturan, mengganti password, menjadi petugas, verifikasinya dicabut, atau akunnya dihapus.
+- **Masa berlaku**: 12 bulan; data dapat digunakan sampai 12 bulan. Setelah lewat 12 bulan, data kedaluwarsa ditolak saat login dan oleh `GET /auth/face`, lalu dibersihkan saat server mulai dan setiap 24 jam selama server berjalan; pembersihan bisa tertunda bila server mati atau database gagal. Terhapus lebih cepat bila warga mematikannya di Pengaturan, mengganti password, menjadi petugas, verifikasinya dicabut, atau akunnya dihapus.
 - **Batasnya**: ini **tidak menghentikan semua penipuan**. Foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos. Batas kecocokannya baru diuji dengan kepala 3D karangan, belum dengan orang atau kamera asli.
 
 ## Cara catatannya bekerja

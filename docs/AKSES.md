@@ -56,8 +56,10 @@ akunnya. Email sendiri boleh diubah. `admin_sistem` tetap boleh mengubah nama da
 
 ## Masuk dengan wajah
 
-Hanya untuk warga yang sudah diverifikasi, dan mati sampai warga menyetujuinya. Data wajah terhapus bila warga mematikannya,
-mengganti password, menjadi petugas, verifikasinya dicabut, akunnya dihapus, atau sudah 12 bulan. Batasnya 5 percobaan gagal
+Hanya untuk warga yang sudah diverifikasi, dan mati sampai warga menyetujuinya. Setelah 12 bulan, data wajah kedaluwarsa ditolak saat
+login dan oleh `GET /auth/face`. Pembersihan dilakukan saat server mulai dan setiap 24 jam selama server berjalan, dan bisa tertunda
+bila server mati atau database gagal. Data wajah juga terhapus bila warga mematikannya, mengganti password, menjadi petugas,
+verifikasinya dicabut, atau akunnya dihapus. Batasnya 5 percobaan gagal
 dalam 15 menit dan 20 dalam 24 jam untuk satu email, 30 dalam 15 menit untuk satu alamat jaringan, dan 10 kali mulai mendaftarkan
 wajah dalam 15 menit untuk satu akun. Password tidak ikut terkunci.
 

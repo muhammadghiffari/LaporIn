@@ -14,6 +14,15 @@ const api = (user) => ({
   del: (url) => request(app).delete(`/api${url}`).set('Authorization', user.auth),
 });
 
+/** Menunggu satu titik sinkronisasi dengan batas waktu, supaya tes race tidak menggantung. */
+const tunggu = (janji, nama, ms = 3000) => {
+  let timer;
+  return Promise.race([
+    Promise.resolve(janji).finally(() => clearTimeout(timer)),
+    new Promise((_, gagal) => { timer = setTimeout(() => gagal(new Error(`Waktu menunggu ${nama} habis`)), ms); }),
+  ]);
+};
+
 describe('laporan pribadi', () => {
   let pemilik; let tetangga; let laporan;
   beforeAll(async () => {
@@ -218,6 +227,66 @@ describe('akun', () => {
       expect(await prisma.user.findUnique({ where: { id: target.id } })).toMatchObject({ role: baru, name: target.name });
     });
   });
+  describe('hapus dan verifikasi terkunci pada peran dan wilayah yang diperiksa', () => {
+    test.each([
+      ['peran', { role: 'admin' }],
+      ['wilayah', { rtRw: RT2 }],
+    ])('hapus user saat %s sasaran berubah: 409 dan akun tetap ada', async (_, ubah) => {
+      const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
+      const target = await buatUser({ rtRw: RT1 });
+      let tandaiDitulis;
+      const sudahMenulis = new Promise((ok) => { tandaiDitulis = ok; });
+      const asliDelete = prisma.user.delete.bind(prisma.user);
+      const tulis = jest.spyOn(prisma.user, 'delete').mockImplementation((...args) => {
+        tandaiDitulis();
+        return asliDelete(...args);
+      });
+      let hasil;
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({ where: { id: target.id }, data: ubah });
+          hasil = api(ketua).del(`/auth/users/${target.id}`).then((r) => r);
+          await tunggu(sudahMenulis, 'permintaan hapus mencapai penulisan');
+        });
+        const res = await tunggu(hasil, 'jawaban hapus');
+        expect(res.status).toBe(409);
+        expect(await prisma.user.findUnique({ where: { id: target.id } })).toMatchObject(ubah);
+      } finally {
+        tulis.mockRestore();
+        if (hasil) await tunggu(hasil, 'jawaban hapus sesudah gagal', 2000).catch(() => {});
+      }
+    });
+
+    test.each([
+      ['peran', { role: 'pengurus' }],
+      ['wilayah', { rtRw: RT2 }],
+    ])('verifikasi warga saat %s sasaran berubah: 409 dan status tidak berubah', async (_, ubah) => {
+      const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
+      const target = await buatUser({ rtRw: RT1, isVerified: false });
+      let tandaiDitulis;
+      const sudahMenulis = new Promise((ok) => { tandaiDitulis = ok; });
+      const asliUpdate = prisma.user.update.bind(prisma.user);
+      const tulis = jest.spyOn(prisma.user, 'update').mockImplementation((...args) => {
+        tandaiDitulis();
+        return asliUpdate(...args);
+      });
+      let hasil;
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({ where: { id: target.id }, data: ubah });
+          hasil = api(ketua).post(`/auth/warga/${target.id}/verify`, { approved: true }).then((r) => r);
+          await tunggu(sudahMenulis, 'permintaan verifikasi mencapai penulisan');
+        });
+        const res = await tunggu(hasil, 'jawaban verifikasi');
+        expect(res.status).toBe(409);
+        expect(await prisma.user.findUnique({ where: { id: target.id } })).toMatchObject({ ...ubah, isVerified: false, verifiedBy: null });
+      } finally {
+        tulis.mockRestore();
+        if (hasil) await tunggu(hasil, 'jawaban verifikasi sesudah gagal', 2000).catch(() => {});
+      }
+    });
+  });
+
   test('admin biasa tidak bisa mengubah perannya sendiri', async () => {
     const admin = await buatUser({ role: 'admin' });
     for (const [role, status] of [['admin_sistem', 400], ['warga', 403]]) {
