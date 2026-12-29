@@ -169,3 +169,18 @@ test('daftar dan grafik tidak membaca foto dari database; daftar dibatasi 1000 p
   expect(dibaca.length).toBeGreaterThan(3000);
   expect(dibaca.filter((r) => 'imageUrl' in r)).toHaveLength(0);
 });
+
+describe('pendaftaran gagal karena server', () => {
+  const data = () => ({ email: `gagal${Date.now()}@example.com`, password: 'sandi-uji-123', name: 'Warga Uji', rt_rw: 'RT001/RW001' });
+  afterEach(() => jest.restoreAllMocks());
+
+  test.each([
+    ['database bermasalah', Object.assign(new Error('rahasia internal'), { code: 'P1001' }), 500, 'Pendaftaran gagal karena masalah di server. Isian Anda sudah benar, coba lagi beberapa saat lagi.'],
+    ['email keduluan dipakai', Object.assign(new Error('unik'), { code: 'P2002' }), 400, 'Email sudah terdaftar'],
+  ])('%s: alasannya jelas tanpa rincian internal', async (_, galat, status, pesan) => {
+    jest.spyOn(prisma.user, 'create').mockRejectedValue(galat);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await request(app).post('/api/auth/register').send(data());
+    expect([r.status, r.body]).toEqual([status, { error: pesan }]);
+  });
+});

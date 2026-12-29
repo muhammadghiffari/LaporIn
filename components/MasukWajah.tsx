@@ -15,8 +15,7 @@ interface Wajah {
 }
 
 const KOSONG = { setuju: false, dewasa: false, password: '' };
-const TANPA_JAWABAN = 'Tidak ada jawaban dari server. Muat ulang halaman untuk melihat keadaannya.';
-const teksGagal = (err: unknown) => pesanError(err, isAxiosError(err) && !err.response ? TANPA_JAWABAN : 'Terjadi kesalahan. Coba lagi nanti.');
+const teksGagal = (err: unknown) => pesanError(err, 'Terjadi kesalahan. Coba lagi nanti.');
 const tanggal = (iso: string | null) => iso && new Date(iso).toLocaleDateString('id-ID', { dateStyle: 'long' });
 
 /** Bagian pengaturan untuk menyalakan dan menghapus masuk dengan wajah. Hanya untuk warga. */

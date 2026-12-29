@@ -237,8 +237,9 @@ router.post('/register', batasiPercobaan, async (req, res) => {
       message: 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.',
     });
   } catch (error) {
-    console.error('[Registration] Error:', error.message);
-    res.status(400).json({ error: 'Gagal melakukan registrasi' });
+    if (error.code === 'P2002') return res.status(400).json({ error: 'Email sudah terdaftar' });
+    console.error('[Registration] Error:', error.code ?? error.name);
+    res.status(500).json({ error: 'Pendaftaran gagal karena masalah di server. Isian Anda sudah benar, coba lagi beberapa saat lagi.' });
   }
 });
 

@@ -355,11 +355,11 @@ test('keadaan gagal dimuat: tanpa jawaban dan jawaban rusak dibedakan', async ({
   await masuk(page, 'warga6');
   await page.route('**/api/auth/face', (r) => r.abort());
   await page.goto('/pengaturan');
-  await expect(kartu(page).getByRole('alert')).toContainText('Tidak ada jawaban dari server');
+  await expect(kartu(page).getByRole('alert')).toContainText('Tidak bisa terhubung ke server LaporIn');
   await page.unroute('**/api/auth/face');
   await page.route('**/api/auth/face', (r) => r.fulfill({ status: 502, body: 'rusak' }));
   await page.reload();
-  await expect(kartu(page).getByRole('alert')).toHaveText('Terjadi kesalahan. Coba lagi nanti.');
+  await expect(kartu(page).getByRole('alert')).toContainText('Server LaporIn sedang bermasalah (kode 502)');
 });
 
 test('layar kesalahan mencatat jenis dan tempatnya, tanpa isi data', async ({ browser }) => {

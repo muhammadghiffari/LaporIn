@@ -3,10 +3,15 @@ import axios from 'axios';
 /** Alamat backend. Isi NEXT_PUBLIC_API_URL saat online; tanpa itu dipakai backend lokal. */
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/$/, '');
 
-/** Pesan dari server bila ada, kalau tidak pesan cadangan. */
+export const TIDAK_TERHUBUNG = 'Tidak bisa terhubung ke server LaporIn. Periksa koneksi internet Anda. Bila internet lancar, server sedang tidak aktif: coba lagi nanti.';
+
+/** Alasan dari server bila ada. Bila tidak, sebabnya: tidak terhubung atau server bermasalah. */
 export function pesanError(error: unknown, cadangan: string): string {
-  const pesan = axios.isAxiosError(error) ? error.response?.data?.error : undefined;
-  return typeof pesan === 'string' ? pesan : cadangan;
+  if (!axios.isAxiosError(error)) return cadangan;
+  if (!error.response) return TIDAK_TERHUBUNG;
+  const pesan = error.response.data?.error;
+  if (typeof pesan === 'string') return pesan;
+  return `Server LaporIn sedang bermasalah (kode ${error.response.status}). Isian Anda bukan penyebabnya. Coba lagi nanti.`;
 }
 
 const api = axios.create({
