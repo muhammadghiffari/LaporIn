@@ -7,7 +7,7 @@ import Link from 'next/link';
 import useAuthStore from '@/store/authStore';
 import AppIcon from '@/app/assets/logo/icon.png';
 
-const INPUT = 'w-full px-4 py-3 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-gray-900 bg-white placeholder:text-gray-500';
+const INPUT = 'w-full h-[50px] px-4 py-3 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-gray-900 bg-white placeholder:text-gray-500';
 
 function Kolom({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
   return (
