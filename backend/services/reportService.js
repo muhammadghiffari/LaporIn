@@ -9,6 +9,7 @@ const { validateLocationForRT, batasRt } = require('./locationValidationService'
 const { sendEmailLaporanBaru, sendEmailLocationMismatch } = require('./emailService');
 const { daftarDraftLaporan } = require('./draftLaporan');
 const { cleanPhoto } = require('./photoService');
+const diLatar = require('../utils/diLatar');
 const { emitReport } = require('./reportAccess');
 const { PERMISSIONS, hasPermission } = require('../utils/permissions');
 
@@ -122,7 +123,8 @@ async function periksaLokasi(rtRw, lat, lng) {
 }
 
 /** Laporannya sudah tersimpan, jadi kegagalan di sini hanya dicatat. Pesan Prisma bisa memuat isi laporan. */
-const sesudahTersimpan = async (apa, kerja) => {
+const sesudahTersimpan = (apa, kerja) => diLatar(jalankanSesudahTersimpan(apa, kerja));
+const jalankanSesudahTersimpan = async (apa, kerja) => {
   try {
     await kerja();
   } catch (e) {

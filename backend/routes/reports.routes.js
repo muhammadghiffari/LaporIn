@@ -11,6 +11,7 @@ const { PETUGAS, canViewReport, visibleReportsWhere, wilayahWhere, emitReport } 
 const { forwardGeocode } = require('../services/geocodingService'); // Untuk convert alamat ke koordinat di map
 const { validateLocationForRT, batasRt } = require('../services/locationValidationService');
 const { deretWaktu } = require('../utils/deretWaktu');
+const diLatar = require('../utils/diLatar');
 
 const router = express.Router();
 const LAPORAN_MAKS = 1000; // per permintaan; halaman web meminta sisanya sendiri (semuaLaporan di lib/api.ts)
@@ -1406,9 +1407,9 @@ router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_U
     if (oldStatus !== status && laporanTerupdate && laporanTerupdate.user) {
       try {
         const { sendEmailStatusUpdate } = require('../services/emailService');
-        sendEmailStatusUpdate(laporanTerupdate, laporanTerupdate.user, oldStatus, status).catch(err => {
+        diLatar(sendEmailStatusUpdate(laporanTerupdate, laporanTerupdate.user, oldStatus, status).catch(err => {
           console.error('[Email] Error sending status update notification (non-blocking):', err.message);
-        });
+        }));
       } catch (emailError) {
         console.error('[Email] Error in email notification (non-blocking):', emailError.message);
         // Continue - email error tidak boleh block update
