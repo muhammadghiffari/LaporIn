@@ -1,107 +1,26 @@
-# 🔐 Security Guidelines - LaporIn
+# Keamanan
 
-## ⚠️ API Keys & Secrets Management
+- Rahasia hanya di `backend/.env` (dibuat `npm run secrets`) dan di pengaturan server. Server menolak hidup tanpa
+  `DATABASE_URL`, `JWT_SECRET`, dan `LEDGER_SECRET`, atau bila kuncinya masih contoh.
+- `npm run check:secrets` mencari kunci dan data pribadi di semua berkas. CI menjalankannya setiap push.
+- Masuk dengan wajah hanya untuk warga dewasa yang setuju. Yang disimpan: 128 angka wajah, terenkripsi (AES-256-GCM) dengan
+  `FACE_SECRET`, beserta waktu dan versi persetujuan. Foto hanya ada di memori selama diperiksa, tidak disimpan atau dicatat di log.
+- Data wajah kedaluwarsa setelah 12 bulan ditolak saat login dan oleh `GET /auth/face`. Pembersihan dijalankan saat server mulai dan
+  setiap 24 jam selama server berjalan; bisa tertunda bila server mati atau database gagal. Data wajah juga terhapus bila warga
+  mematikannya, mengganti password, menjadi petugas, verifikasinya dicabut, atau akunnya dihapus. Bila `FACE_SECRET` hilang, data itu tidak bisa dibaca lagi; masuk dengan password tetap jalan.
+- Masuk dengan wajah **tidak menghentikan semua penipuan**. Foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos.
+  Batas 0,5 baru diuji dengan kepala 3D karangan. Yang membantu: urutan arah kepala diacak, satu pemeriksaan hanya berlaku sekali
+  selama 90 detik, dan percobaan gagal per email dibatasi 5 dalam 15 menit dan 20 dalam 24 jam. Password tetap lebih aman.
+- Mengganti password mengakhiri semua sesi lama akun itu, juga yang dimulai dengan wajah dan sambungan langsung yang masih terbuka.
+  Mematikan masuk dengan wajah **tidak** mengakhiri sesi yang sedang berjalan (paling lama 7 hari). Curiga ada orang lain yang masuk?
+  Ganti password.
+- Menebak password lama di halaman ganti password dibatasi 30 kali gagal dalam 15 menit per akun.
+- Chat, mencari alamat, dan membuat laporan dibatasi per akun; angkanya ada di [docs/AKSES.md](docs/AKSES.md).
+- Batas percobaan dan pemeriksaan wajah ada di memori, jadi jalankan server sebagai satu proses. Hitungannya mulai dari nol bila server
+  dimulai ulang.
+- Akun admin tidak bisa dihapus atau diturunkan lewat aplikasi, dan email admin lain tidak bisa diubah.
+- Kunci Google Maps di front end (`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`) terlihat di browser. Batasi di Google Cloud Console
+  ke domain Anda dan ke Maps JavaScript API saja.
+- Kunci yang pernah masuk Git harus dianggap bocor: cabut di layanannya, menghapus berkas saja tidak cukup.
 
-### Critical Security Rules
-
-1. **NEVER commit API keys, secrets, or credentials to Git**
-   - All API keys must be stored in environment variables
-   - Use `.env.local` for local development (already in `.gitignore`)
-   - Use Vercel/Railway environment variables for production
-
-2. **Google Maps API Key**
-   - **Frontend**: `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (exposed to client-side)
-     - ⚠️ This key will be visible in browser/client code
-     - **Solution**: Use API key with HTTP referrer restrictions in Google Cloud Console
-     - Restrict key to only your domain: `*.vercel.app`, `*.railway.app`, `yourdomain.com`
-   - **Backend**: `GOOGLE_MAPS_API_KEY` (server-side only)
-     - ✅ This is safe as it's only used server-side
-
-3. **Other Sensitive Keys**
-   - Database URL: `DATABASE_URL`
-   - JWT Secret: `JWT_SECRET`
-   - Encryption Key: `ENCRYPTION_KEY`
-   - AI API Keys: `GROQ_API_KEY`
-   - Blockchain Private Keys: Never commit!
-
-### Environment Variables Setup
-
-#### Frontend (.env.local)
-```bash
-NEXT_PUBLIC_API_BASE_URL=http://localhost:3001/api
-NEXT_PUBLIC_SOCKET_URL=http://localhost:3001
-NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_key_here
-```
-
-#### Backend (.env)
-```bash
-DATABASE_URL=postgresql://...
-JWT_SECRET=your_secret_here
-GOOGLE_MAPS_API_KEY=your_key_here
-GROQ_API_KEY=your_key_here
-ENCRYPTION_KEY=your_key_here
-```
-
-### Google Maps API Key Security
-
-Since `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is exposed to client-side:
-
-1. **Set HTTP Referrer Restrictions** in Google Cloud Console:
-   - Go to Google Cloud Console → APIs & Services → Credentials
-   - Edit your API key
-   - Under "Application restrictions", select "HTTP referrers (web sites)"
-   - Add allowed referrers:
-     ```
-     https://*.vercel.app/*
-     https://*.railway.app/*
-     https://yourdomain.com/*
-     http://localhost:3000/*
-     ```
-
-2. **Set API Restrictions**:
-   - Under "API restrictions", select "Restrict key"
-   - Only enable: "Maps JavaScript API", "Geocoding API"
-
-3. **Monitor Usage**:
-   - Set up billing alerts
-   - Monitor API usage in Google Cloud Console
-   - Rotate keys if compromised
-
-### If API Key is Exposed
-
-1. **Immediately**:
-   - Go to Google Cloud Console
-   - Delete or regenerate the exposed API key
-   - Create a new key with proper restrictions
-
-2. **Check Git History**:
-   ```bash
-   git log --all --full-history -S "AIza" --oneline
-   ```
-
-3. **Remove from History** (if needed):
-   - Use `git filter-branch` or BFG Repo-Cleaner
-   - Force push (⚠️ coordinate with team first)
-
-### Best Practices
-
-1. ✅ Always use environment variables
-2. ✅ Never hardcode secrets in code
-3. ✅ Use `.env.example` for documentation (without real values)
-4. ✅ Review `.gitignore` regularly
-5. ✅ Use different keys for dev/staging/production
-6. ✅ Rotate keys periodically
-7. ✅ Monitor API usage and billing
-
-### Files to Check Before Committing
-
-- ✅ No `.env` files (except `.env.example`)
-- ✅ No hardcoded API keys in code
-- ✅ No secrets in documentation
-- ✅ No credentials in config files
-
----
-
-**Last Updated**: 2025-01-XX
-**Maintained by**: Weladalah Team
-
+Menemukan celah? Laporkan lewat GitHub Security Advisories di repo ini, jangan lewat issue publik.

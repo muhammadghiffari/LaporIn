@@ -1,205 +1,76 @@
-/* Seed data awal untuk LaporIn */
+/**
+ * Data demo fiktif: semua orang, alamat, dan kejadian di sini karangan.
+ * Kata sandinya acak, dibuat ulang setiap kali dijalankan, dan hanya tampil sekali di layar.
+ */
+require('dotenv').config({ quiet: true });
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const prisma = require('../database/prisma');
+const { createReport, changeStatus } = require('../services/reportService');
 
-async function jalankan() {
-  const daftarUser = [
-    {
-      email: 'adminsistem@example.com',
-      name: 'Admin Sistem',
-      role: 'admin',
-      rt_rw: 'RT001/RW005',
-      jenis_kelamin: 'laki_laki',
-      password: 'AdminSistem123!',
-    },
-    {
-      email: 'adminrw@example.com',
-      name: 'Admin RW 005',
-      role: 'admin_rw',
-      rt_rw: 'RT001/RW005',
-      jenis_kelamin: 'perempuan',
-      password: 'AdminRw123!',
-    },
-    {
-      email: 'ketuart@example.com',
-      name: 'Ketua RT 001',
-      role: 'ketua_rt',
-      rt_rw: 'RT001/RW005',
-      jenis_kelamin: 'laki_laki',
-      password: 'KetuaRt123!',
-    },
-    {
-      email: 'sekretarisrt@example.com',
-      name: 'Sekretaris RT 001',
-      role: 'sekretaris_rt',
-      rt_rw: 'RT001/RW005',
-      jenis_kelamin: 'perempuan',
-      password: 'Sekretaris123!',
-    },
-    {
-      email: 'pengurus@example.com',
-      name: 'Petugas Lapangan',
-      role: 'pengurus',
-      rt_rw: 'RT001/RW005',
-      jenis_kelamin: 'laki_laki',
-      password: 'Pengurus123!',
-    },
-  ];
+const RW = 'RW001';
+const PUSAT = { lat: -6.1754, lng: 106.8272 }; // Monas: tempat umum, bukan alamat orang
+const AKUN = [
+  { email: 'admin@example.com', name: 'Admin Demo', role: 'admin', rtRw: null },
+  { email: 'admin.rw@example.com', name: 'Admin RW Demo', role: 'admin_rw', rtRw: `RT000/${RW}` },
+  ...['RT001', 'RT002'].flatMap((rt, i) => [
+    { email: `ketua${i + 1}@example.com`, name: `Ketua ${rt} Demo`, role: 'ketua_rt', rtRw: `${rt}/${RW}` },
+    { email: `pengurus${i + 1}@example.com`, name: `Pengurus ${rt} Demo`, role: 'pengurus', rtRw: `${rt}/${RW}` },
+  ]),
+  ...Array.from({ length: 10 }, (_, i) => ({
+    email: `warga${i + 1}@example.com`, name: `Warga Contoh ${i + 1}`, role: 'warga', rtRw: `RT00${(i % 2) + 1}/${RW}`,
+    jenisKelamin: i % 2 ? 'perempuan' : 'laki_laki',
+  })),
+];
+const LAPORAN = [
+  ['Lampu jalan mati', 'Tiga lampu di Gang Melati Contoh mati sejak kemarin malam.', 'Gang Melati Contoh', 'infrastruktur', 'medium', ['in_progress', 'resolved']],
+  ['Got mampet', 'Air got meluap ke jalan setiap hujan karena tersumbat sampah.', 'Depan Balai Warga Contoh', 'infrastruktur', 'high', ['in_progress']],
+  ['Sampah menumpuk', 'Sampah di TPS belum diangkut selama satu minggu.', 'TPS Contoh', 'infrastruktur', 'medium', []],
+  ['Musik keras tengah malam', 'Ada suara musik keras sampai lewat tengah malam.', 'Blok B Contoh', 'sosial', 'medium', ['rejected']],
+  ['Surat pengantar domisili', 'Mohon informasi syarat surat pengantar domisili.', 'Sekretariat RT Contoh', 'administrasi', 'low', ['in_progress', 'resolved']],
+  ['Bantuan sembako belum diterima', 'Bantuan bulan ini belum sampai ke rumah kami.', 'Blok C Contoh', 'bantuan', 'medium', []],
+];
 
-  // Generate 100 akun warga dengan variasi RT/RW dan jenis kelamin
-  for (let i = 1; i <= 100; i++) {
-    const rt = String(((i - 1) % 5) + 1).padStart(3, '0'); // RT001-RT005
-    const rw = '005';
-    daftarUser.push({
-      email: `warga${i}@example.com`,
-      name: `Warga ${i}`,
-      role: 'warga',
-      rt_rw: `RT${rt}/RW${rw}`,
-      jenis_kelamin: i % 2 === 0 ? 'laki_laki' : 'perempuan',
-      password: 'Warga123!',
-    });
+async function seed(password) {
+  const passwordHash = await bcrypt.hash(password, 10);
+  const users = {};
+  for (const [i, akun] of AKUN.entries()) {
+    const data = {
+      ...akun, passwordHash, isVerified: true,
+      ...(akun.role === 'ketua_rt' && { rtRwLatitude: PUSAT.lat + i * 0.001, rtRwLongitude: PUSAT.lng, rtRwRadius: 300 }),
+    };
+    users[akun.email] = await prisma.user.upsert({ where: { email: akun.email }, update: { passwordHash }, create: data });
+    await prisma.faceCredential.deleteMany({ where: { userId: users[akun.email].id } });
   }
-
-  try {
-    for (const user of daftarUser) {
-      const hashPassword = await bcrypt.hash(user.password, 10);
-      await prisma.user.upsert({
-        where: { email: user.email },
-        update: {},
-        create: {
-          email: user.email,
-          passwordHash: hashPassword,
-          name: user.name,
-          role: user.role,
-          rtRw: user.rt_rw,
-          jenisKelamin: user.jenis_kelamin
-        }
-      });
-      console.log(`Seeded user: ${user.email} (${user.role})`);
-    }
-
-    // Ambil beberapa ID user untuk laporan
-    const daftarWarga = await prisma.user.findMany({
-      where: { role: 'warga' },
-      select: { id: true, rtRw: true },
-      orderBy: { id: 'asc' },
-      take: 100
+  if (await prisma.report.count()) return { users, laporan: 0 };
+  for (const [i, [title, description, location, category, urgency, langkah]] of LAPORAN.entries()) {
+    const warga = users[`warga${i + 1}@example.com`];
+    const pengurus = users[`pengurus${(i % 2) + 1}@example.com`];
+    const { id } = await createReport({
+      userId: warga.id,
+      data: {
+        title, description, location, category, urgency, aiSummary: description,
+        latitude: PUSAT.lat + i * 0.0007, longitude: PUSAT.lng + i * 0.0005,
+        isSensitive: category === 'sosial', createdAt: new Date(Date.now() - (LAPORAN.length - i) * 2 * 864e5),
+      },
     });
-    const pengurus = await prisma.user.findFirst({
-      where: { role: { in: ['pengurus', 'sekretaris_rt', 'ketua_rt', 'admin_rw', 'admin'] } },
-      select: { id: true },
-      orderBy: { id: 'asc' }
-    });
-    const idPengurus = pengurus?.id || daftarWarga[0]?.id;
-
-    // Seed laporan dalam rentang tanggal hingga 2025-11-17
-    const daftarJudul = [
-      'Selokan mampet di Blok C3',
-      'Lampu jalan mati',
-      'Sampah menumpuk di TPS',
-      'Air PAM tidak mengalir',
-      'Kebisingan malam hari',
-      'Pohon tumbang menutup jalan',
-      'Jalan berlubang',
-      'Kebakaran kecil di dapur warga',
-      'Gangguan listrik sebagian blok',
-      'Saluran air bocor'
-    ];
-    const daftarKategori = ['infrastruktur', 'sosial', 'administrasi', 'bantuan'];
-    const daftarUrgensi = ['low', 'medium', 'high'];
-    const daftarStatus = ['pending', 'in_progress', 'resolved'];
-
-    const tanggalAkhir = new Date('2025-11-17T10:00:00.000Z');
-    const tanggalAwal = new Date(tanggalAkhir);
-    tanggalAwal.setDate(tanggalAkhir.getDate() - 28); // 4 minggu ke belakang
-
-    let jumlahDibuat = 0;
-    for (let i = 0; i < 60 && daftarWarga.length; i++) {
-      const warga = daftarWarga[i % daftarWarga.length];
-      const judul = daftarJudul[i % daftarJudul.length];
-      const deskripsi =
-        'Laporan otomatis (seed) untuk keperluan demo. Mohon tindak lanjut sesuai prioritas.';
-      const lokasi = warga.rtRw || 'RT001/RW005';
-      const kategori = daftarKategori[i % daftarKategori.length];
-      const urgensi = daftarUrgensi[i % daftarUrgensi.length];
-      const status = daftarStatus[i % daftarStatus.length];
-      const waktuDibuat = new Date(tanggalAwal.getTime() + ((tanggalAkhir - tanggalAwal) / 60) * i);
-
-      const laporan = await prisma.report.create({
-        data: {
-          userId: warga.id,
-          title: judul,
-          description: deskripsi,
-          location: lokasi,
-          category: kategori,
-          urgency: urgensi,
-          aiSummary: `Ringkasan AI: ${judul}`,
-          status,
-          createdAt: waktuDibuat,
-          updatedAt: waktuDibuat
-        }
-      });
-      const idLaporan = laporan.id;
-
-      // Riwayat awal: pending saat dibuat
-      await prisma.reportStatusHistory.create({
-        data: {
-          reportId: idLaporan,
-          status: 'pending',
-          notes: 'Laporan dibuat',
-          updatedBy: warga.id,
-          createdAt: waktuDibuat
-        }
-      });
-
-      // Jika status sudah berubah, tambahkan riwayat tambahan
-      if (status === 'in_progress' || status === 'resolved') {
-        const waktuInProgress = new Date(waktuDibuat.getTime() + 1000 * 60 * 60 * 6);
-        await prisma.reportStatusHistory.create({
-          data: {
-            reportId: idLaporan,
-            status: 'in_progress',
-            notes: 'Penanganan dimulai',
-            updatedBy: idPengurus,
-            createdAt: waktuInProgress
-          }
-        });
-      }
-      if (status === 'resolved') {
-        const waktuResolved = new Date(waktuDibuat.getTime() + 1000 * 60 * 60 * 24);
-        await prisma.reportStatusHistory.create({
-          data: {
-            reportId: idLaporan,
-            status: 'resolved',
-            notes: 'Selesai ditangani',
-            updatedBy: idPengurus,
-            createdAt: waktuResolved
-          }
-        });
-      }
-
-      // Catat proses AI
-      await prisma.aiProcessingLog.create({
-        data: {
-          reportId: idLaporan,
-          originalText: `${judul}. ${deskripsi}`,
-          aiSummary: `Ringkasan AI: ${judul}`,
-          aiCategory: kategori,
-          aiUrgency: urgensi,
-          processingTimeMs: Math.floor(Math.random() * 300) + 120,
-          createdAt: waktuDibuat
-        }
-      });
-      jumlahDibuat++;
-    }
-    console.log(`Seeded reports: ${jumlahDibuat}`);
-  } catch (error) {
-    console.error('Seed error:', error);
-    process.exit(1);
-  } finally {
-    await prisma.$disconnect();
-    process.exit(0);
+    for (const status of langkah) await changeStatus({ reportId: id, status, userId: pengurus.id, notes: 'Contoh tindak lanjut' });
   }
+  return { users, laporan: LAPORAN.length };
 }
 
-jalankan();
+module.exports = { seed };
+
+if (require.main === module) {
+  if (process.env.NODE_ENV === 'production') throw new Error('Data demo tidak boleh dipasang di production');
+  require('../config/secrets').requireSecrets();
+  const password = crypto.randomBytes(12).toString('base64url');
+  seed(password)
+    .then(({ users, laporan }) => {
+      console.log(`${Object.keys(users).length} akun demo siap, ${laporan} laporan dibuat.`);
+      console.log('Akun: admin@example.com, pengurus1@example.com, warga1@example.com (daftar lengkap di scripts/seed.js)');
+      console.log(`Kata sandi semua akun demo (hanya tampil sekali): ${password}`);
+    })
+    .catch((e) => { console.error('Seed gagal:', e.message); process.exitCode = 1; })
+    .finally(() => prisma.$disconnect());
+}

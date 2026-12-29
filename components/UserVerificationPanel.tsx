@@ -40,7 +40,6 @@ interface PendingWarga {
   rt_rw?: string;
   jenis_kelamin?: string;
   created_at: string;
-  face_verified: boolean;
   verified_by?: number;
   verified_at?: string;
   verification_notes?: string;
@@ -209,7 +208,6 @@ export default function UserVerificationPanel() {
                   <TableCell className="font-semibold">RT/RW</TableCell>
                   <TableCell className="font-semibold">Jenis Kelamin</TableCell>
                   <TableCell className="font-semibold">Terdaftar</TableCell>
-                  <TableCell className="font-semibold">Face Verified</TableCell>
                   <TableCell className="font-semibold text-center">Aksi</TableCell>
                 </TableRow>
               </TableHead>
@@ -240,23 +238,6 @@ export default function UserVerificationPanel() {
                         <Clock className="h-3 w-3" />
                         {formatDate(warga.created_at)}
                       </div>
-                    </TableCell>
-                    <TableCell>
-                      {warga.face_verified ? (
-                        <Chip 
-                          icon={<CheckCircle2 className="h-3 w-3" />}
-                          label="Ya" 
-                          size="small" 
-                          className="bg-green-100 text-green-700"
-                        />
-                      ) : (
-                        <Chip 
-                          icon={<XCircle className="h-3 w-3" />}
-                          label="Belum" 
-                          size="small" 
-                          className="bg-gray-100 text-gray-600"
-                        />
-                      )}
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2 justify-center">

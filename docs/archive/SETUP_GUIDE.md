@@ -11,7 +11,7 @@ Sebelum memulai, pastikan Anda memiliki:
 - ✅ **npm** atau **yarn**
 - ✅ **Git** (untuk clone repository)
 - ✅ **Groq API Key** (FREE: [Dapatkan di sini](https://console.groq.com/))
-- ✅ **Polygon Mumbai RPC** (FREE: [Dapatkan di sini](https://alchemy.com/) atau [Infura](https://infura.io/))
+- ✅ **Polygon Amoy RPC** (FREE: [Dapatkan di sini](https://alchemy.com/) atau [Infura](https://infura.io/))
 
 ---
 
@@ -95,10 +95,10 @@ CREATE DATABASE wargalapor;
 
 ```bash
 # Dari root directory
-psql -U postgres -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 
 # Atau jika menggunakan user lain
-psql -U your_user -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 ```
 
 ### 2.4 Verifikasi Schema
@@ -149,7 +149,7 @@ GROQ_API_KEY=gsk_your_groq_api_key_here
 OPENAI_API_KEY=sk-your_openai_api_key_here
 
 # Blockchain Configuration (Optional)
-BLOCKCHAIN_RPC_URL=https://polygon-mumbai.g.alchemy.com/v2/your_alchemy_key
+BLOCKCHAIN_RPC_URL=https://polygon-amoy.g.alchemy.com/v2/your_alchemy_key
 PRIVATE_KEY=your_wallet_private_key_without_0x_prefix
 CONTRACT_ADDRESS=0x_your_deployed_contract_address
 BLOCKCHAIN_ENCRYPTION_KEY=your_encryption_key_for_sensitive_data_min_32_chars
@@ -168,7 +168,7 @@ NEXT_PUBLIC_API_URL=http://localhost:3001
 Buat file `blockchain/.env`:
 
 ```env
-BLOCKCHAIN_RPC_URL=https://polygon-mumbai.g.alchemy.com/v2/your_alchemy_key
+BLOCKCHAIN_RPC_URL=https://polygon-amoy.g.alchemy.com/v2/your_alchemy_key
 PRIVATE_KEY=your_wallet_private_key_without_0x_prefix
 ```
 
@@ -183,7 +183,7 @@ cd blockchain
 npm run compile
 ```
 
-### 4.2 Deploy ke Polygon Mumbai
+### 4.2 Deploy ke Polygon Amoy
 
 ```bash
 npm run deploy
@@ -285,16 +285,16 @@ curl http://localhost:3001/api/health
 # Test login (gunakan credential dari seed)
 curl -X POST http://localhost:3001/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"warga1@example.com","password":"Warga123!"}'
+  -d '{"email":"warga1@example.com","password":"<dari npm run seed>"}'
 ```
 
 ### 7.2 Test Frontend
 
 1. Buka browser: http://localhost:3000
 2. Login dengan salah satu akun seed:
-   - **Warga**: `warga1@example.com` / `Warga123!`
-   - **Admin Sistem**: `adminsistem@example.com` / `AdminSistem123!`
-   - **Pengurus**: `pengurus@example.com` / `Pengurus123!`
+   - **Warga**: `warga1@example.com` / `<dari npm run seed>`
+   - **Admin Sistem**: `adminsistem@example.com` / `<dari npm run seed>`
+   - **Pengurus**: `pengurus@example.com` / `<dari npm run seed>`
 
 ### 7.3 Test Features
 

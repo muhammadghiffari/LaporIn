@@ -1,35 +1,16 @@
 import axios from 'axios';
 
-// Get API URL from environment variable
-const getApiBaseUrl = () => {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-  
-  // Log untuk debugging (selalu muncul untuk troubleshooting)
-  if (typeof window !== 'undefined') {
-    console.log('[API Config] NEXT_PUBLIC_API_URL:', apiUrl || 'NOT SET');
-    console.log('[API Config] NODE_ENV:', process.env.NODE_ENV);
-  }
-  
-  if (apiUrl) {
-    // Remove trailing slash jika ada
-    const cleanUrl = apiUrl.replace(/\/$/, '');
-    const finalUrl = `${cleanUrl}/api`;
-    if (typeof window !== 'undefined') {
-      console.log('[API Config] Using API URL:', finalUrl);
-    }
-    return finalUrl;
-  }
-  
-  // Fallback ke localhost hanya untuk development lokal
-  if (typeof window !== 'undefined') {
-    console.warn('[API Config] ⚠️ NEXT_PUBLIC_API_URL not set! Using localhost fallback. Set NEXT_PUBLIC_API_URL in Vercel environment variables.');
-  }
-  
-  return 'http://localhost:3001/api';
-};
+/** Alamat backend. Isi NEXT_PUBLIC_API_URL saat online; tanpa itu dipakai backend lokal. */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/$/, '');
+
+/** Pesan dari server bila ada, kalau tidak pesan cadangan. */
+export function pesanError(error: unknown, cadangan: string): string {
+  const pesan = axios.isAxiosError(error) ? error.response?.data?.error : undefined;
+  return typeof pesan === 'string' ? pesan : cadangan;
+}
 
 const api = axios.create({
-  baseURL: getApiBaseUrl(),
+  baseURL: `${API_URL}/api`,
   timeout: 30000, // 30 seconds timeout
   headers: {
     'Content-Type': 'application/json',
@@ -49,7 +30,12 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && typeof window !== 'undefined') {
+    if (typeof window === 'undefined' || error.response?.status !== 401) return Promise.reject(error);
+    // Jawaban untuk token lama yang terlambat tidak boleh membuang token baru, misalnya sesudah ganti password
+    const token = localStorage.getItem('token');
+    const untukTokenIni = error.config?.headers?.Authorization === (token ? `Bearer ${token}` : undefined);
+    // 401 dari masuk dengan wajah berarti wajahnya tidak cocok, bukan sesi habis
+    if (untukTokenIni && error.config?.url !== '/auth/face/login') {
       // Token invalid atau expired, clear auth state
       localStorage.removeItem('token');
       localStorage.removeItem('user');
@@ -67,6 +53,19 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+/** Semua laporan yang cocok. Server membatasi jumlah per permintaan, jadi halaman berikutnya diminta sampai lengkap. */
+export async function semuaLaporan<T extends { id: number }>(saringan: URLSearchParams = new URLSearchParams()): Promise<T[]> {
+  const laporan = new Map<number, T>(); // laporan baru di antara dua permintaan menggeser halaman, jadi bisa terkirim dua kali
+  const params = new URLSearchParams(saringan);
+  for (let offset = 0; ;) {
+    params.set('offset', String(offset));
+    const { data } = await api.get<{ data: T[]; total: number }>(`/reports?${params}`);
+    data.data.forEach((r) => laporan.set(r.id, r));
+    offset += data.data.length;
+    if (!data.data.length || offset >= data.total) return [...laporan.values()];
+  }
+}
 
 export default api;
 

@@ -179,7 +179,6 @@ const ROLE_PERMISSIONS = {
     PERMISSIONS.RT_RW_VIEW_MAP,
     PERMISSIONS.DASHBOARD_VIEW_RT_RW,
     PERMISSIONS.CHATBOT_USE,
-    PERMISSIONS.BLOCKCHAIN_VIEW_ALL_LOGS,
   ],
   
   // Warga - Hanya bisa create dan view laporan sendiri
@@ -239,6 +238,15 @@ function getRolePermissions(role) {
 }
 
 /**
+ * "rt1/rw5" -> "RT001/RW005", null bila bentuknya salah. Dipakai di semua tempat yang menyimpan akun, karena
+ * wilayah dibandingkan sebagai teks. Bentuknya tetap, jadi `%` atau `_` tidak bisa menjadi pola pencarian.
+ */
+function rapikanRtRw(teks) {
+  const cocok = /^RT(\d{1,3})\/RW(\d{1,3})$/i.exec(teks);
+  return cocok && `RT${cocok[1].padStart(3, '0')}/RW${cocok[2].padStart(3, '0')}`;
+}
+
+/**
  * Cek apakah role bisa akses resource berdasarkan RT/RW
  * @param {string} role - Role user
  * @param {string} userRtRw - RT/RW dari user yang request
@@ -258,9 +266,8 @@ function canAccessRtRw(role, userRtRw, resourceRtRw) {
   
   // Admin RW: bisa akses semua RT di RW mereka
   if (role === 'admin_rw') {
-    const userRw = userRtRw.split('/')[1];
-    const resourceRw = resourceRtRw.split('/')[1];
-    return userRw === resourceRw;
+    const userRw = userRtRw.toUpperCase().split('/')[1];
+    return !!userRw && userRw === resourceRtRw.toUpperCase().split('/')[1];
   }
   
   // Ketua RT, Sekretaris RT, Pengurus: hanya bisa akses RT/RW mereka sendiri
@@ -272,54 +279,6 @@ if (['ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'].includes(role)) {
   return false;
 }
 
-/**
- * Get permission description untuk dokumentasi
- * @returns {object} - Object dengan semua permission dan deskripsi
- */
-function getPermissionDescriptions() {
-  return {
-    [PERMISSIONS.REPORT_CREATE]: 'Membuat laporan baru',
-    [PERMISSIONS.REPORT_VIEW_OWN]: 'Melihat laporan sendiri',
-    [PERMISSIONS.REPORT_VIEW_RT_RW]: 'Melihat laporan di RT/RW mereka',
-    [PERMISSIONS.REPORT_VIEW_ALL]: 'Melihat semua laporan',
-    [PERMISSIONS.REPORT_UPDATE_STATUS]: 'Mengubah status laporan',
-    [PERMISSIONS.REPORT_DELETE]: 'Menghapus laporan',
-    [PERMISSIONS.REPORT_CANCEL]: 'Membatalkan laporan sendiri',
-    
-    [PERMISSIONS.USER_CREATE]: 'Membuat user baru',
-    [PERMISSIONS.USER_VIEW_OWN]: 'Melihat profil sendiri',
-    [PERMISSIONS.USER_VIEW_RT_RW]: 'Melihat user di RT/RW mereka',
-    [PERMISSIONS.USER_VIEW_ALL]: 'Melihat semua user',
-    [PERMISSIONS.USER_UPDATE]: 'Mengubah data user',
-    [PERMISSIONS.USER_DELETE]: 'Menghapus user',
-    [PERMISSIONS.USER_VERIFY]: 'Memverifikasi akun warga',
-    
-    [PERMISSIONS.RT_RW_SET_LOCATION]: 'Mengatur lokasi/boundary RT/RW',
-    [PERMISSIONS.RT_RW_VIEW_MAP]: 'Melihat peta monitoring',
-    [PERMISSIONS.RT_RW_VIEW_STATS]: 'Melihat statistik RT/RW',
-    
-    [PERMISSIONS.DASHBOARD_VIEW_OWN]: 'Melihat dashboard sendiri',
-    [PERMISSIONS.DASHBOARD_VIEW_RT_RW]: 'Melihat dashboard RT/RW mereka',
-    [PERMISSIONS.DASHBOARD_VIEW_ALL]: 'Melihat dashboard semua',
-    
-    [PERMISSIONS.ANALYTICS_VIEW_RT_RW]: 'Melihat analytics RT/RW mereka',
-    [PERMISSIONS.ANALYTICS_VIEW_ALL]: 'Melihat analytics semua',
-    
-    [PERMISSIONS.BLOCKCHAIN_VIEW_LOGS]: 'Melihat log blockchain',
-    [PERMISSIONS.BLOCKCHAIN_VIEW_ALL_LOGS]: 'Melihat semua log blockchain',
-    
-    [PERMISSIONS.CHATBOT_USE]: 'Menggunakan chatbot',
-    [PERMISSIONS.CHATBOT_VIEW_STATS]: 'Melihat statistik chatbot',
-    
-    [PERMISSIONS.BANTUAN_CREATE]: 'Membuat permohonan bantuan',
-    [PERMISSIONS.BANTUAN_VIEW_OWN]: 'Melihat bantuan sendiri',
-    [PERMISSIONS.BANTUAN_VIEW_RT_RW]: 'Melihat bantuan di RT/RW mereka',
-    [PERMISSIONS.BANTUAN_VIEW_ALL]: 'Melihat semua bantuan',
-    [PERMISSIONS.BANTUAN_APPROVE]: 'Menyetujui permohonan bantuan',
-    [PERMISSIONS.BANTUAN_DISTRIBUTE]: 'Mendistribusikan bantuan',
-  };
-}
-
 module.exports = {
   PERMISSIONS,
   ROLE_PERMISSIONS,
@@ -328,6 +287,6 @@ module.exports = {
   hasAllPermissions,
   getRolePermissions,
   canAccessRtRw,
-  getPermissionDescriptions,
+  rapikanRtRw,
 };
 

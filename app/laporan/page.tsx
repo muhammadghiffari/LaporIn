@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import useAuthStore from '@/store/authStore';
-import api from '@/lib/api';
+import { semuaLaporan } from '@/lib/api';
 import Layout from '@/components/Layout';
 import {
   Paper,
@@ -36,8 +36,6 @@ interface Laporan {
   category?: string;
   location?: string;
   created_at: string;
-  blockchain_tx_hash?: string;
-  is_mock_blockchain?: boolean; // Flag untuk mock blockchain
   user_name?: string;
   user_email?: string;
 }
@@ -123,26 +121,11 @@ export default function LaporanPage() {
       if (filterStatus) params.append('status', filterStatus);
       if (filterUrgency) params.append('urgency', filterUrgency);
       
-      // Fetch more data untuk client-side filtering/sorting (DataGrid akan handle pagination)
-      params.append('limit', '1000'); // Fetch banyak data, DataGrid handle pagination
-
       if (search) {
         params.append('search', search);
       }
       
-      const response = await api.get(`/reports?${params}`);
-      const data = response.data;
-      
-      // Handle both old format (array) and new format (object with data, total, page)
-      let reports: Laporan[] = [];
-      
-      if (Array.isArray(data)) {
-        reports = data;
-      } else if (data && data.data) {
-        reports = data.data;
-      }
-      
-      setLaporan(reports);
+      setLaporan(await semuaLaporan<Laporan>(params)); // DataGrid membagi halamannya sendiri
     } catch (error) {
       console.error('Error fetching laporan:', error);
     } finally {
@@ -237,9 +220,9 @@ export default function LaporanPage() {
                 filterable: true,
                 renderCell: (params: GridRenderCellParams<Laporan>) => (
                   <Box>
-                    <Box sx={{ fontWeight: 600, color: 'text.primary' }}>
+                    <Link href={`/reports/${params.row.id}`} className="font-semibold text-blue-800 underline">
                       {params.row.title}
-                    </Box>
+                    </Link>
                     <Box sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 0.5 }}>
                       {params.row.description?.substring(0, 100)}
                       {params.row.description?.length > 100 ? '...' : ''}
@@ -328,47 +311,6 @@ export default function LaporanPage() {
                   );
                 },
               },
-              ...((user?.role === 'admin' || user?.role === 'pengurus') ? [{
-                field: 'blockchain_tx_hash',
-                headerName: 'Blockchain',
-                width: 160,
-                filterable: false,
-                renderCell: (params: GridRenderCellParams<Laporan>) => {
-                  if (!params.value) {
-                    return (
-                      <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                        Belum tercatat
-                      </Typography>
-                    );
-                  }
-                  if (params.row.is_mock_blockchain) {
-                    return (
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: 'text.disabled' }}>
-                        <BlockIcon fontSize="small" />
-                        <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
-                          {(params.value as string).substring(0, 8)}...
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                          (Mock)
-                        </Typography>
-                      </Box>
-                    );
-                  }
-                  return (
-                    <Link
-                      href={`https://amoy.polygonscan.com/tx/${params.value}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#9333EA', textDecoration: 'none' }}
-                    >
-                      <BlockIcon fontSize="small" />
-                      <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
-                        {(params.value as string).substring(0, 8)}...
-                      </Typography>
-                    </Link>
-                  );
-                },
-              }] : []),
               {
                 field: 'created_at',
                 headerName: 'Tanggal',

@@ -41,7 +41,6 @@ class PrivacyPolicyScreen extends StatelessWidget {
               content:
                   'Kami mengumpulkan data yang Anda berikan saat mendaftar dan menggunakan aplikasi, termasuk:\n\n'
                   '• Informasi profil (nama, email, RT/RW)\n'
-                  '• Foto dan data biometrik wajah untuk verifikasi\n'
                   '• Laporan yang Anda buat beserta lokasi GPS\n'
                   '• Data penggunaan aplikasi',
             ),
@@ -62,9 +61,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
               title: '3. Perlindungan Data',
               content:
                   'Kami berkomitmen untuk melindungi data pribadi Anda:\n\n'
-                  '• Data disimpan dengan enkripsi\n'
                   '• Akses data dibatasi hanya untuk keperluan operasional\n'
-                  '• Data biometrik dienkripsi dan tidak dapat dibaca langsung\n'
                   '• Sistem keamanan diperbarui secara berkala',
             ),
             const SizedBox(height: 24),
@@ -94,9 +91,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
               title: '6. Kontak',
               content:
                   'Jika Anda memiliki pertanyaan tentang kebijakan privasi ini, '
-                  'silahkan hubungi kami di:\n\n'
-                  'Email: privacy@laporin.com\n'
-                  'Telepon: 0800-1234-5678',
+                  'silakan hubungi pengurus RT/RW Anda.',
             ),
             const SizedBox(height: 32),
           ],

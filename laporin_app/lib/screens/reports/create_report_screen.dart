@@ -40,6 +40,7 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
     _descriptionController = TextEditingController(text: widget.initialData?['description'] ?? '');
     _locationController = TextEditingController(text: widget.initialData?['location'] ?? '');
     
+    _isSensitive = widget.initialData?['isSensitive'] == true;
     // Set image jika ada dari initialData
     if (widget.initialData?['imageUrl'] != null) {
       _imageBase64 = widget.initialData!['imageUrl'];
@@ -56,7 +57,12 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
 
   Future<void> _pickImage() async {
     final picker = ImagePicker();
-    final image = await picker.pickImage(source: ImageSource.camera);
+    final image = await picker.pickImage(
+      source: ImageSource.camera,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 80,
+    );
 
     if (image != null) {
       setState(() {
@@ -65,7 +71,7 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
 
       // Convert to base64
       final bytes = await _imageFile!.readAsBytes();
-      _imageBase64 = base64Encode(bytes);
+      _imageBase64 = 'data:image/jpeg;base64,${base64Encode(bytes)}';
     }
   }
 

@@ -1,11 +1,10 @@
 require('dotenv').config();
+const { redactPII } = require('../utils/redactPII');
 let openai = null;
 try {
   if (process.env.OPENAI_API_KEY) {
     const OpenAI = require('openai');
-    openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+    openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 10000, maxRetries: 0 });
   }
 } catch (err) {
   // If OpenAI SDK throws due to missing key or other init error, proceed without it
@@ -25,12 +24,13 @@ const URGENCY_KEYWORDS = {
   low: ['permintaan', 'surat', 'informasi'],
 };
 
-async function processReport(text) {
+/** Laporan rahasia tidak pernah dikirim ke luar. */
+async function processReport(text, rahasia = false) {
   try {
     const startTime = Date.now();
     
     // If OpenAI is not configured, use fallback immediately
-    if (!openai) {
+    if (!openai || rahasia) {
       return fallbackProcessing(text);
     }
     
@@ -68,7 +68,7 @@ async function processReport(text) {
         },
         {
           role: 'user',
-          content: text
+          content: redactPII(text)
         }
       ],
       temperature: 0.3,

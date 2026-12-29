@@ -4,7 +4,6 @@ import '../../providers/auth_provider.dart';
 import 'package:flutter/widgets.dart';
 import '../dashboard/dashboard_screen.dart';
 import 'register_screen.dart';
-import 'face_verification_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -29,20 +28,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final authNotifier = ref.read(authProvider.notifier);
-    final needsFaceVerification = await authNotifier.login(
+    await authNotifier.login(
       _emailController.text.trim(),
       _passwordController.text,
     );
 
     if (!mounted) return;
 
-    if (needsFaceVerification) {
-      // User punya face registered, langsung ke face verification screen
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const FaceVerificationScreen()),
-      );
-    } else if (ref.read(authProvider).isAuthenticated) {
-      // User belum punya face registered, langsung ke dashboard
+    if (ref.read(authProvider).isAuthenticated) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const DashboardScreen()),
       );
@@ -133,6 +126,43 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               color: Colors.grey[600],
             ),
             textAlign: TextAlign.center,
+          ),
+          Consumer(
+            builder: (context, ref, _) {
+              final authState = ref.watch(authProvider);
+              final warning = authState.logoutCleanupMessage;
+              if (!authState.logoutCleanupFailed || warning == null) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red[50],
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.red[200]!),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.warning_amber_rounded,
+                          color: Colors.red[700], size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          warning,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.red[700],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 32),
 

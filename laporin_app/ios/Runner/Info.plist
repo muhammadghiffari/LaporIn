@@ -46,7 +46,7 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Kamera diperlukan untuk mengambil foto laporan dan verifikasi wajah</string>
+	<string>Kamera diperlukan untuk mengambil foto laporan</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Photo library diperlukan untuk memilih foto laporan</string>
 	<key>NSMicrophoneUsageDescription</key>

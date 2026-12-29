@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import api from '@/lib/api';
 import useAuthStore from '@/store/authStore';
+import { ROLE_LABELS } from '@/lib/permissions';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from '@/components/Toast';
 import {
@@ -43,16 +44,6 @@ interface UserRow {
   jenis_kelamin?: string;
   created_at: string;
 }
-
-const ROLE_LABELS: Record<string, string> = {
-  warga: 'Warga',
-  pengurus: 'Pengurus',
-  sekretaris_rt: 'Sekretaris RT',
-  sekretaris: 'Sekretaris',
-  ketua_rt: 'Ketua RT',
-  admin_rw: 'Admin RW',
-  admin: 'Admin Sistem',
-};
 
 export default function AdminSystemPanel() {
   const { user } = useAuthStore();
@@ -119,10 +110,8 @@ export default function AdminSystemPanel() {
       params.set('limit', itemsPerPage.toString());
       params.set('offset', ((page - 1) * itemsPerPage).toString());
       
-      console.log('[Frontend] Fetching users with params:', params.toString());
       const { data } = await api.get(`/auth/users?${params.toString()}`);
       
-      console.log('[Frontend] Received data:', data);
       
       // Handle both array and object response
       if (Array.isArray(data)) {
@@ -131,7 +120,6 @@ export default function AdminSystemPanel() {
       } else if (data && data.data) {
         setUsers(data.data);
         setTotalPages(Math.ceil((data.total || data.data.length) / itemsPerPage) || 1);
-        console.log(`[Frontend] Total users: ${data.total}, Current page: ${data.page}, Users in this page: ${data.data.length}`);
       } else {
         setUsers([]);
         setTotalPages(1);
@@ -257,7 +245,9 @@ export default function AdminSystemPanel() {
         name: editFormData.name,
         email: editFormData.email,
         role: editFormData.role,
+        role_awal: editingUser.role, // ditolak bila admin lain sudah mengubahnya
         rt_rw: editFormData.rt_rw || null,
+        rt_rw_awal: editingUser.rt_rw || null,
         jenis_kelamin: editFormData.jenis_kelamin || null,
       });
       
@@ -269,6 +259,7 @@ export default function AdminSystemPanel() {
       fetchUsers();
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || 'Gagal memperbarui pengguna';
+      if (error.response?.status === 409) fetchUsers();
       setEditFormError(errorMsg);
       showError(errorMsg);
     } finally {
@@ -363,6 +354,7 @@ export default function AdminSystemPanel() {
             fullWidth
             size="medium"
             placeholder="Cari nama atau email..."
+            inputProps={{ 'aria-label': 'Cari nama atau email' }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             variant="outlined"
@@ -554,12 +546,8 @@ export default function AdminSystemPanel() {
                 let canDelete = false;
                 
                 if (currentRole === 'admin' || currentRole === 'admin_sistem') {
-                  // Super Admin: bisa hapus semua kecuali admin lain (kecuali admin_sistem)
-                  if (currentRole === 'admin_sistem') {
-                    canDelete = true; // Admin sistem bisa hapus semua
-                  } else {
-                    canDelete = targetRole !== 'admin' && targetRole !== 'admin_sistem';
-                  }
+                  // Akun admin tidak bisa dihapus siapa pun
+                  canDelete = targetRole !== 'admin' && targetRole !== 'admin_sistem';
                 } else if (currentRole === 'admin_rw') {
                   // Admin RW: hanya bisa hapus RT dan warga di RW mereka
                   const allowedRoles = ['warga', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'];

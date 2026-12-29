@@ -10,8 +10,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "seed": "cd backend && npm run seed"
+    "lint": "eslint . --quiet",
+    "seed": "cd backend && npm run seed",
+    "typecheck": "next typegen && tsc --noEmit",
+    "check:secrets": "secretlint \"**/*\" && node scripts/check-personal-data.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -22,25 +25,25 @@
     "@react-google-maps/api": "^2.20.7",
     "axios": "^1.6.2",
     "chart.js": "^4.5.1",
-    "face-api.js": "^0.22.2",
     "lucide-react": "^0.553.0",
-    "next": "16.0.3",
-    "react": "19.2.0",
+    "next": "16.5.3",
+    "react": "19.2.9",
     "react-chartjs-2": "^5.3.1",
-    "react-dom": "19.2.0",
-    "react-hook-form": "^7.49.2",
+    "react-dom": "19.2.9",
     "react-markdown": "^10.1.0",
     "socket.io-client": "^4.8.1",
     "xlsx": "^0.18.5",
     "zustand": "^4.4.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.0.3",
+    "eslint-config-next": "16.5.3",
+    "secretlint": "^15.1.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

@@ -101,7 +101,7 @@ cd ..
 **Opsi 3: Menggunakan SQL Schema (jika ingin pakai schema.sql yang lama)**
 
 ```bash
-psql -U postgres -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 ```
 
 ### 4. Seed Data (Opsional)
@@ -156,29 +156,29 @@ Setelah menjalankan `npm run seed`, gunakan credentials berikut:
 
 **Admin Sistem:**
 - Email: `adminsistem@example.com`
-- Password: `AdminSistem123!`
+- Password: `<dari npm run seed>`
 
 **Admin RW:**
 - Email: `adminrw@example.com`
-- Password: `AdminRw123!`
+- Password: `<dari npm run seed>`
 
 **Ketua RT:**
 - Email: `ketuart@example.com`
-- Password: `KetuaRt123!`
+- Password: `<dari npm run seed>`
 
 **Sekretaris RT:**
 - Email: `sekretarisrt@example.com`
-- Password: `Sekretaris123!`
+- Password: `<dari npm run seed>`
 
 **Pengurus:**
 - Email: `pengurus@example.com`
-- Password: `Pengurus123!`
+- Password: `<dari npm run seed>`
 
 **Warga (contoh):**
 - Email: `warga1@example.com`
-- Password: `Warga123!`
+- Password: `<dari npm run seed>`
 - Email: `warga2@example.com`
-- Password: `Warga123!`
+- Password: `<dari npm run seed>`
 - ... (warga1 sampai warga100)
 
 ## 🐛 Troubleshooting

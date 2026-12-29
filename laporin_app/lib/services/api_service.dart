@@ -1,10 +1,30 @@
 import 'package:dio/dio.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
+import 'token_storage.dart';
+
+/// Alasan dari server bila ada, misalnya batas laporan atau foto yang ditolak.
+String pesanServer(Object e, String cadangan) {
+  if (e is DioException) {
+    final data = e.response?.data;
+    if (data is Map && data['error'] != null) return data['error'].toString();
+  }
+  return cadangan;
+}
+
+/// Mengambil token dari header Authorization milik request yang ditolak.
+String? tokenDariHeader(String? authorization) {
+  const prefix = 'Bearer ';
+  if (authorization == null || !authorization.startsWith(prefix)) return null;
+  final token = authorization.substring(prefix.length);
+  return token.isEmpty ? null : token;
+}
 
 class ApiService {
   late Dio _dio;
   static final ApiService _instance = ApiService._internal();
+
+  /// Dipanggil dengan token dari request yang ditolak server (401).
+  Future<void> Function(String tokenDitolak)? onSessionEnded;
   
   factory ApiService() => _instance;
   
@@ -21,8 +41,12 @@ class ApiService {
     // Add token interceptor
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
-        final prefs = await SharedPreferences.getInstance();
-        final token = prefs.getString('token');
+        String? token;
+        try {
+          token = await TokenStorage.instance.readToken();
+        } catch (_) {
+          token = null;
+        }
         if (token != null) {
           options.headers['Authorization'] = 'Bearer $token';
         }
@@ -30,11 +54,18 @@ class ApiService {
       },
       onError: (error, handler) async {
         if (error.response?.statusCode == 401) {
-          // Token expired, clear auth
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.remove('token');
-          await prefs.remove('user');
-          // Navigate to login (handled by app)
+          // Hanya request bertoken yang bisa mengakhiri sesi; perbandingan
+          // dengan token aktif dilakukan atomik oleh handler sesi.
+          final ditolak = tokenDariHeader(
+            error.requestOptions.headers['Authorization']?.toString(),
+          );
+          if (ditolak != null) {
+            try {
+              await onSessionEnded?.call(ditolak);
+            } catch (_) {
+              // Kegagalan penyimpanan tidak boleh menutupi error asli dari server.
+            }
+          }
         }
         return handler.next(error);
       },
@@ -53,39 +84,6 @@ class ApiService {
 
   Future<Response> register(Map<String, dynamic> data) async {
     return await _dio.post(ApiConfig.register, data: data);
-  }
-
-  Future<Response> verifyFace(String faceDescriptor) async {
-    return await _dio.post(ApiConfig.verifyFace, data: {
-      'faceDescriptor': faceDescriptor,
-    });
-  }
-
-  Future<Response> registerFace(String faceDescriptor) async {
-    return await _dio.post(ApiConfig.registerFace, data: {
-      'faceDescriptor': faceDescriptor,
-    });
-  }
-
-  // Detect face dari foto (base64) - untuk real-time detection, tidak perlu auth
-  Future<Response> detectFaceFromPhoto(String photoBase64) async {
-    return await _dio.post(ApiConfig.faceDetect, data: {
-      'photo': photoBase64,
-    });
-  }
-
-  // Register face dari foto (base64) - backend akan extract embedding otomatis
-  Future<Response> registerFaceFromPhoto(String photoBase64) async {
-    return await _dio.post(ApiConfig.faceRegister, data: {
-      'photo': photoBase64,
-    });
-  }
-
-  // Verify face dari foto (base64) - backend akan extract embedding dan compare otomatis
-  Future<Response> verifyFaceFromPhoto(String photoBase64) async {
-    return await _dio.post(ApiConfig.faceVerify, data: {
-      'photo': photoBase64,
-    });
   }
 
   // Reports

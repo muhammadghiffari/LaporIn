@@ -37,9 +37,6 @@ export const PERMISSIONS = {
   ANALYTICS_VIEW_RT_RW: 'analytics:view:rt_rw',
   ANALYTICS_VIEW_ALL: 'analytics:view:all',
   
-  // Blockchain Permissions
-  BLOCKCHAIN_VIEW_LOGS: 'blockchain:view:logs',
-  BLOCKCHAIN_VIEW_ALL_LOGS: 'blockchain:view:all_logs',
   
   // Chatbot Permissions
   CHATBOT_USE: 'chatbot:use',
@@ -69,8 +66,6 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     PERMISSIONS.RT_RW_VIEW_STATS,
     PERMISSIONS.DASHBOARD_VIEW_ALL,
     PERMISSIONS.ANALYTICS_VIEW_ALL,
-    PERMISSIONS.BLOCKCHAIN_VIEW_LOGS,
-    PERMISSIONS.BLOCKCHAIN_VIEW_ALL_LOGS,
     PERMISSIONS.CHATBOT_USE,
     PERMISSIONS.CHATBOT_VIEW_STATS,
     PERMISSIONS.BANTUAN_VIEW_ALL,
@@ -90,8 +85,6 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     PERMISSIONS.RT_RW_VIEW_STATS,
     PERMISSIONS.DASHBOARD_VIEW_ALL,
     PERMISSIONS.ANALYTICS_VIEW_ALL,
-    PERMISSIONS.BLOCKCHAIN_VIEW_LOGS,
-    PERMISSIONS.BLOCKCHAIN_VIEW_ALL_LOGS,
     PERMISSIONS.CHATBOT_USE,
     PERMISSIONS.CHATBOT_VIEW_STATS,
     PERMISSIONS.BANTUAN_VIEW_ALL,
@@ -165,7 +158,6 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     PERMISSIONS.RT_RW_VIEW_MAP,
     PERMISSIONS.DASHBOARD_VIEW_RT_RW,
     PERMISSIONS.CHATBOT_USE,
-    PERMISSIONS.BLOCKCHAIN_VIEW_ALL_LOGS,
   ],
   warga: [
     PERMISSIONS.REPORT_CREATE,
@@ -211,3 +203,16 @@ export function getRolePermissions(role: string | undefined): string[] {
   return ROLE_PERMISSIONS[role] || [];
 }
 
+
+export const ROLE_LABELS: Record<string, string> = {
+  warga: 'Warga',
+  pengurus: 'Pengurus',
+  sekretaris_rt: 'Sekretaris RT',
+  sekretaris: 'Sekretaris RT',
+  ketua_rt: 'Ketua RT',
+  admin_rw: 'Admin RW',
+  admin: 'Admin Sistem',
+  admin_sistem: 'Admin Sistem',
+};
+
+export const getRoleLabel = (role: string) => ROLE_LABELS[role] ?? role;

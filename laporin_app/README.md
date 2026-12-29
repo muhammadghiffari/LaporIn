@@ -1,123 +1,30 @@
-# 📱 LaporIn Flutter App
+# LaporIn untuk ponsel (Flutter)
 
-Aplikasi mobile LaporIn untuk platform laporan warga RT/RW dengan AI & Blockchain.
+Aplikasi khusus warga: masuk, buat laporan, lihat status, dan chat. Peran lain memakai versi web.
 
-## 🚀 Quick Start (Android Only)
-
-### Prerequisites
-- Flutter SDK 3.0.0 atau lebih tinggi
-- Dart SDK 3.0.0 atau lebih tinggi
-- Android Studio (untuk Android build)
-- Android SDK (min SDK 21)
-
-### Installation
-
-```bash
-# Install dependencies
+```
+flutter create .        # sekali saja, membuat ulang berkas platform
 flutter pub get
-
-# Generate code (untuk Hive)
-flutter pub run build_runner build
-
-# Run app
-flutter run
+flutter run             # emulator Android, backend di komputer yang sama (port 3001)
+flutter run --dart-define=API_BASE_URL=https://alamat-anda/api
 ```
 
-### Build Android APK
+## Alamat API
 
-```bash
-# Build release APK untuk Android
-flutter build apk --release
+- Debug lokal memakai bawaan `http://10.0.2.2:3001/api`; alamat LAN debug (mis. `http://192.168.1.10:3001/api`) tetap boleh.
+- Build rilis wajib memakai HTTPS untuk semua host:
+  ```
+  flutter build apk --release --dart-define=API_BASE_URL=https://alamat-anda/api
+  flutter build appbundle --release --dart-define=API_BASE_URL=https://alamat-anda/api
+  ```
+- `API_BASE_URL` yang tidak valid, memuat kredensial/query/fragmen, atau memakai HTTP pada build rilis akan ditolak saat aplikasi memulai.
 
-# APK akan ada di: build/app/outputs/flutter-apk/app-release.apk
-```
+## Tanda tangan rilis Android
 
-**Note:** App ini fokus untuk **Android only** untuk checkpoint 2.
+Buat sendiri `laporin_app/android/key.properties` (sudah di-ignore oleh git dan tidak boleh di-commit) yang berisi `storeFile`, `storePassword`, `keyAlias`, dan `keyPassword`. Path `storeFile` boleh absolut atau relatif terhadap `laporin_app/android/app`.
 
-## 📁 Project Structure
+Build rilis gagal dengan pesan yang jelas bila `key.properties` atau keystore belum lengkap; build debug tidak memerlukannya dan tidak ada fallback ke debug key untuk rilis.
 
-```
-lib/
-├── main.dart                 # Entry point
-├── config/
-│   └── api_config.dart      # API configuration
-├── models/                  # Data models
-│   ├── user.dart
-│   ├── report.dart
-│   └── ...
-├── services/               # Business logic
-│   ├── api_service.dart
-│   ├── auth_service.dart
-│   ├── face_service.dart
-│   └── ...
-├── providers/              # State management (Riverpod)
-│   ├── auth_provider.dart
-│   ├── report_provider.dart
-│   └── ...
-├── screens/               # UI Screens
-│   ├── auth/
-│   │   ├── login_screen.dart
-│   │   └── register_screen.dart
-│   ├── dashboard/
-│   │   └── dashboard_screen.dart
-│   └── ...
-├── widgets/               # Reusable widgets
-│   ├── face_capture_widget.dart
-│   ├── report_card.dart
-│   └── ...
-└── utils/                 # Utilities
-    ├── constants.dart
-    └── helpers.dart
-```
+Token sesi disimpan di `flutter_secure_storage`; token lama dari `SharedPreferences` dipindahkan otomatis lalu dihapus tanpa menghapus preferensi lain. Bila penghapusan token gagal, sesi lokal tetap berakhir, token lama diblokir di memori, penanda penghapusan dicoba disimpan di `SharedPreferences`, dan peringatan ditampilkan di layar masuk. Bila secure storage dan penanda sama-sama gagal ditulis, blokir lintas restart tidak dapat dijamin dan pengguna diminta menghapus data aplikasi.
 
-## 🔑 Environment Variables
-
-Buat file `.env` di root project:
-
-```env
-API_BASE_URL=http://localhost:3001/api
-# atau
-API_BASE_URL=https://your-backend-url.com/api
-```
-
-## 📱 Features
-
-- ✅ Authentication dengan Face Recognition
-- ✅ Dashboard dengan Analytics
-- ✅ Create Report
-- ✅ Reports List
-- ✅ Real-time Updates
-- ✅ Offline Support (coming soon)
-
-## 🎨 Design System
-
-Mengikuti design web app:
-- Primary Color: Blue (#3B82F6)
-- Secondary Color: Indigo
-- Font: Inter
-- Rounded corners: 12px (rounded-xl)
-
-## 🔐 Face Recognition
-
-Menggunakan Google ML Kit untuk face detection dan recognition.
-Face descriptor disimpan dan dikirim ke backend untuk verification.
-
-## 📡 API Integration
-
-Semua API calls menggunakan Dio dengan interceptors untuk:
-- Auto token injection
-- Error handling
-- Token refresh (jika diperlukan)
-
-## 🚀 Build untuk Demo
-
-```bash
-# Android APK
-flutter build apk --release
-
-# iOS (perlu Mac + Xcode)
-flutter build ios --release
-```
-
-APK akan ada di: `build/app/outputs/flutter-apk/app-release.apk`
-
+**Status verifikasi:** `flutter analyze` tidak menemukan error maupun warning (masih ada 69 info lint/deprecation dari Flutter stable); `flutter analyze --no-fatal-infos` lulus, dan `flutter test` lulus 37 tes. Build APK/AAB rilis, konfigurasi keystore, serta uji di perangkat/emulator belum dijalankan. Aplikasi ini hanya memakai password (masuk dengan wajah hanya ada di versi web), akun baru menunggu verifikasi pengurus, password minimal 8 karakter, dan token tidak lagi dicetak ke log.

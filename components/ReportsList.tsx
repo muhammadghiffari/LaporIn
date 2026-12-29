@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, useMemo, useCallback, memo } from 'react';
-import api from '@/lib/api';
+import { semuaLaporan } from '@/lib/api';
+import { labelStatus } from '@/lib/status';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ReportsListSkeleton } from './ReportSkeleton';
@@ -16,8 +17,6 @@ interface Report {
   status: string;
   created_at: string;
   category?: string;
-  blockchain_tx_hash?: string;
-  is_mock_blockchain?: boolean; // Flag untuk mock blockchain
   is_sensitive?: boolean; // Laporan sensitif/rahasia
   user_name?: string;
   user_email?: string;
@@ -77,32 +76,7 @@ function ReportsList({ filter }: ReportsListProps) {
       if (params.has('my_reports')) {
         params.delete('my_reports');
       }
-      const response = await api.get(`/reports?${params}`);
-      
-      // Backend returns { data: [...], total, page, limit }
-      // But also handle direct array response for backward compatibility
-      let reportsData: Report[] = [];
-      
-      if (Array.isArray(response.data)) {
-        // Direct array response
-        reportsData = response.data;
-      } else if (response.data && typeof response.data === 'object') {
-        // Wrapped response with pagination
-        reportsData = response.data.data || response.data.reports || response.data.results || [];
-      }
-      
-      // Ensure it's an array and filter out any null/undefined
-      reportsData = Array.isArray(reportsData) 
-        ? reportsData.filter((r: any) => r != null) 
-        : [];
-      
-      // Debug logging
-      console.log('[ReportsList] Fetched reports:', reportsData.length);
-      if (reportsData.length > 0) {
-        console.log('[ReportsList] Sample report:', reportsData[0]);
-      }
-      
-      setReports(reportsData);
+      setReports(await semuaLaporan<Report>(params));
     } catch (error: any) {
       console.error('Error fetching reports:', error);
       
@@ -189,8 +163,8 @@ function ReportsList({ filter }: ReportsListProps) {
           href={`/reports/${report.id}`}
           className="block p-4 bg-white rounded-lg shadow hover:shadow-md transition border border-gray-100 hover:border-gray-200"
         >
-          <div className="flex justify-between items-start">
-            <div className="flex-1">
+          <div className="flex flex-col sm:flex-row justify-between items-start">
+            <div className="flex-1 min-w-0 max-w-full">
               <div className="flex items-start gap-2 mb-1">
                 <h3 className="font-semibold text-lg text-gray-900 flex-1">{report.title}</h3>
                 {report.is_sensitive && (
@@ -207,7 +181,7 @@ function ReportsList({ filter }: ReportsListProps) {
               </p>
               
               {/* Informasi Pelapor - Transparan untuk Semua */}
-              <div className="mt-2 flex items-center gap-3 text-xs text-gray-600">
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-600">
                 {report.user_name && (
                   <div className="flex items-center gap-1">
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -257,39 +231,11 @@ function ReportsList({ filter }: ReportsListProps) {
                       : 'bg-gray-100 text-gray-800'
                   }`}
                 >
-                  {report.status}
+                  {labelStatus(report.status)}
                 </span>
-                {report.blockchain_tx_hash && (
-                  <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      // Hanya buka link jika bukan mock blockchain
-                      if (!report.is_mock_blockchain) {
-                      window.open(`https://amoy.polygonscan.com/tx/${report.blockchain_tx_hash}`, '_blank', 'noopener,noreferrer');
-                      }
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-md transition-all ${
-                      report.is_mock_blockchain
-                        ? 'bg-gray-400 text-white cursor-default'
-                        : 'bg-gradient-to-r from-purple-500 to-indigo-600 text-white hover:from-purple-600 hover:to-indigo-700 cursor-pointer'
-                    }`}
-                    title={report.is_mock_blockchain 
-                      ? 'Tercatat di Blockchain (Mock - Demo Mode)' 
-                      : 'Tercatat di Blockchain - Klik untuk verifikasi di Polygon Amoy Explorer'
-                    }
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                    </svg>
-                    On-Chain
-                    {report.is_mock_blockchain && (
-                      <span className="text-xs opacity-75">(Mock)</span>
-                    )}
-                  </span>
-                )}
               </div>
             </div>
-            <div className="text-sm text-gray-500 ml-4 text-right">
+            <div className="text-sm text-gray-600 mt-2 sm:mt-0 sm:ml-4 sm:text-right">
               <div>{new Date(report.created_at).toLocaleDateString('id-ID')}</div>
               <div className="text-xs text-gray-400 mt-1">
                 {new Date(report.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}

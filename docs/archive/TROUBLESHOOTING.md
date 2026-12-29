@@ -60,7 +60,7 @@ docker start laporin-postgres
 
 **Solution:**
 ```bash
-psql -U postgres -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 ```
 
 ---
@@ -112,7 +112,7 @@ npm run seed
 
 # Login dengan:
 # Email: warga1@example.com
-# Password: Warga123!
+# Password: <dari npm run seed>
 ```
 
 ### Backend tidak bisa connect ke database
@@ -243,7 +243,7 @@ npm install
 
 **Solution:**
 1. Dapatkan test MATIC: https://faucet.polygon.technology/
-   - Pilih Mumbai Testnet
+   - Pilih Amoy Testnet
    - Request test tokens
 2. Pastikan wallet address sesuai dengan PRIVATE_KEY
 
@@ -338,7 +338,7 @@ curl http://localhost:3001/api/health
 # Test login
 curl -X POST http://localhost:3001/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"warga1@example.com","password":"Warga123!"}'
+  -d '{"email":"warga1@example.com","password":"<dari npm run seed>"}'
 ```
 
 ### Check Environment Variables

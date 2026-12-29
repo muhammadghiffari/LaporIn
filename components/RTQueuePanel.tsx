@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import api from '@/lib/api';
+import api, { semuaLaporan } from '@/lib/api';
 import useAuthStore from '@/store/authStore';
+import { hasPermission, PERMISSIONS } from '@/lib/permissions';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
 import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar } from '@mui/x-data-grid';
@@ -30,27 +32,14 @@ export default function RTQueuePanel() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [onlyPending, setOnlyPending] = useState(true);
   const { toasts, success, error: showError, removeToast } = useToast();
-  const canManageStatus = ['pengurus', 'ketua_rt', 'sekretaris_rt', 'sekretaris'].includes(user?.role || '');
+  const canManageStatus = hasPermission(user?.role, PERMISSIONS.REPORT_UPDATE_STATUS);
 
   const fetchReports = useCallback(async (isBackgroundRefresh = false) => {
     if (!isBackgroundRefresh) {
       setLoading(true);
     }
     try {
-      const response = await api.get('/reports');
-      
-      let reportsData: Report[] = [];
-      if (Array.isArray(response.data)) {
-        reportsData = response.data;
-      } else if (response.data && typeof response.data === 'object') {
-        reportsData = response.data.data || response.data.reports || response.data.results || [];
-      }
-      
-      if (!Array.isArray(reportsData)) {
-        reportsData = [];
-      }
-      
-      let list: Report[] = [...reportsData];
+      let list = await semuaLaporan<Report>();
       
       // Filter berdasarkan status jika checkbox checked
       if (onlyPending) {
@@ -131,9 +120,9 @@ export default function RTQueuePanel() {
       minWidth: 200,
       renderCell: (params) => (
         <Box>
-          <Box sx={{ fontWeight: 600, color: 'text.primary' }}>
+          <Link href={`/reports/${params.row.id}`} className="font-semibold text-blue-800 underline">
             {params.row.title}
-          </Box>
+          </Link>
           <Box sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 0.5 }}>
             {params.row.description?.substring(0, 100)}
             {params.row.description?.length > 100 ? '...' : ''}
@@ -179,13 +168,14 @@ export default function RTQueuePanel() {
       headerName: 'Status',
       width: 140,
       type: 'singleSelect',
-      valueOptions: ['pending', 'in_progress', 'resolved', 'cancelled'],
+      valueOptions: ['pending', 'in_progress', 'resolved', 'rejected', 'cancelled'],
       filterable: true,
       renderCell: (params) => {
         const colors: Record<string, { bg: string; color: string; label: string }> = {
           pending: { bg: '#FEF3C7', color: '#92400E', label: 'Menunggu' },
           in_progress: { bg: '#DBEAFE', color: '#1E40AF', label: 'Diproses' },
           resolved: { bg: '#D1FAE5', color: '#065F46', label: 'Selesai' },
+          rejected: { bg: '#FEE2E2', color: '#991B1B', label: 'Ditolak' },
           cancelled: { bg: '#F3F4F6', color: '#374151', label: 'Dibatalkan' },
         };
         const color = colors[params.value] || colors.pending;
@@ -246,7 +236,7 @@ export default function RTQueuePanel() {
             );
           }
           
-          if (params.row.status !== 'resolved') {
+          if (['pending', 'in_progress'].includes(params.row.status)) {
             actions.push(
               <GridActionsCellItem
                 icon={<Tooltip title="Selesaikan"><CheckCircle sx={{ color: '#10B981' }} /></Tooltip>}
@@ -315,6 +305,7 @@ export default function RTQueuePanel() {
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <input
             type="checkbox"
+            aria-label="Tampilkan hanya yang belum selesai"
             checked={onlyPending}
             onChange={(e) => setOnlyPending(e.target.checked)}
                 style={{

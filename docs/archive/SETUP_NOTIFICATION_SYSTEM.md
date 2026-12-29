@@ -34,7 +34,7 @@
 # Email Configuration
 EMAIL_HOST=smtp.gmail.com
 EMAIL_PORT=587
-EMAIL_USER=your-email@gmail.com
+EMAIL_USER=nama@example.com
 EMAIL_PASS=your-16-char-app-password
 
 # Frontend URL (untuk links di email)

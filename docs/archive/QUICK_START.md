@@ -26,7 +26,7 @@ cd blockchain && npm install && cd ..
 createdb wargalapor
 
 # Apply schema
-psql -U postgres -d wargalapor < backend/database/schema.sql
+cd backend && npx prisma db push
 ```
 
 ### 3. Setup Environment
@@ -74,7 +74,7 @@ npm run dev
 
 **Login dengan:**
 - Email: `warga1@example.com`
-- Password: `Warga123!`
+- Password: `<dari npm run seed>`
 
 ---
 

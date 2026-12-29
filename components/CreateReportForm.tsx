@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, memo } from 'react';
-import api from '@/lib/api';
+import api, { pesanError } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
-import { Image as ImageIcon, X, Upload } from 'lucide-react';
+import { X } from 'lucide-react';
 
 function CreateReportForm() {
   const [title, setTitle] = useState('');
@@ -20,7 +20,6 @@ function CreateReportForm() {
   const [loading, setLoading] = useState(false);
   const [successOpen, setSuccessOpen] = useState(false);
   const [createdId, setCreatedId] = useState<number | null>(null);
-  const [blockchainHash, setBlockchainHash] = useState<string | null>(null);
   const [isSensitive, setIsSensitive] = useState(false); // Laporan sensitif/rahasia
   const fileInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
@@ -29,10 +28,11 @@ function CreateReportForm() {
   // Listen untuk data dari chatbot
   useEffect(() => {
     const handleChatData = (e: CustomEvent) => {
-      const data = e.detail as { title?: string; description?: string; location?: string; category?: string; urgency?: string };
+      const data = e.detail as { title?: string; description?: string; location?: string; category?: string; urgency?: string; isSensitive?: boolean };
       if (data.title) setTitle(data.title);
       if (data.description) setDescription(data.description);
       if (data.location) setLocation(data.location);
+      if (data.isSensitive) setIsSensitive(true);
       
       // Optional: scroll ke form jika di bawah
       setTimeout(() => {
@@ -101,9 +101,7 @@ function CreateReportForm() {
         
         // Reverse geocoding untuk mendapatkan alamat dari koordinat
         try {
-          const response = await api.get('/reports/reverse-geocode', {
-            params: { latitude: lat, longitude: lng }
-          });
+          const response = await api.post('/reports/reverse-geocode', { latitude: lat, longitude: lng });
           
           if (response.data.address) {
             setLocation(response.data.address);
@@ -137,16 +135,8 @@ function CreateReportForm() {
     setLoading(true);
 
     try {
-      // Validasi: Foto wajib diisi
-      if (!imageFile) {
-        error('Foto wajib diisi. Silakan ambil foto di tempat kejadian dengan GPS aktif.');
-        setLoading(false);
-        return;
-      }
-
-      // Convert image to base64
-      const reader = new FileReader();
-      const imageBase64 = await new Promise<string>((resolve, reject) => {
+      const imageBase64 = imageFile && await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
         reader.onloadend = () => resolve(reader.result as string);
         reader.onerror = reject;
         reader.readAsDataURL(imageFile);
@@ -158,7 +148,7 @@ function CreateReportForm() {
         location,
         latitude: latitude || undefined, // Send GPS coordinates
         longitude: longitude || undefined, // Send GPS coordinates
-        imageUrl: imageBase64,
+        imageUrl: imageBase64 || undefined,
         isSensitive: isSensitive // Laporan sensitif/rahasia
       });
       
@@ -180,20 +170,11 @@ function CreateReportForm() {
       }
       
       // Broadcast event agar daftar laporan refresh dan auto-scroll top
-      const txHash = data.blockchain_tx_hash || data.blockchainTxHash;
-        window.dispatchEvent(
-        new CustomEvent('report-created', { 
-          detail: { 
-            reportId: data.id,
-            blockchainTxHash: txHash 
-          } 
-        })
-        );
+      window.dispatchEvent(new CustomEvent('report-created', { detail: { reportId: data.id } }));
       setCreatedId(data.id);
-      setBlockchainHash(txHash || null);
       setSuccessOpen(true);
       
-      // Tampilkan pesan sukses (blockchain info hanya untuk admin, tidak ditampilkan ke warga)
+      // Tampilkan pesan sukses
       success('Laporan berhasil dibuat! Laporan Anda sedang diproses.');
       // Reset form setelah sukses
       setTitle('');
@@ -204,9 +185,8 @@ function CreateReportForm() {
       setLocationError(null);
       setIsSensitive(false);
       removeImage();
-    } catch (err: any) {
-      const errorMessage = err?.response?.data?.error || 'Gagal membuat laporan. Silakan coba lagi.';
-      error(errorMessage);
+    } catch (err) {
+      error(pesanError(err, 'Gagal membuat laporan. Silakan coba lagi.'));
     } finally {
       setLoading(false);
     }
@@ -217,10 +197,11 @@ function CreateReportForm() {
       <ToastContainer toasts={toasts} onRemove={removeToast} />
       <form onSubmit={handleSubmit} className="space-y-5 bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-gray-200">
         <div>
-          <label className="block text-sm font-semibold text-gray-900 mb-2">
+          <label htmlFor="judul" className="block text-sm font-semibold text-gray-900 mb-2">
             Judul Laporan
           </label>
           <input
+            id="judul"
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -231,10 +212,11 @@ function CreateReportForm() {
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-gray-900 mb-2">
+          <label htmlFor="deskripsi" className="block text-sm font-semibold text-gray-900 mb-2">
             Deskripsi
           </label>
           <textarea
+            id="deskripsi"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={5}
@@ -245,7 +227,7 @@ function CreateReportForm() {
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-gray-900 mb-2">
+          <label htmlFor="lokasi" className="block text-sm font-semibold text-gray-900 mb-2">
             Lokasi <span className="text-red-500">*</span>
             {latitude && longitude && (
               <span className="ml-2 text-xs text-green-600 font-normal">
@@ -255,6 +237,7 @@ function CreateReportForm() {
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
+              id="lokasi"
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
@@ -268,7 +251,7 @@ function CreateReportForm() {
               onClick={getCurrentLocation}
               disabled={isGettingLocation}
               className="w-full sm:w-auto px-4 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 text-sm sm:text-base"
-              title="Gunakan lokasi GPS saat ini"
+              aria-label="Pakai lokasi GPS saat ini"
             >
               {isGettingLocation ? (
                 <>
@@ -295,39 +278,28 @@ function CreateReportForm() {
             </p>
           )}
           {!latitude && !longitude && (
-            <p className="mt-1 text-xs text-amber-600">
-              ⚠️ Rekomendasi: Klik tombol GPS untuk mendapatkan koordinat lokasi. Ini membantu validasi lokasi laporan.
+            <p className="mt-1 text-xs text-gray-700">
+              Tombol GPS mengisi lokasi Anda sekarang. Tidak wajib.
             </p>
           )}
         </div>
 
         {/* Image Upload */}
         <div>
-          <label className="block text-sm font-semibold text-gray-900 mb-2">
-            Foto <span className="text-red-500">*</span>
-            <span className="ml-2 text-xs text-amber-600 font-normal">
-              ⚠️ Harus diambil di tempat kejadian
-            </span>
+          <label htmlFor="foto" className="block text-sm font-semibold text-gray-900 mb-2">
+            Foto (tidak wajib)
           </label>
           {!imagePreview ? (
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="w-full border-2 border-dashed border-gray-300 rounded-xl p-6 text-center cursor-pointer hover:border-blue-400 hover:bg-blue-50/50 transition-all"
-            >
-              <Upload className="h-8 w-8 text-gray-400 mx-auto mb-2" />
-              <p className="text-sm text-gray-600 mb-1">Ambil foto di tempat kejadian</p>
-              <p className="text-xs text-amber-600 font-medium mb-1">
-                ⚠️ Pastikan GPS aktif dan ambil foto langsung dari kamera, bukan dari galeri
-              </p>
-              <p className="text-xs text-gray-400">Maksimal 5MB (JPG, PNG, GIF)</p>
+            <div className="w-full border-2 border-dashed border-gray-300 rounded-xl p-4 text-sm text-gray-700">
               <input
+                id="foto"
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
-                capture="environment"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={handleImageChange}
-                className="hidden"
+                className="w-full"
               />
+              <p className="mt-2 text-xs">JPG, PNG, atau WebP, maksimal 5 MB. Lokasi yang tersimpan di foto dihapus sebelum disimpan.</p>
             </div>
           ) : (
             <div className="relative">
@@ -409,7 +381,6 @@ function CreateReportForm() {
               <p className="text-sm text-gray-600 mt-2">
                 Laporan Anda telah diterima dan sedang diproses. Anda bisa melihatnya pada daftar laporan.
               </p>
-              {/* Blockchain info hanya untuk admin, tidak ditampilkan ke warga */}
             </div>
             <div className="mt-6 flex gap-3">
               <button

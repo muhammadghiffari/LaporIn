@@ -73,8 +73,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     if (verified == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Email berhasil diubah'),
-          backgroundColor: Colors.green,
+          content: Text(
+            'Kode benar, tetapi email akun belum berubah. Minta admin untuk mengubahnya.',
+          ),
+          backgroundColor: Colors.orange,
         ),
       );
     }

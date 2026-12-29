@@ -6,7 +6,6 @@ import '../reports/create_report_screen.dart';
 import '../reports/reports_list_screen.dart';
 import '../settings/settings_screen.dart';
 import '../chat/chat_screen.dart';
-import '../auth/login_screen.dart';
 import '../notifications/notifications_screen.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -58,15 +57,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final authState = ref.watch(authProvider);
     final user = authState.user;
 
-    // If not authenticated, redirect to login
+    // main.dart membuka halaman masuk
     if (!authState.isAuthenticated || user == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const LoginScreen()),
-          );
-        }
-      });
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
       );

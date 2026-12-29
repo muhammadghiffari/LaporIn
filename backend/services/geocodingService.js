@@ -59,10 +59,10 @@ async function reverseGeocode(latitude, longitude) {
         formattedAddress = result.formatted_address;
       }
       
-      console.log('✅ Reverse geocoding success:', formattedAddress);
+      
       return formattedAddress;
     } else if (response.data.status === 'ZERO_RESULTS') {
-      console.warn('⚠️ No results found for coordinates:', latitude, longitude);
+      console.warn('⚠️ No results found for coordinates');
       return null;
     } else {
       console.error('❌ Reverse geocoding error:', response.data.status, response.data.error_message);
@@ -78,12 +78,32 @@ async function reverseGeocode(latitude, longitude) {
   }
 }
 
+const MAKS_POSISI = 1000;
+const SIMPAN_MS = 30 * 24 * 60 * 60 * 1000;
+const ULANG_GAGAL_MS = 60 * 60 * 1000;
+/** Jawaban Google di memori: alamat -> { hasil: Promise, sampai }. Tidak pernah ditulis ke laporan, yang isinya tercatat. */
+const posisi = new Map();
+
+function forwardGeocode(address) {
+  const ada = posisi.get(address);
+  if (ada && Date.now() < ada.sampai) return ada.hasil;
+  posisi.delete(address);
+  if (posisi.size >= MAKS_POSISI) posisi.delete(posisi.keys().next().value);
+  const isi = { sampai: Infinity }; // selama ditanyakan, permintaan lain menunggu jawaban yang sama
+  isi.hasil = tanyaPosisi(address).then((hasil) => {
+    isi.sampai = Date.now() + (hasil ? SIMPAN_MS : ULANG_GAGAL_MS);
+    return hasil;
+  });
+  posisi.set(address, isi);
+  return isi.hasil;
+}
+
 /**
  * Forward geocoding: Convert address to latitude/longitude
  * @param {string} address - Alamat text
  * @returns {Promise<{lat: number, lng: number, formatted: string, confidence: string} | null>}
  */
-async function forwardGeocode(address) {
+async function tanyaPosisi(address) {
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   
   if (!apiKey) {
@@ -114,7 +134,7 @@ async function forwardGeocode(address) {
         placeId: result.place_id
       };
     } else if (response.data.status === 'ZERO_RESULTS') {
-      console.warn('⚠️ No results found for address:', address);
+      console.warn('⚠️ No results found for address');
       return null;
     } else {
       console.error('❌ Forward geocoding error:', response.data.status, response.data.error_message);
@@ -161,7 +181,6 @@ async function reverseGeocodeOSM(latitude, longitude) {
       const formattedAddress = parts.join(', ');
       
       if (formattedAddress) {
-        console.log('✅ OSM reverse geocoding success:', formattedAddress);
         return formattedAddress;
       }
     }

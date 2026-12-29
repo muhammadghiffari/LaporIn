@@ -82,7 +82,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _pickImage() async {
     final picker = ImagePicker();
-    final image = await picker.pickImage(source: ImageSource.gallery);
+    final image = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 80,
+    );
     
     if (image != null) {
       setState(() {
@@ -90,7 +95,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       });
       
       final bytes = await _imageFile!.readAsBytes();
-      _imageBase64 = base64Encode(bytes);
+      _imageBase64 = 'data:image/jpeg;base64,${base64Encode(bytes)}';
       
       // Add image message
       setState(() {
@@ -161,10 +166,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       
       _scrollToBottom();
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _messages.add({
           'role': 'assistant',
-          'content': 'Maaf, terjadi kesalahan saat memproses gambar.',
+          'content': pesanServer(e, 'Maaf, terjadi kesalahan saat memproses gambar.'),
           'timestamp': DateTime.now(),
         });
         _isLoading = false;
@@ -255,10 +261,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
       _scrollToBottom();
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _messages.add({
           'role': 'assistant',
-          'content': 'Maaf, terjadi kesalahan. Silakan coba lagi.',
+          'content': pesanServer(e, 'Maaf, terjadi kesalahan. Silakan coba lagi.'),
           'timestamp': DateTime.now(),
         });
         _isLoading = false;
@@ -281,12 +288,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   List<Map<String, dynamic>> _prepareMessagesForApi() {
-    return _messages.map((message) {
+    // Server hanya membaca foto di tiga pesan terakhir
+    final fotoLama = _messages.length - 3;
+    return _messages.asMap().entries.map((entry) {
+      final message = entry.value;
       final timestamp = message['timestamp'];
       return {
         'role': message['role'],
         'content': message['content'],
-        if (message['imageUrl'] != null) 'imageUrl': message['imageUrl'],
+        if (message['imageUrl'] != null && entry.key >= fotoLama)
+          'imageUrl': message['imageUrl'],
         if (timestamp is DateTime) 'timestamp': timestamp.toIso8601String(),
       };
     }).toList();
@@ -569,7 +580,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                           child: ClipRRect(
                                             borderRadius: BorderRadius.circular(8),
                                             child: Image.memory(
-                                              base64Decode(message['imageUrl']),
+                                              base64Decode((message['imageUrl'] as String).split(',').last),
                                               width: 200,
                                               height: 200,
                                               fit: BoxFit.cover,
@@ -607,6 +618,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                             'description': draft['description'] ?? draft['deskripsi'] ?? '',
                                                             'location': draft['location'] ?? draft['lokasi'] ?? '',
                                                             'imageUrl': draft['imageUrl'] ?? draft['image_url'],
+                                                            'isSensitive': draft['isSensitive'],
                                                           },
                                                         ),
                                                       ),
@@ -753,13 +765,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                       
                                                       _scrollToBottom();
                                                     } catch (e) {
+                                                      if (!mounted) return;
                                                       setState(() {
                                                         _messages.add({
                                                           'role': 'assistant',
-                                                          'content': 'Maaf, terjadi kesalahan saat mengirim laporan. Silakan coba lagi.',
+                                                          'content': pesanServer(e, 'Maaf, terjadi kesalahan saat mengirim laporan. Silakan coba lagi.'),
                                                           'timestamp': DateTime.now(),
                                                         });
                                                         _isLoading = false;
+                                                        _isSubmittingReport = false;
                                                       });
                                                       _scrollToBottom();
                                                     }
@@ -1067,6 +1081,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             'description': draft['description'] ?? draft['deskripsi'] ?? '',
                             'location': draft['location'] ?? draft['lokasi'] ?? '',
                             'imageUrl': draft['imageUrl'] ?? draft['image_url'],
+                            'isSensitive': draft['isSensitive'],
                           },
                         ),
                       ),
@@ -1182,10 +1197,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         
                         _scrollToBottom();
                       } catch (e) {
+                        if (!mounted) return;
                         setState(() {
                           _messages.add({
                             'role': 'assistant',
-                            'content': 'Maaf, terjadi kesalahan saat mengirim laporan. Silakan coba lagi.',
+                            'content': pesanServer(e, 'Maaf, terjadi kesalahan saat mengirim laporan. Silakan coba lagi.'),
                             'timestamp': DateTime.now(),
                           });
                           _isLoading = false;

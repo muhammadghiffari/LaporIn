@@ -36,6 +36,9 @@ class ErrorBoundary extends Component<Props, State> {
     // Log error to console in development
     if (process.env.NODE_ENV === 'development') {
       console.error('ErrorBoundary caught an error:', error, errorInfo);
+    } else {
+      // Baris ini tanpa error.message, karena bisa memuat data pribadi. Next.js tetap menulis pesannya sendiri di konsol browser.
+      console.error(`ErrorBoundary: ${error.name}${errorInfo.componentStack}`);
     }
 
     // Log error to error tracking service (Sentry, etc.) in production

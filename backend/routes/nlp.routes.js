@@ -1,5 +1,12 @@
 const express = require('express');
 const router = express.Router();
+const { redactPII } = require('../utils/redactPII');
+const { authenticate, batasiAkun, SEHARI } = require('../middleware/auth');
+router.use(authenticate);
+/** Keduanya memanggil model AI yang jatahnya dipakai bersama semua warga. */
+const batasiAI = [batasiAkun(60), batasiAkun(300, {
+  windowMs: SEHARI, message: { error: 'Batas chat hari ini sudah tercapai. Anda tetap bisa mengirim laporan lewat formulir.' },
+})];
 
 // Groq AI untuk NLP yang lebih canggih
 let groq = null;
@@ -7,8 +14,7 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY;
 try {
   if (GROQ_API_KEY && GROQ_API_KEY.trim() !== '') {
     const Groq = require('groq-sdk');
-    groq = new Groq({ apiKey: GROQ_API_KEY.trim() });
-    console.log('✅ Groq AI NLP initialized successfully');
+    groq = new Groq({ apiKey: GROQ_API_KEY.trim(), timeout: 10000, maxRetries: 0 });
   } else {
     console.warn('⚠️  GROQ_API_KEY not set - NLP will use keyword-based fallback');
   }
@@ -83,7 +89,8 @@ const intentCache = new Map();
 const CACHE_TTL = 5 * 60 * 1000; // 5 menit
 
 // NLP dengan Groq AI untuk semantic understanding
-async function detectIntentWithAI(text, context = '') {
+async function detectIntentWithAI(teksAsli, konteksAsli = '') {
+  const [text, context] = [redactPII(teksAsli), redactPII(konteksAsli)];
   if (!groq) {
     return null; // Fallback ke keyword-based
   }
@@ -320,16 +327,8 @@ function classifyReport(title = '', description = '') {
   return { category, urgency, confidence: 0.6 };
 }
 
-// PII redaction sederhana
-function redactPII(text = '') {
-  return text
-    .replace(/\b[\w.-]+@[\w.-]+\.\w+\b/g, '[email]')
-    .replace(/\b(\+62|0)(\d[\s-]?){8,13}\b/g, '[telp]')
-    .replace(/\b(Jl\.?|Jalan)\s+[A-Za-z0-9 .-]+/gi, '[alamat]');
-}
-
 // Enhanced intent detection dengan AI + keyword fallback
-router.post('/intent', async (req, res) => {
+router.post('/intent', batasiAI, async (req, res) => {
   try {
     const { text = '', context = '' } = req.body || {};
     
@@ -385,6 +384,7 @@ router.post('/redact', (req, res) => {
 
 // Export dengan AI-enhanced version
 module.exports = { 
+  batasiAI,
   router, 
   detectIntent, 
   detectIntentWithAI, // Export AI version untuk digunakan di chat.routes.js

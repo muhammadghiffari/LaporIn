@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:convert';
 import '../models/user.dart';
 import '../services/api_service.dart';
+import '../services/async_mutex.dart';
+import '../services/token_storage.dart';
 
 class AuthState {
   final User? user;
@@ -10,7 +12,8 @@ class AuthState {
   final bool isAuthenticated;
   final bool isLoading;
   final String? error;
-  final bool requiresFaceVerification;
+  final bool logoutCleanupFailed;
+  final String? logoutCleanupMessage;
 
   AuthState({
     this.user,
@@ -18,8 +21,11 @@ class AuthState {
     this.isAuthenticated = false,
     this.isLoading = false,
     this.error,
-    this.requiresFaceVerification = false,
+    this.logoutCleanupFailed = false,
+    this.logoutCleanupMessage,
   });
+
+  bool get hasLogoutCleanupFailure => logoutCleanupFailed;
 
   AuthState copyWith({
     User? user,
@@ -27,7 +33,9 @@ class AuthState {
     bool? isAuthenticated,
     bool? isLoading,
     String? error,
-    bool? requiresFaceVerification,
+    bool? logoutCleanupFailed,
+    String? logoutCleanupMessage,
+    bool clearLogoutCleanup = false,
   }) {
     return AuthState(
       user: user ?? this.user,
@@ -35,20 +43,30 @@ class AuthState {
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       isLoading: isLoading ?? this.isLoading,
       error: error,
-      requiresFaceVerification:
-          requiresFaceVerification ?? this.requiresFaceVerification,
+      logoutCleanupFailed: clearLogoutCleanup
+          ? false
+          : (logoutCleanupFailed ?? this.logoutCleanupFailed),
+      logoutCleanupMessage: clearLogoutCleanup
+          ? null
+          : (logoutCleanupMessage ?? this.logoutCleanupMessage),
     );
   }
 }
 
 class AuthNotifier extends StateNotifier<AuthState> {
-  final ApiService _apiService = ApiService();
+  final ApiService _apiService;
+  final TokenStorage _tokenStorage;
+  final AsyncMutex _sessionMutex = AsyncMutex();
   bool _isLoadingFromStorage = true;
+  int _sessionGeneration = 0;
 
-  AuthNotifier() : super(AuthState()) {
+  AuthNotifier({ApiService? apiService, TokenStorage? tokenStorage})
+      : _apiService = apiService ?? ApiService(),
+        _tokenStorage = tokenStorage ?? TokenStorage.instance,
+        super(AuthState()) {
+    _apiService.onSessionEnded = _tanganiSesiBerakhir;
     // Load auth asynchronously
-    _loadAuthFromStorage().catchError((error) {
-      print('❌ Error in _loadAuthFromStorage: $error');
+    _loadAuthFromStorage().catchError((_) {
       // Ensure state is set even on error
       state = AuthState();
     });
@@ -56,74 +74,127 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   bool get isLoadedFromStorage => !_isLoadingFromStorage;
 
-  Future<void> _loadAuthFromStorage() async {
+  Future<void> _hapusUserTersimpan() async {
     try {
-      _isLoadingFromStorage = true;
       final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final userJson = prefs.getString('user');
-
-      print('🔍 Loading auth from storage...');
-      print('   Token exists: ${token != null}');
-      print('   User exists: ${userJson != null}');
-
-      if (token != null && userJson != null) {
-        try {
-          final user = User.fromJson(jsonDecode(userJson));
-          
-          // Verify token is still valid by checking if it's not expired
-          // (Basic check - in production, you might want to decode JWT and check expiry)
-          state = state.copyWith(
-            user: user,
-            token: token,
-            isAuthenticated: true,
-            requiresFaceVerification: false,
-          );
-          print('✅ Auth restored from storage: ${user.email}');
-          print('✅ Token: ${token.substring(0, 20)}...');
-        } catch (e) {
-          print('❌ Error parsing user from storage: $e');
-          // Clear corrupted data
-          await prefs.remove('token');
-          await prefs.remove('user');
-          state = AuthState();
-        }
-      } else {
-        print('ℹ️ No saved auth found in storage - user needs to login');
-        state = AuthState(); // Ensure state is cleared
-      }
-    } catch (e) {
-      print('❌ Error loading auth from storage: $e');
-      state = AuthState(); // Ensure state is cleared on error
-    } finally {
-      _isLoadingFromStorage = false;
-      print('✅ Auth loading complete. isAuthenticated: ${state.isAuthenticated}');
+      await prefs.remove('user');
+    } catch (_) {
+      // Kegagalan storage tidak boleh menahan pengguna di sesi lama.
     }
   }
 
-  // Method to clear auth (called from API service on 401)
-  Future<void> clearAuth() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('token');
-    await prefs.remove('user');
+  Future<String?> _hapusTokenTersimpan() async {
+    try {
+      await _tokenStorage.deleteToken();
+      return null;
+    } on TokenDeletionException catch (e) {
+      return e.toString();
+    } catch (_) {
+      return pesanTokenGagalDihapus;
+    }
+  }
+
+  // Dipanggil hanya saat sudah memegang _sessionMutex.
+  Future<void> _bersihkanSesiTerkunci() async {
+    final generation = ++_sessionGeneration;
     state = AuthState();
-    print('🔒 Auth cleared (token expired or invalid)');
+    final warning = await _hapusTokenTersimpan();
+    await _hapusUserTersimpan();
+    if (warning != null &&
+        _sessionGeneration == generation &&
+        !state.isAuthenticated) {
+      state = state.copyWith(
+        logoutCleanupFailed: true,
+        logoutCleanupMessage: warning,
+      );
+    }
+  }
+
+  Future<void> _loadAuthFromStorage() async {
+    try {
+      _isLoadingFromStorage = true;
+      await _sessionMutex.run(() async {
+        final prefs = await SharedPreferences.getInstance();
+        final token = await _tokenStorage.readToken();
+        final userJson = prefs.getString('user');
+        String? warning;
+        if (token == null && _tokenStorage.logoutCleanupFailed) {
+          warning = pesanTokenGagalDihapus;
+        }
+
+        if (token != null && userJson != null) {
+          try {
+            final user = User.fromJson(jsonDecode(userJson));
+            _sessionGeneration++;
+            state = state.copyWith(
+              user: user,
+              token: token,
+              isAuthenticated: true,
+              clearLogoutCleanup: true,
+            );
+            return;
+          } catch (_) {
+            // Profil rusak: jangan tinggalkan token yatim.
+            warning = await _hapusTokenTersimpan() ?? warning;
+            await _hapusUserTersimpan();
+          }
+        } else if (token != null) {
+          // Token tanpa profil tidak bisa dipulihkan sebagai sesi.
+          warning = await _hapusTokenTersimpan() ?? warning;
+        }
+
+        state = AuthState(
+          logoutCleanupFailed: warning != null,
+          logoutCleanupMessage: warning,
+        );
+      });
+    } catch (_) {
+      state = AuthState(); // Ensure state is cleared on error
+    } finally {
+      _isLoadingFromStorage = false;
+    }
+  }
+
+  // Logout eksplisit: selalu akhiri sesi lokal meski secure storage gagal.
+  Future<void> clearAuth() async {
+    await _sessionMutex.run(_bersihkanSesiTerkunci);
+  }
+
+  // 401 hanya mengakhiri sesi bila token yang ditolak masih token aktif.
+  Future<void> _tanganiSesiBerakhir(String tokenDitolak) async {
+    await _sessionMutex.run(() async {
+      if (!state.isAuthenticated || state.token != tokenDitolak) return;
+      final generation = ++_sessionGeneration;
+      state = AuthState();
+      String? warning;
+      try {
+        await _tokenStorage.deleteTokenIfMatches(tokenDitolak);
+      } on TokenDeletionException catch (e) {
+        warning = e.toString();
+      } catch (_) {
+        warning = pesanTokenGagalDihapus;
+      }
+      await _hapusUserTersimpan();
+      if (warning != null &&
+          _sessionGeneration == generation &&
+          !state.isAuthenticated) {
+        state = state.copyWith(
+          logoutCleanupFailed: true,
+          logoutCleanupMessage: warning,
+        );
+      }
+    });
   }
 
   Future<bool> login(String email, String password) async {
+    final generationAwal = _sessionGeneration;
     state = state.copyWith(isLoading: true, error: null);
     try {
       final response = await _apiService.login(email, password);
-      final requiresFaceVerification =
-          response.data['requiresFaceVerification'] == true || 
-          response.data['requiresFaceVerification'] == 'true';
-      final hasFaceRegistered = 
-          response.data['hasFaceRegistered'] == true || 
-          response.data['hasFaceRegistered'] == 'true';
-      
-      print('🔐 Login response: requiresFaceVerification=$requiresFaceVerification, hasFaceRegistered=$hasFaceRegistered');
-      
-      if (response.data['requiresVerification'] == true && 
+      // Abaikan respons sesi lama yang baru tiba setelah logout/login lain.
+      if (_sessionGeneration != generationAwal) return false;
+
+      if (response.data['requiresVerification'] == true &&
           response.data['isVerified'] == false) {
         state = state.copyWith(
           isLoading: false,
@@ -133,8 +204,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
 
       final token = response.data['token'];
+      if (token is! String || token.isEmpty) {
+        state = state.copyWith(
+          isLoading: false,
+          error: 'Terjadi kesalahan. Silakan coba lagi.',
+        );
+        return false;
+      }
       final userPayload = Map<String, dynamic>.from(response.data['user'] ?? {});
-      userPayload['hasFaceRegistered'] = hasFaceRegistered;
 
       // Batasi akses: aplikasi mobile khusus warga
       if ((userPayload['role'] ?? '').toString().toLowerCase() != 'warga') {
@@ -148,71 +225,53 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       final user = User.fromJson(userPayload);
 
-      // Save to storage (persistently)
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('token', token);
-      await prefs.setString('user', jsonEncode(user.toJson()));
-      
-      // Verify save was successful by reading back
-      final savedToken = prefs.getString('token');
-      final savedUser = prefs.getString('user');
-      
-      if (savedToken != token || savedUser == null) {
-        print('⚠️ Warning: Auth may not be saved correctly');
-      } else {
-        print('✅ Auth saved to storage: ${user.email}');
-        if (savedToken != null && savedToken.length > 20) {
-          print('✅ Token verified in storage: ${savedToken.substring(0, 20)}...');
-        } else {
-          print('✅ Token verified in storage');
+      // Simpan token hanya di secure storage; profil tetap di SharedPreferences.
+      return await _sessionMutex.run(() async {
+        if (_sessionGeneration != generationAwal) return false;
+        try {
+          await _tokenStorage.saveToken(token);
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('user', jsonEncode(user.toJson()));
+        } catch (_) {
+          String? cleanupWarning;
+          try {
+            await _tokenStorage.deleteToken();
+          } on TokenDeletionException catch (e) {
+            cleanupWarning = e.toString();
+          } catch (_) {
+            cleanupWarning = pesanTokenGagalDihapus;
+          }
+          state = state.copyWith(
+            isLoading: false,
+            error: 'Gagal menyimpan sesi dengan aman. Silakan coba lagi.',
+            logoutCleanupFailed: cleanupWarning != null,
+            logoutCleanupMessage: cleanupWarning,
+            clearLogoutCleanup: cleanupWarning == null,
+          );
+          return false;
         }
-      }
 
-      state = state.copyWith(
-        user: user,
-        token: token,
-        isAuthenticated: true,
-        isLoading: false,
-        requiresFaceVerification: requiresFaceVerification,
-      );
-
-      // Return true only when backend truly requires face verification
-      print('🔐 Login result: needsFaceVerification=$requiresFaceVerification');
-      return requiresFaceVerification;
-    } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        error: e.toString().contains('401') || e.toString().contains('403')
-            ? 'Email atau password salah.'
-            : 'Terjadi kesalahan. Silakan coba lagi.',
-      );
-      return false;
-    }
-  }
-
-  Future<bool> verifyFace(List<double> faceDescriptor) async {
-    state = state.copyWith(isLoading: true, error: null);
-    try {
-      final response = await _apiService.verifyFace(jsonEncode(faceDescriptor));
-      
-      if (response.data['verified'] == true) {
+        _sessionGeneration++;
         state = state.copyWith(
+          user: user,
+          token: token,
+          isAuthenticated: true,
           isLoading: false,
-          requiresFaceVerification: false,
+          clearLogoutCleanup: true,
         );
         return true;
-      } else {
+      });
+    } catch (e) {
+      if (_sessionGeneration == generationAwal) {
         state = state.copyWith(
           isLoading: false,
-          error: 'Verifikasi wajah gagal. Silakan coba lagi.',
+          error: e.toString().contains('403')
+              ? 'Akun Anda belum diverifikasi oleh pengurus RT/RW.'
+              : e.toString().contains('401')
+                  ? 'Email atau password salah.'
+                  : 'Terjadi kesalahan. Silakan coba lagi.',
         );
-        return false;
       }
-    } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        error: 'Verifikasi wajah gagal. Silakan coba lagi.',
-      );
       return false;
     }
   }
@@ -220,41 +279,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<bool> register(Map<String, dynamic> data) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final response = await _apiService.register(data);
-      final token = response.data['token'];
-      final userPayload = Map<String, dynamic>.from(response.data['user'] ?? {});
-      userPayload['hasFaceRegistered'] =
-          response.data['faceRegistered'] ?? userPayload['hasFaceRegistered'];
-      final user = User.fromJson(userPayload);
-
-      // Save to storage (persistently)
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('token', token);
-      await prefs.setString('user', jsonEncode(user.toJson()));
-      
-      // Verify save was successful by reading back
-      final savedToken = prefs.getString('token');
-      final savedUser = prefs.getString('user');
-      
-      if (savedToken != token || savedUser == null) {
-        print('⚠️ Warning: Auth may not be saved correctly');
-      } else {
-        print('✅ Auth saved to storage: ${user.email}');
-        if (savedToken != null && savedToken.length > 20) {
-          print('✅ Token verified in storage: ${savedToken.substring(0, 20)}...');
-        } else {
-          print('✅ Token verified in storage');
-        }
-      }
-
-      state = state.copyWith(
-        user: user,
-        token: token,
-        isAuthenticated: true,
-        isLoading: false,
-        requiresFaceVerification: false,
-      );
-
+      // Akun baru belum bisa dipakai: pengurus RT/RW memverifikasinya dulu.
+      await _apiService.register(data);
+      state = state.copyWith(isLoading: false);
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -267,54 +294,54 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> registerFace(List<double> faceDescriptor) async {
-    try {
-      await _apiService.registerFace(jsonEncode(faceDescriptor));
-      // Update user state
-      final updatedUser = state.user?.copyWith(hasFaceRegistered: true);
-      if (updatedUser != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('user', jsonEncode(updatedUser.toJson()));
-        state = state.copyWith(user: updatedUser);
-      }
-    } catch (e) {
-      throw Exception('Gagal mendaftarkan wajah: $e');
-    }
-  }
-
-  // Method untuk update hasFaceRegistered setelah face registration dari photo
-  Future<void> updateFaceRegisteredStatus() async {
-    final updatedUser = state.user?.copyWith(hasFaceRegistered: true);
-    if (updatedUser != null) {
+  // Method untuk update user profile
+  Future<void> updateUserProfile(User updatedUser) async {
+    await _sessionMutex.run(() async {
+      if (!state.isAuthenticated || state.user?.id != updatedUser.id) return;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('user', jsonEncode(updatedUser.toJson()));
       state = state.copyWith(user: updatedUser);
-      print('✅ Updated hasFaceRegistered to true');
-    }
+    });
   }
 
-  // Method untuk update user profile
-  Future<void> updateUserProfile(User updatedUser) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('user', jsonEncode(updatedUser.toJson()));
-    state = state.copyWith(user: updatedUser);
-    print('✅ Updated user profile');
+  // Ganti password: token lama langsung tidak berlaku, jadi token baru harus
+  // tersimpan aman sebelum sesi dianggap berlanjut. Hasil respons hanya boleh
+  // diterapkan ke sesi yang memulai request.
+  Future<void> changePassword(String currentPassword, String newPassword) async {
+    final generationAwal = _sessionGeneration;
+    final response = await _apiService.changePassword(currentPassword, newPassword);
+    final data = response.data;
+    final token = data is Map ? data['token'] : null;
+
+    await _sessionMutex.run(() async {
+      if (_sessionGeneration != generationAwal) {
+        throw StateError(
+          'Sesi berubah sebelum perubahan password selesai. Sesi saat ini tidak diubah.',
+        );
+      }
+      if (!state.isAuthenticated) {
+        throw StateError('Sesi tidak aktif. Silakan masuk kembali.');
+      }
+      if (token is! String || token.isEmpty) {
+        await _bersihkanSesiTerkunci();
+        throw StateError(
+          'Password sudah diubah, tetapi sesi baru tidak diterima. Silakan masuk kembali.',
+        );
+      }
+      try {
+        await _tokenStorage.saveToken(token);
+      } catch (_) {
+        await _bersihkanSesiTerkunci();
+        throw StateError(
+          'Password sudah diubah, tetapi sesi baru tidak dapat disimpan. Silakan masuk kembali.',
+        );
+      }
+      _sessionGeneration++;
+      state = state.copyWith(token: token, clearLogoutCleanup: true);
+    });
   }
 
-  Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    final tokenRemoved = await prefs.remove('token');
-    final userRemoved = await prefs.remove('user');
-    
-    // Verify removal was successful
-    if (!tokenRemoved || !userRemoved) {
-      print('⚠️ Warning: Failed to remove auth from storage');
-    } else {
-      print('✅ Auth removed from storage');
-    }
-    
-    state = AuthState();
-  }
+  Future<void> logout() => clearAuth();
 }
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
@@ -331,7 +358,6 @@ extension UserExtension on User {
     String? rtRw,
     String? gender,
     bool? isVerified,
-    bool? hasFaceRegistered,
   }) {
     return User(
       id: id ?? this.id,
@@ -341,8 +367,6 @@ extension UserExtension on User {
       rtRw: rtRw ?? this.rtRw,
       gender: gender ?? this.gender,
       isVerified: isVerified ?? this.isVerified,
-      hasFaceRegistered: hasFaceRegistered ?? this.hasFaceRegistered,
     );
   }
 }
-

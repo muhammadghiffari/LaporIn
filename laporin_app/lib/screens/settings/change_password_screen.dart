@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
-import '../../services/api_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../providers/auth_provider.dart';
 import 'package:dio/dio.dart';
 
-class ChangePasswordScreen extends StatefulWidget {
+class ChangePasswordScreen extends ConsumerStatefulWidget {
   const ChangePasswordScreen({super.key});
 
   @override
-  State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+  ConsumerState<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
 }
 
-class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
+class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
@@ -35,28 +36,25 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     });
 
     try {
-      final apiService = ApiService();
-      final response = await apiService.changePassword(
+      await ref.read(authProvider.notifier).changePassword(
         _currentPasswordController.text,
         _newPasswordController.text,
       );
 
-      if (response.statusCode == 200) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Password berhasil diubah'),
-              backgroundColor: Colors.green,
-            ),
-          );
-          
-          // Clear fields
-          _currentPasswordController.clear();
-          _newPasswordController.clear();
-          _confirmPasswordController.clear();
-          
-          Navigator.of(context).pop();
-        }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Password berhasil diubah'),
+            backgroundColor: Colors.green,
+          ),
+        );
+
+        // Clear fields
+        _currentPasswordController.clear();
+        _newPasswordController.clear();
+        _confirmPasswordController.clear();
+
+        Navigator.of(context).pop();
       }
     } catch (e) {
       String errorMessage = 'Gagal mengubah password';
@@ -65,6 +63,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         if (error is Map && error['error'] != null) {
           errorMessage = error['error'].toString();
         }
+      } else if (e is StateError) {
+        errorMessage = e.message;
       }
       
       if (mounted) {
@@ -114,7 +114,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Password baru minimal 6 karakter',
+                          'Password baru minimal 8 karakter',
                           style: TextStyle(
                             fontSize: 12,
                             color: Colors.blue[700],
@@ -185,8 +185,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                     if (value == null || value.isEmpty) {
                       return 'Password baru wajib diisi';
                     }
-                    if (value.length < 6) {
-                      return 'Password baru minimal 6 karakter';
+                    if (value.length < 8) {
+                      return 'Password baru minimal 8 karakter';
                     }
                     return null;
                   },

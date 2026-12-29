@@ -1,18 +1,39 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import api from '@/lib/api';
+import api, { pesanError } from '@/lib/api';
 import { MessageCircle, Sparkles, X, Send, Maximize2, Minimize2, Bot, Zap, CheckCircle2, XCircle, Image as ImageIcon, Paperclip, Edit2, Save, MapPin, Tag, AlertTriangle, FileImage, Clock3 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
 
-type Msg = { role: 'user' | 'assistant'; content: string; reportData?: any; awaitingConfirmation?: boolean; imageUrl?: string; timestamp?: string };
+type Msg = { role: 'user' | 'assistant'; content: string; reportData?: any; awaitingConfirmation?: boolean; imageUrl?: string; keFormulir?: boolean; timestamp?: string };
 
 const createMessage = (msg: Omit<Msg, 'timestamp'> & { timestamp?: string }): Msg => ({
   ...msg,
   timestamp: msg.timestamp ?? new Date().toISOString(),
 });
+
+/** Server hanya melihat foto di tiga pesan terakhir; mengirim semuanya melewati batas ukuran permintaan. */
+const untukServer = (messages: Msg[]) => messages.map(({ role, content, imageUrl }, i) => ({
+  role, content, imageUrl: i >= messages.length - 3 ? imageUrl : undefined,
+}));
+
+const SISI_FOTO = 1600;
+/** Foto dari kamera ponsel bisa 5 MB, padahal ukuran ini cukup untuk melihat masalahnya. */
+async function kecilkanFoto(file: File): Promise<string> {
+  const foto = await createImageBitmap(file);
+  const skala = Math.min(1, SISI_FOTO / Math.max(foto.width, foto.height));
+  const kanvas = document.createElement('canvas');
+  kanvas.width = Math.round(foto.width * skala);
+  kanvas.height = Math.round(foto.height * skala);
+  const kuas = kanvas.getContext('2d')!;
+  kuas.fillStyle = '#fff'; // JPEG tidak punya bagian tembus pandang
+  kuas.fillRect(0, 0, kanvas.width, kanvas.height);
+  kuas.drawImage(foto, 0, 0, kanvas.width, kanvas.height);
+  foto.close();
+  return kanvas.toDataURL('image/jpeg', 0.8);
+}
 
 const isSameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() &&
@@ -37,13 +58,13 @@ const formatTimestampLabel = (date: Date) => {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date);
-  return `${datePart} • ${timePart} WIB`;
+  return `${datePart} • ${timePart}`;
 };
 
 const QUICK_SUGGESTIONS = [
   'Cara buat laporan',
   'Status laporan saya',
-  'Apa fungsi blockchain di sini?',
+  'Bagaimana laporan saya dijaga dari perubahan?',
   'Tips membuat laporan yang jelas',
 ];
 
@@ -90,22 +111,6 @@ export default function ChatWidget() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
-
-  // Debug: Log pendingDraft changes
-  useEffect(() => {
-    if (pendingDraft) {
-      console.log('🔍 [ChatWidget] pendingDraft updated:', {
-        hasTitle: !!pendingDraft.title,
-        hasLocation: !!pendingDraft.location,
-        hasDescription: !!pendingDraft.description,
-        hasImage: !!pendingDraft.imageUrl,
-        isEditing: isEditingDraft,
-        loading: loading
-      });
-    } else {
-      console.log('🔍 [ChatWidget] pendingDraft cleared');
-    }
-  }, [pendingDraft, isEditingDraft, loading]);
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
@@ -193,38 +198,33 @@ export default function ChatWidget() {
   const send = async () => {
     if ((!input.trim() && !imageFile) || loading) return;
     
-    // Convert image to base64 if exists
-    let imageBase64 = null;
+    setLoading(true);
+    let foto: string | undefined;
     if (imageFile) {
-      const reader = new FileReader();
-      imageBase64 = await new Promise<string>((resolve, reject) => {
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(imageFile);
-      });
+      try {
+        foto = await kecilkanFoto(imageFile);
+      } catch {
+        setLoading(false);
+        showError('Foto ini tidak bisa dibuka. Pakai foto JPG atau PNG.');
+        return;
+      }
     }
     
     const userMsg = createMessage({ 
       role: 'user' as const, 
       content: input || (imageFile ? '[Gambar terlampir]' : ''),
-      imageUrl: imageBase64 || undefined
+      imageUrl: foto
     });
     const next: Msg[] = [...messages, userMsg];
     setMessages(next);
     setInput('');
     removeImage();
-    setLoading(true);
     try {
-      const { data } = await api.post('/chat', { 
-        messages: next.map(m => ({
-          role: m.role,
-          content: m.content,
-          imageUrl: m.imageUrl
-        }))
-      });
+      const { data } = await api.post('/chat', { messages: untukServer(next) });
       const assistantMsg = createMessage({ 
         role: 'assistant' as const, 
         content: data.reply,
+        keFormulir: data.modelMati,
         reportData: data.reportData,
         awaitingConfirmation: data.awaitingConfirmation || data.previewMode
       });
@@ -232,13 +232,6 @@ export default function ChatWidget() {
       
       // SELALU set pendingDraft jika ada reportData (untuk CTA button)
       // User HARUS konfirmasi via button sebelum laporan dikirim
-      console.log('🔍 [ChatWidget] Response data:', {
-        hasReportData: !!data.reportData,
-        reportCreated: data.reportCreated,
-        awaitingConfirmation: data.awaitingConfirmation,
-        previewMode: data.previewMode,
-        reportDataKeys: data.reportData ? Object.keys(data.reportData) : []
-      });
       
       // PRIORITAS: Jika report sudah dibuat (auto-send) tanpa awaitingConfirmation, clear draft dan show success
       if (data.reportCreated && data.reportId && !data.awaitingConfirmation && !data.previewMode) {
@@ -249,17 +242,12 @@ export default function ChatWidget() {
           window.dispatchEvent(
             new CustomEvent('report-created', { 
               detail: { 
-                reportId: data.reportId,
-                blockchainTxHash: data.blockchainTxHash 
+                reportId: data.reportId
               } 
             })
           );
           // Scroll ke top dan refresh
           window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-        console.log('✅ [ChatWidget] Report auto-created:', data.reportId);
-        if (data.blockchainTxHash) {
-          console.log('🔐 [ChatWidget] Blockchain hash:', data.blockchainTxHash);
         }
       }
       // SELALU set pendingDraft jika ada reportData (untuk CTA button)
@@ -277,14 +265,6 @@ export default function ChatWidget() {
         };
         
         setPendingDraft(draftData);
-        console.log('✅ [ChatWidget] Draft SET untuk CTA button:', {
-          title: draftData.title,
-          location: draftData.location,
-          hasImage: !!draftData.imageUrl,
-          awaitingConfirmation: data.awaitingConfirmation,
-          previewMode: data.previewMode,
-          reportCreated: data.reportCreated
-        });
         // Auto-scroll ke draft preview setelah 300ms
         setTimeout(() => {
           endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -292,7 +272,6 @@ export default function ChatWidget() {
       } else {
         // Jika tidak ada reportData, clear draft
         setPendingDraft(null);
-        console.log('❌ [ChatWidget] Tidak ada reportData, draft cleared');
       }
       
       // Jika ada reportData tapi belum auto-create (fallback manual)
@@ -301,13 +280,11 @@ export default function ChatWidget() {
           new CustomEvent('chat-report-data', { detail: data.reportData })
         );
       }
-    } catch (err: any) {
-      const errorMsg = 'Gagal membuat laporan. Silakan coba lagi.';
+    } catch (error) {
       setMessages([
         ...next,
-        createMessage({ role: 'assistant' as const, content: 'Maaf, terjadi kendala. Silakan coba lagi nanti.' }),
+        createMessage({ role: 'assistant' as const, content: pesanError(error, 'Maaf, asisten sedang tidak bisa menjawab. Anda tetap bisa mengirim laporan lewat formulir.'), keFormulir: true }),
       ]);
-      showError(errorMsg);
     } finally {
       setLoading(false);
     }
@@ -324,7 +301,8 @@ export default function ChatWidget() {
         location: pendingDraft.location,
         category: pendingDraft.category,
         urgency: pendingDraft.urgency,
-        imageUrl: pendingDraft.imageUrl
+        imageUrl: pendingDraft.imageUrl,
+        isSensitive: pendingDraft.isSensitive // draf bertanda rahasia harus terkirim sebagai rahasia
       });
       
       // Tambahkan pesan konfirmasi ke chat
@@ -344,16 +322,11 @@ export default function ChatWidget() {
           window.dispatchEvent(
             new CustomEvent('report-created', { 
               detail: { 
-                reportId: data.id,
-                blockchainTxHash: data.blockchain_tx_hash || data.blockchainTxHash 
+                reportId: data.id
               } 
             })
           );
           window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-        console.log('✅ Report created via button:', data.id);
-        if (data.blockchain_tx_hash || data.blockchainTxHash) {
-          console.log('🔐 Blockchain hash:', data.blockchain_tx_hash || data.blockchainTxHash);
         }
       }
     } catch (err: any) {
@@ -379,7 +352,7 @@ export default function ChatWidget() {
       const next: Msg[] = [...messages, createMessage({ role: 'user' as const, content: cancelMessage })];
       setMessages(next);
       
-      const { data } = await api.post('/chat', { messages: next });
+      const { data } = await api.post('/chat', { messages: untukServer(next) });
       setMessages([...next, createMessage({ role: 'assistant' as const, content: data.reply })]);
     } catch {
       setMessages([
@@ -436,6 +409,7 @@ export default function ChatWidget() {
       {open && (
         <div
           ref={widgetRef}
+          id="chat-widget"
           className={`bg-white shadow-2xl border border-gray-200 flex flex-col overflow-hidden animate-fade-in relative ${isMobile ? 'w-full h-full rounded-none' : 'rounded-2xl w-full sm:w-auto'}`}
           style={{ 
             width: isMobile ? '100%' : widgetWidth,
@@ -546,6 +520,15 @@ export default function ChatWidget() {
                         >
                           {m.content}
                         </ReactMarkdown>
+                        {m.keFormulir && (
+                          <a
+                            href="/dashboard#formulir"
+                            onClick={() => setOpen(false)}
+                            className="inline-block mt-2 px-3 py-2 rounded-lg bg-blue-700 text-white font-semibold hover:bg-blue-800"
+                          >
+                            Buka formulir
+                          </a>
+                        )}
                       </div>
                     ) : (
                       <div className="space-y-2">
@@ -675,7 +658,7 @@ export default function ChatWidget() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-3">
                       <button
                         onClick={handleSaveEdit}
                         disabled={loading}
@@ -817,7 +800,7 @@ export default function ChatWidget() {
                     <p className="text-xs sm:text-sm text-gray-600 mb-3 sm:mb-4 leading-relaxed">
                       Review draft laporan di atas. Jika sudah sesuai, klik tombol di bawah untuk mengirim.
                     </p>
-                    <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-3">
                       <button
                         onClick={handleEditDraft}
                         disabled={loading}
@@ -939,7 +922,7 @@ export default function ChatWidget() {
                 onKeyDown={(e) => (e.key === 'Enter' && !e.shiftKey ? send() : undefined)}
                 placeholder="Tulis pertanyaan Anda di sini..."
                 disabled={loading}
-                className="flex-1 border-2 border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all disabled:bg-gray-50 disabled:cursor-not-allowed shadow-sm focus:shadow-md"
+                className="flex-1 min-w-0 border-2 border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all disabled:bg-gray-50 disabled:cursor-not-allowed shadow-sm focus:shadow-md"
                 aria-label="Ketik pesan"
               />
               <button
