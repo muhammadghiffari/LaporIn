@@ -116,7 +116,7 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
       }
     } catch (e) {
       setState(() {
-        _locationError = 'Error: $e';
+        _locationError = 'Lokasi belum bisa dibaca. Pastikan GPS aktif dan izin lokasi diberikan.';
         _isGettingLocation = false;
       });
     }
@@ -201,7 +201,7 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error: $e'),
+            content: Text(pesanServer(e, 'Terjadi kesalahan. Silakan coba lagi.')),
             backgroundColor: Colors.red,
           ),
         );

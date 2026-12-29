@@ -2,13 +2,18 @@ import 'package:dio/dio.dart';
 import '../config/api_config.dart';
 import 'token_storage.dart';
 
-/// Alasan dari server bila ada, misalnya batas laporan atau foto yang ditolak.
+const tidakTerhubung =
+    'Tidak bisa terhubung ke server LaporIn. Periksa koneksi internet Anda. Bila internet lancar, server sedang tidak aktif: coba lagi nanti.';
+
+/// Alasan dari server bila ada. Bila tidak, sebabnya: tidak terhubung atau server bermasalah.
 String pesanServer(Object e, String cadangan) {
-  if (e is DioException) {
-    final data = e.response?.data;
-    if (data is Map && data['error'] != null) return data['error'].toString();
-  }
-  return cadangan;
+  if (e is! DioException) return cadangan;
+  final jawaban = e.response;
+  if (jawaban == null) return tidakTerhubung;
+  final data = jawaban.data;
+  if (data is Map && data['error'] != null) return data['error'].toString();
+  if (jawaban.statusCode == 413) return 'Kiriman terlalu besar. Pilih foto yang lebih kecil lalu coba lagi.';
+  return 'Server LaporIn sedang bermasalah (kode ${jawaban.statusCode}). Coba lagi nanti.';
 }
 
 /// Mengambil token dari header Authorization milik request yang ditolak.

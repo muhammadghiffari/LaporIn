@@ -37,7 +37,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
+          SnackBar(content: Text(pesanServer(e, 'Terjadi kesalahan. Silakan coba lagi.'))),
         );
       }
     }
@@ -396,7 +396,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Error: $e'),
+              content: Text(pesanServer(e, 'Terjadi kesalahan. Silakan coba lagi.')),
               backgroundColor: Colors.red,
             ),
           );
@@ -472,7 +472,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
               Icon(Icons.error_outline, color: Colors.grey[600], size: 48),
               const SizedBox(height: 8),
               Text(
-                'Error: ${e.toString()}',
+                pesanServer(e, 'Terjadi kesalahan. Silakan coba lagi.'),
                 style: TextStyle(color: Colors.grey[600], fontSize: 12),
                 textAlign: TextAlign.center,
               ),

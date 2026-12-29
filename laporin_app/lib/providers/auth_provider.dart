@@ -265,11 +265,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (_sessionGeneration == generationAwal) {
         state = state.copyWith(
           isLoading: false,
-          error: e.toString().contains('403')
-              ? 'Akun Anda belum diverifikasi oleh pengurus RT/RW.'
-              : e.toString().contains('401')
-                  ? 'Email atau password salah.'
-                  : 'Terjadi kesalahan. Silakan coba lagi.',
+          error: pesanServer(e, 'Terjadi kesalahan. Silakan coba lagi.'),
         );
       }
       return false;
@@ -286,9 +282,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: e.toString().contains('409')
-            ? 'Email sudah terdaftar.'
-            : 'Terjadi kesalahan. Silakan coba lagi.',
+        error: pesanServer(e, 'Terjadi kesalahan. Silakan coba lagi.'),
       );
       return false;
     }
