@@ -131,7 +131,7 @@ test('warga setuju, mendaftar, masuk dengan wajah, orang lain ditolak, lalu meng
 
   // Teks lengkap terbaca sebelum kamera diminta, dan "Tidak sekarang" membiarkannya mati.
   await expect(kartu(page).getByRole('listitem')).toHaveCount(5);
-  for (const awal of ['Yang disimpan:', 'Untuk apa:', 'Berapa lama:', 'Cara menghapus:', 'Batasnya:']) {
+  for (const awal of ['Yang disimpan:', 'Untuk apa:', 'Masa berlaku:', 'Cara menghapus:', 'Batasnya:']) {
     await expect(kartu(page).getByRole('listitem').filter({ hasText: awal })).toBeVisible();
   }
   const aktifkan = page.getByRole('button', { name: 'Aktifkan masuk dengan wajah' });
