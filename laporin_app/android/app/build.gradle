@@ -22,6 +22,38 @@ if (flutterVersionName == null) {
     flutterVersionName = '1.0'
 }
 
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+def releaseSigningError = null
+def releaseStoreFile = null
+
+if (keystorePropertiesFile.exists()) {
+    try {
+        keystorePropertiesFile.withInputStream { stream ->
+            keystoreProperties.load(stream)
+        }
+    } catch (Exception ignored) {
+        releaseSigningError = "Rilis Android diblokir: android/key.properties tidak dapat dibaca."
+    }
+} else {
+    releaseSigningError = "Rilis Android diblokir: android/key.properties tidak ditemukan. Isi storeFile, storePassword, keyAlias, dan keyPassword."
+}
+
+if (releaseSigningError == null) {
+    def requiredKeys = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
+    def missingKeys = requiredKeys.findAll { !keystoreProperties.getProperty(it)?.trim() }
+    if (!missingKeys.isEmpty()) {
+        releaseSigningError = "Rilis Android diblokir: android/key.properties belum mengisi ${missingKeys.join(', ')}."
+    } else {
+        def candidate = file(keystoreProperties.getProperty('storeFile').trim())
+        if (!candidate.exists()) {
+            releaseSigningError = "Rilis Android diblokir: berkas keystore yang ditunjuk storeFile tidak ditemukan."
+        } else {
+            releaseStoreFile = candidate
+        }
+    }
+}
+
 android {
     namespace "com.example.laporin"
     compileSdkVersion 36
@@ -48,9 +80,22 @@ android {
         versionName flutterVersionName
     }
 
+    signingConfigs {
+        if (releaseSigningError == null) {
+            release {
+                keyAlias keystoreProperties.getProperty('keyAlias').trim()
+                keyPassword keystoreProperties.getProperty('keyPassword').trim()
+                storeFile releaseStoreFile
+                storePassword keystoreProperties.getProperty('storePassword').trim()
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            if (releaseSigningError == null) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
@@ -60,4 +105,11 @@ flutter {
 }
 
 dependencies {}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    if (releaseSigningError != null &&
+            taskGraph.allTasks.any { task -> task.name.toLowerCase().contains('release') }) {
+        throw new GradleException(releaseSigningError)
+    }
+}
 

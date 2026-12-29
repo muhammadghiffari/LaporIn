@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
+import 'token_storage.dart';
 
 /// Alasan dari server bila ada, misalnya batas laporan atau foto yang ditolak.
 String pesanServer(Object e, String cadangan) {
@@ -11,12 +11,20 @@ String pesanServer(Object e, String cadangan) {
   return cadangan;
 }
 
+/// Mengambil token dari header Authorization milik request yang ditolak.
+String? tokenDariHeader(String? authorization) {
+  const prefix = 'Bearer ';
+  if (authorization == null || !authorization.startsWith(prefix)) return null;
+  final token = authorization.substring(prefix.length);
+  return token.isEmpty ? null : token;
+}
+
 class ApiService {
   late Dio _dio;
   static final ApiService _instance = ApiService._internal();
 
-  /// Dipanggil saat server menolak token yang sedang dipakai.
-  Future<void> Function()? onSessionEnded;
+  /// Dipanggil dengan token dari request yang ditolak server (401).
+  Future<void> Function(String tokenDitolak)? onSessionEnded;
   
   factory ApiService() => _instance;
   
@@ -33,8 +41,12 @@ class ApiService {
     // Add token interceptor
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
-        final prefs = await SharedPreferences.getInstance();
-        final token = prefs.getString('token');
+        String? token;
+        try {
+          token = await TokenStorage.instance.readToken();
+        } catch (_) {
+          token = null;
+        }
         if (token != null) {
           options.headers['Authorization'] = 'Bearer $token';
         }
@@ -42,12 +54,17 @@ class ApiService {
       },
       onError: (error, handler) async {
         if (error.response?.statusCode == 401) {
-          // Bukan untuk masuk yang gagal (tanpa token) atau jawaban untuk token lama
-          final prefs = await SharedPreferences.getInstance();
-          final token = prefs.getString('token');
-          if (token != null &&
-              error.requestOptions.headers['Authorization'] == 'Bearer $token') {
-            await onSessionEnded?.call();
+          // Hanya request bertoken yang bisa mengakhiri sesi; perbandingan
+          // dengan token aktif dilakukan atomik oleh handler sesi.
+          final ditolak = tokenDariHeader(
+            error.requestOptions.headers['Authorization']?.toString(),
+          );
+          if (ditolak != null) {
+            try {
+              await onSessionEnded?.call(ditolak);
+            } catch (_) {
+              // Kegagalan penyimpanan tidak boleh menutupi error asli dari server.
+            }
           }
         }
         return handler.next(error);
@@ -164,14 +181,10 @@ class ApiService {
   }
 
   Future<Response> changePassword(String currentPassword, String newPassword) async {
-    final response = await _dio.patch(ApiConfig.changePassword, data: {
+    return await _dio.patch(ApiConfig.changePassword, data: {
       'currentPassword': currentPassword,
       'newPassword': newPassword,
     });
-    // Token lama berakhir bersama password lama
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('token', response.data['token']);
-    return response;
   }
 }
 
