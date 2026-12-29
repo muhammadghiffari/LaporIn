@@ -1,4 +1,4 @@
-package com.example.laporin
+package id.laporin.app
 
 import io.flutter.embedding.android.FlutterActivity
 

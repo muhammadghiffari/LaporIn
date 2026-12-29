@@ -55,7 +55,7 @@ if (releaseSigningError == null) {
 }
 
 android {
-    namespace "com.example.laporin"
+    namespace "id.laporin.app"
     compileSdkVersion 36
     ndkVersion flutter.ndkVersion
 
@@ -73,7 +73,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.example.laporin"
+        applicationId "id.laporin.app"
         minSdkVersion flutter.minSdkVersion  // Android 5.0+
         targetSdkVersion 36
         versionCode flutterVersionCode.toInteger()
