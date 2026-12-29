@@ -251,7 +251,7 @@ router.post('/login', batasiPercobaan, async (req, res) => {
     }
     const user = await cariAkun(email);
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({ error: 'Email atau password salah.' });
     }
     if (belumDiverifikasi(user)) {
       return res.status(403).json({
@@ -286,7 +286,7 @@ router.get('/me', authenticate, async (req, res) => {
     });
     
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: 'Akun tidak ditemukan.' });
     }
     
     res.json({
@@ -427,7 +427,7 @@ router.delete('/users/:id', authenticate, async (req, res) => {
     if (ADMIN.includes(target.role)) return res.status(403).json({ error: 'Akun admin tidak dapat dihapus' });
     // Aturan yang sama dengan membuat akun: hanya peran di bawahnya, di wilayahnya sendiri.
     if (!canCreateRole(req.user.role, target.role) || !validateRtRwBoundary(req.user.role, req.user.rtRw, target.rtRw).valid) {
-      return res.status(403).json({ error: 'Insufficient permissions' });
+      return res.status(403).json({ error: 'Anda tidak punya izin untuk tindakan ini.' });
     }
     // Peran dan wilayah yang sudah diperiksa ikut syarat hapus: akun yang berubah bersamaan tidak ikut terhapus.
     await prisma.user.delete({ where: { id: target.id, role: target.role, rtRw: target.rtRw } });
@@ -451,7 +451,7 @@ router.get('/users', authenticate, async (req, res) => {
     // Hanya role tertentu yang bisa akses
     const allowedRoles = ['admin', 'admin_sistem', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris'];
     if (!allowedRoles.includes(roleUser)) {
-      return res.status(403).json({ error: 'Insufficient permissions' });
+      return res.status(403).json({ error: 'Anda tidak punya izin untuk tindakan ini.' });
     }
     
     // Get user RT/RW untuk filter

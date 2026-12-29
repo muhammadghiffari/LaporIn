@@ -24,7 +24,7 @@ const muatLaporan = async (req, res, next) => {
     const laporan = Number.isInteger(id) && await prisma.report.findUnique({
       where: { id }, include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
     });
-    if (!laporan) return res.status(404).json({ error: 'Report not found' });
+    if (!laporan) return res.status(404).json({ error: 'Laporan tidak ditemukan.' });
     if (!canViewReport(req.user, laporan)) return res.status(403).json({ error: 'Anda tidak memiliki akses ke laporan ini' });
     req.laporan = laporan;
     next();

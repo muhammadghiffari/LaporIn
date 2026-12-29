@@ -45,9 +45,9 @@ const batasiLaporan = [batasiAkun(20), batasiAkun(50, { windowMs: SEHARI, messag
 const authenticate = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];
-    if (!token) return res.status(401).json({ error: 'No token provided' });
+    if (!token) return res.status(401).json({ error: 'Sesi Anda berakhir. Silakan masuk lagi.' });
     const user = await userFromToken(token);
-    if (!user) return res.status(401).json({ error: 'Invalid token' });
+    if (!user) return res.status(401).json({ error: 'Sesi Anda berakhir. Silakan masuk lagi.' });
     if (belumDiverifikasi(user)) {
       return res.status(403).json({ error: 'Akun Anda belum diverifikasi oleh Admin RT/RW.', requiresVerification: true });
     }
@@ -61,7 +61,7 @@ const authenticate = async (req, res, next) => {
 const requireRole = (roles) => {
   return (req, res, next) => {
     if (!roles.includes(req.user.role)) {
-      return res.status(403).json({ error: 'Insufficient permissions' });
+      return res.status(403).json({ error: 'Anda tidak punya izin untuk tindakan ini.' });
     }
     next();
   };

@@ -165,7 +165,7 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
       }
     });
     if (!user) {
-      return res.status(401).json({ error: 'User not found' });
+      return res.status(401).json({ error: 'Akun tidak ditemukan.' });
     }
    
     // Transform ke format yang diharapkan
