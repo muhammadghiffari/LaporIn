@@ -11,6 +11,7 @@ export function pesanError(error: unknown, cadangan: string): string {
   if (!error.response) return TIDAK_TERHUBUNG;
   const pesan = error.response.data?.error;
   if (typeof pesan === 'string') return pesan;
+  if (error.response.status === 413) return 'Kiriman terlalu besar. Pilih foto yang lebih kecil lalu coba lagi.';
   return `Server LaporIn sedang bermasalah (kode ${error.response.status}). Isian Anda bukan penyebabnya. Coba lagi nanti.`;
 }
 

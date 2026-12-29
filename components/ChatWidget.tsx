@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { kecilkanFoto } from '@/lib/foto';
 import api, { pesanError } from '@/lib/api';
 import { MessageCircle, Sparkles, X, Send, Maximize2, Minimize2, Bot, Zap, CheckCircle2, XCircle, Image as ImageIcon, Paperclip, Edit2, Save, MapPin, Tag, AlertTriangle, FileImage, Clock3 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -18,22 +19,6 @@ const createMessage = (msg: Omit<Msg, 'timestamp'> & { timestamp?: string }): Ms
 const untukServer = (messages: Msg[]) => messages.map(({ role, content, imageUrl }, i) => ({
   role, content, imageUrl: i >= messages.length - 3 ? imageUrl : undefined,
 }));
-
-const SISI_FOTO = 1600;
-/** Foto dari kamera ponsel bisa 5 MB, padahal ukuran ini cukup untuk melihat masalahnya. */
-async function kecilkanFoto(file: File): Promise<string> {
-  const foto = await createImageBitmap(file);
-  const skala = Math.min(1, SISI_FOTO / Math.max(foto.width, foto.height));
-  const kanvas = document.createElement('canvas');
-  kanvas.width = Math.round(foto.width * skala);
-  kanvas.height = Math.round(foto.height * skala);
-  const kuas = kanvas.getContext('2d')!;
-  kuas.fillStyle = '#fff'; // JPEG tidak punya bagian tembus pandang
-  kuas.fillRect(0, 0, kanvas.width, kanvas.height);
-  kuas.drawImage(foto, 0, 0, kanvas.width, kanvas.height);
-  foto.close();
-  return kanvas.toDataURL('image/jpeg', 0.8);
-}
 
 const isSameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() &&

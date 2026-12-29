@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, memo } from 'react';
 import api, { pesanError } from '@/lib/api';
+import { kecilkanFoto } from '@/lib/foto';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
@@ -135,7 +136,8 @@ function CreateReportForm() {
     setLoading(true);
 
     try {
-      const imageBase64 = imageFile && await new Promise<string>((resolve, reject) => {
+      // Hosting menolak kiriman di atas 4,5 MB. Foto kecil dikirim utuh: server membaca lokasi di dalamnya.
+      const imageBase64 = imageFile && imageFile.size > 3 * 1024 * 1024 ? await kecilkanFoto(imageFile) : imageFile && await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onloadend = () => resolve(reader.result as string);
         reader.onerror = reject;
