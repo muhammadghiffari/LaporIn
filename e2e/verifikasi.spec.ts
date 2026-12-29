@@ -7,14 +7,15 @@ test.afterEach(tanpaGalat);
 test('admin menyetujui pendaftar baru dari dashboard', async ({ page }) => {
   pantau(page);
   const email = 'pendaftar.uji@example.com';
+  const sandi = process.env.E2E_PASSWORD!;
   const daftar = await page.request.post('http://127.0.0.1:3011/api/auth/register', {
-    data: { email, password: process.env.E2E_PASSWORD, name: 'Pendaftar Uji', rt_rw: 'RT001/RW001' },
+    data: { email, password: sandi, name: 'Pendaftar Uji', rt_rw: 'RT001/RW001' },
   });
   expect(daftar.ok()).toBe(true);
 
   await page.goto('/login');
   await page.getByLabel('Email').fill('admin@example.com');
-  await page.getByLabel('Password').fill(process.env.E2E_PASSWORD!);
+  await page.getByLabel('Password').fill(sandi);
   await page.getByRole('button', { name: 'Masuk', exact: true }).click();
   await page.waitForURL('**/dashboard');
 
