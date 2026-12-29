@@ -821,6 +821,8 @@ export default function DashboardPage() {
                 </div>
               )}
             {/* Role-specific panels */}
+              {/* Admin menyetujui warga baru dari mana pun; di database baru hanya ada admin */}
+              {isSuperAdmin && <UserVerificationPanel />}
               {isSuperAdmin ? (
                 <div className="space-y-4">
                   {/* Ringkasan RW untuk Super Admin */}
