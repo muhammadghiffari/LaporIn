@@ -72,7 +72,7 @@ export default function RegisterPage() {
           <Kolom id="email" label="Email">
             <input id="email" type="email" autoComplete="email" required value={data.email} onChange={isi} placeholder="nama@example.com" className={INPUT} />
           </Kolom>
-          <Kolom id="code" label="Kode verifikasi email">
+          <Kolom id="code" label="Kode verifikasi">
             <div className="flex gap-2">
               <input id="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={data.code} onChange={isi} placeholder="6 digit (bila email aktif)" className={INPUT} />
               <button type="button" onClick={handleKirimKode} disabled={mengirimKode} className="shrink-0 px-4 h-[50px] border border-blue-700 text-blue-700 rounded-xl font-semibold hover:bg-blue-50 disabled:opacity-60">
