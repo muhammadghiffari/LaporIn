@@ -184,13 +184,20 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
       messages = [];
     }
    
-    // PENTING: Reset draft jika ini adalah sesi baru (chat baru dimulai)
-    // Sesi baru jika: newSession = true ATAU messages.length <= 1 (hanya initial message)
-    const isNewSession = newSession || messages.length <= 1;
-    if (isNewSession) {
+    // Periksa semua teks warga sebelum memotong konteks untuk model.
+    const pesanRahasia = messages.some((m) => m && m.role !== 'assistant' && detectSensitiveReport(m.content));
+    let draftTertunda = await ambilDraft(idUser);
+    if (newSession === true && draftTertunda) {
       await hapusDraft(idUser);
+      draftTertunda = null;
     }
-    
+    if (pesanRahasia && draftTertunda?.reportData && !draftTertunda.reportData.isSensitive) {
+      const ditandai = { ...draftTertunda.reportData, isSensitive: true };
+      await simpanDraft(idUser, ditandai);
+      draftTertunda.reportData = ditandai;
+    }
+    const adaRahasia = Boolean(draftTertunda?.reportData?.isSensitive) || pesanRahasia;
+
     // Auto-extract lokasi dari GPS jika tersedia
     let gpsLocation = null;
     if (latitude && longitude) {
@@ -228,19 +235,7 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
     const pesanKecil = pesanUserTerakhir.toLowerCase();
     const pesanTeredit = untukModel(pesanUserTerakhir);
     const klasifikasi = klasifikasiBalasanDraf(pesanUserTerakhir);
-    const draftTertunda = await ambilDraft(idUser);
     const hasImageInMessage = messages[messages.length - 1]?.imageUrl || messages[messages.length - 1]?.image_url;
-
-    // Rahasia ditentukan dari semua pesan warga dan tanda draf, sebelum model mana pun dipanggil.
-    const pesanRahasia = messages.some((m) => m.role === 'user' && detectSensitiveReport(m.content));
-    if (draftTertunda?.reportData && (draftTertunda.reportData.isSensitive || pesanRahasia)) {
-      if (!draftTertunda.reportData.isSensitive) {
-        const ditandai = { ...draftTertunda.reportData, isSensitive: true };
-        await simpanDraft(idUser, ditandai);
-        draftTertunda.reportData = ditandai;
-      }
-    }
-    const adaRahasia = Boolean(draftTertunda?.reportData?.isSensitive) || pesanRahasia;
 
     // PENTING: Cek apakah ada draft yang menunggu foto (pendingPhoto)
     const draftPendingPhoto = draftTertunda && draftTertunda.reportData?.pendingPhoto;
@@ -2305,69 +2300,10 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}
    
     return res.json(responseData);
   } catch (e) {
-    // Jangan gagal total: balas fallback 200 agar UI tetap jalan
-    console.error('❌ Chat route error:', e.message);
-   
-    // Coba sekali lagi dengan AI jika masih bisa
-    if (groq && req.body?.messages) {
-      try {
-        const lastMessage = req.body.messages[req.body.messages.length - 1]?.content;
-        const teks = typeof lastMessage === 'string' ? lastMessage.slice(0, 4000) : '';
-        const { name } = (await prisma.user.findUnique({ where: { id: req.user.userId }, select: { name: true } })) ?? {};
-        const simplePrompt = [
-          {
-            role: 'system',
-            content: `Kamu adalah Asisten LaporIn untuk platform pelaporan RT/RW. Jawab dalam Bahasa Indonesia dengan singkat dan jelas. Role: ${req.user?.role || 'warga'}.`
-          },
-          { role: 'user', content: redactPII(teks).replaceAll(name || '[nama]', '[nama]') }
-        ];
-       
-        const emergencyResponse = await groq.chat.completions.create({
-          ...MODEL_GROQ,
-          messages: simplePrompt,
-          temperature: 0.7,
-          max_tokens: 1400,
-        });
-       
-        const emergencyReply = emergencyResponse.choices?.[0]?.message?.content || '';
-        if (emergencyReply) {
-         
-          // Cek apakah ada draft yang sudah dibuat sebelumnya
-          const draftEmergency = await ambilDraft(req.user?.userId || idUser);
-          const responseData = { reply: emergencyReply };
-         
-          // SELALU sertakan reportData jika ada draft
-          if (draftEmergency && draftEmergency.reportData) {
-            responseData.reportData = draftEmergency.reportData;
-            responseData.previewMode = true;
-            responseData.awaitingConfirmation = true;
-          }
-         
-          return res.json(responseData);
-        }
-      } catch (emergencyError) {
-        console.error('❌ Emergency AI also failed:', emergencyError.message);
-      }
-    }
-   
-    // Fallback terakhir dengan pesan yang lebih informatif
-   
-    // Catat percakapan error
-    try {
-      await prisma.chatbotConversation.create({
-        data: {
-          userId: req.user?.userId || null,
-          userRole: req.user?.role || 'unknown',
-          messages: untukLog(req.body?.messages),
-          detectedIntent: 'ERROR',
-          aiModelUsed: 'error-fallback',
-          responseTimeMs: Date.now() - waktuMulai
-        }
-      });
-    } catch (errorLog) {
-      // Ignore logging errors
-    }
-   
+    // Jika pemeriksaan kerahasiaan gagal, jangan teruskan isi percakapan.
+    console.error('❌ Chat route error:', e.code ?? e.name);
+    if (res.headersSent) return;
+
     res.json({ reply: MODEL_MATI, modelMati: true });
   }
 });
