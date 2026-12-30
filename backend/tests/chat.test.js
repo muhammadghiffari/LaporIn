@@ -222,6 +222,7 @@ test('satu pesan tidak mereset draf rahasia tanpa newSession yang eksplisit', as
 
 test.each([
   ['pertanyaan pengiriman', 'Kirim?', 'user', /belum yakin/i],
+  ['dua instruksi yang bertentangan', 'kirim atau batal', 'user', /belum yakin/i],
   ['pembatalan yang dinegasikan', 'Jangan batal', 'user', /belum dikirim/i],
   ['kata kirim dari asisten', 'kirim', 'assistant', /balas "kirim"/i],
   ['koreksi isi disertai pengiriman yang ambigu', 'Mungkin kirim, tapi tolong buatkan laporan lampu mati di Gang Melati Contoh', 'user', /belum yakin/i],
