@@ -2,12 +2,17 @@ const express = require('express');
 const router = express.Router();
 const { redactPII } = require('../utils/redactPII');
 const { authenticate, batasiAkun, SEHARI } = require('../middleware/auth');
+const { simpanan } = require('../utils/batasDatabase');
 const MODEL_GROQ = require('../utils/groqModel');
 router.use(authenticate);
 /** Keduanya memanggil model AI yang jatahnya dipakai bersama semua warga. */
-const batasiAI = [batasiAkun(60), batasiAkun(300, {
-  windowMs: SEHARI, message: { error: 'Batas chat hari ini sudah tercapai. Anda tetap bisa mengirim laporan lewat formulir.' },
-})];
+const batasiAI = [
+  batasiAkun(60, { store: simpanan('ai-15m') }),
+  batasiAkun(300, {
+    windowMs: SEHARI, store: simpanan('ai-hari'),
+    message: { error: 'Batas chat hari ini sudah tercapai. Anda tetap bisa mengirim laporan lewat formulir.' },
+  }),
+];
 
 // Groq AI untuk NLP yang lebih canggih
 let groq = null;

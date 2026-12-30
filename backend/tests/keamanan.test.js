@@ -340,6 +340,25 @@ describe('batas login password per email', () => {
   }, 60000);
 });
 
+describe('batas per akun disimpan di database', () => {
+  const awalan = async () => (await prisma.rateLimit.findMany()).map((b) => b.key.split(':')[0]);
+
+  test('laporan, AI, dan cari alamat memakai simpanan database dengan nama sendiri-sendiri', async () => {
+    const u = await buatUser();
+    await prisma.rateLimit.deleteMany();
+    await kirim(u, '/reports', {});
+    expect(await awalan()).toEqual(expect.arrayContaining(['laporan-15m', 'laporan-hari']));
+
+    await prisma.rateLimit.deleteMany();
+    await kirim(u, '/nlp/intent', { text: 'halo' });
+    expect(await awalan()).toEqual(expect.arrayContaining(['ai-15m', 'ai-hari']));
+
+    await prisma.rateLimit.deleteMany();
+    expect((await kirim(u, '/reports/reverse-geocode', {})).status).toBe(400);
+    expect(await awalan()).toEqual(expect.arrayContaining(['alamat']));
+  });
+});
+
 describe('email tidak bisa ditebak dari jawaban', () => {
   test('login email yang tidak ada tetap membandingkan hash palsu', async () => {
     const bcrypt = require('bcryptjs');
