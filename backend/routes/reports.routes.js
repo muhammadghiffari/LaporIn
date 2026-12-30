@@ -1,6 +1,6 @@
 const express = require('express');
 const prisma = require('../database/prisma');
-const { authenticate, requireRole, batasiAkun, batasiLaporan } = require('../middleware/auth');
+const { authenticate, requireRole, batasiAkun, batasiLaporan, belumDiverifikasi } = require('../middleware/auth');
 const { simpanan } = require('../utils/batasDatabase');
 const { requirePermission } = require('../middleware/permissions');
 const { PERMISSIONS, hasPermission } = require('../utils/permissions');
@@ -27,7 +27,7 @@ const jawabGalat = (res, error) => {
   return res.status(400).json({ error: 'Permintaan tidak bisa diproses' });
 };
 
-/** Memuat laporan ke req.laporan, atau menjawab 404/403. Dipasang di semua rute /:id. Foto bukti tidak ikut dimuat. */
+/** Memuat laporan ke req.laporan, atau menjawab 404/403. Dipakai oleh rute yang tidak membaca snapshot sendiri. Foto bukti tidak ikut dimuat. */
 const muatLaporan = async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -1389,55 +1389,92 @@ router.get('/stats/rw-summary', authenticate, async (req, res) => {
   }
 });
 
+// Izin, isi laporan, dan revisi dibaca dari keadaan database yang sama.
+async function bacaSnapshotLaporan(req, baca) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) throw new LaporanDitolak('Laporan tidak ditemukan.', 404);
+
+  return prisma.$transaction(async (tx) => {
+    const laporan = await tx.report.findUnique({
+      where: { id }, omit: { completionPhoto: true },
+      include: { user: { select: { name: true, rtRw: true } } },
+    });
+    if (!laporan) throw new LaporanDitolak('Laporan tidak ditemukan.', 404);
+    const akun = await tx.user.findUnique({
+      where: { id: req.user.userId }, select: { role: true, rtRw: true, isVerified: true },
+    });
+    if (!akun) throw new LaporanDitolak('Sesi Anda berakhir. Silakan masuk lagi.', 401);
+    if (belumDiverifikasi(akun)) {
+      throw new LaporanDitolak('Akun Anda belum diverifikasi oleh Admin RT/RW.', 403, { requiresVerification: true });
+    }
+    const pengguna = { ...akun, userId: req.user.userId };
+    if (!canViewReport(pengguna, laporan)) throw new LaporanDitolak('Anda tidak memiliki akses ke laporan ini', 403);
+
+    return baca(tx, laporan, pengguna);
+  }, { isolationLevel: 'RepeatableRead' });
+}
+
 // Ambil satu laporan berdasarkan ID
-router.get('/:id', authenticate, muatLaporan, async (req, res) => {
+router.get('/:id', authenticate, async (req, res, next) => {
   try {
-    const { laporan } = req;
+    const detail = await bacaSnapshotLaporan(req, async (tx, laporan, pengguna) => {
+      const riwayatStatus = await tx.reportStatusHistory.findMany({
+        where: { reportId: laporan.id },
+        include: { updater: { select: { name: true } } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      const jumlahFoto = await tx.report.count({ where: { id: laporan.id, completionPhoto: { not: null } } });
 
-    // Ambil riwayat status
-    const riwayatStatus = await prisma.reportStatusHistory.findMany({
-      where: { reportId: laporan.id },
-      include: {
-        updater: {
-          select: {
-            name: true
-          }
-        }
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+      return {
+        ...formatLaporan(laporan),
+        image_url: laporan.imageUrl,
+        revision: riwayatStatus.reduce((tertinggi, { id }) => Math.max(tertinggi, id), 0),
+        allowed_actions: allowedActions(pengguna, laporan),
+        has_completion_photo: jumlahFoto > 0,
+        history: riwayatStatus.map(riwayat => ({
+          id: riwayat.id,
+          report_id: riwayat.reportId,
+          status: riwayat.status,
+          action: riwayat.action,
+          notes: riwayat.notes,
+          updated_by: riwayat.updatedBy,
+          blockchain_tx_hash: riwayat.blockchainTxHash,
+          created_at: riwayat.createdAt,
+          updated_by_name: riwayat.updater.name,
+        })),
+      };
     });
-    const foto = await prisma.report.findUnique({ where: { id: laporan.id }, select: { completionPhoto: true } });
-
-    res.json({
-      ...formatLaporan(laporan),
-      image_url: laporan.imageUrl,
-      revision: riwayatStatus.at(-1)?.id ?? 0,
-      allowed_actions: allowedActions(req.user, laporan),
-      has_completion_photo: !!foto?.completionPhoto,
-      history: riwayatStatus.map(riwayat => ({
-        id: riwayat.id,
-        report_id: riwayat.reportId,
-        status: riwayat.status,
-        action: riwayat.action,
-        notes: riwayat.notes,
-        updated_by: riwayat.updatedBy,
-        blockchain_tx_hash: riwayat.blockchainTxHash,
-        created_at: riwayat.createdAt,
-        updated_by_name: riwayat.updater.name
-      }))
-    });
+    res.json(detail);
   } catch (error) {
-    res.status(400).json({ error: error instanceof LaporanDitolak ? error.message : 'Permintaan tidak bisa diproses' });
+    if (error instanceof LaporanDitolak) return jawabGalat(res, error);
+    next(error);
   }
 });
 
 // Foto bukti terakhir; hanya untuk yang boleh melihat laporan ini
-router.get('/:id/completion-photo', authenticate, muatLaporan, async (req, res, next) => {
+router.get('/:id/completion-photo', authenticate, async (req, res, next) => {
   try {
-    const foto = await prisma.report.findUnique({ where: { id: req.laporan.id }, select: { completionPhoto: true } });
-    if (!foto?.completionPhoto) return res.status(404).json({ error: 'Belum ada foto bukti' });
-    res.json({ photo: foto.completionPhoto });
+    const foto = await bacaSnapshotLaporan(req, async (tx, laporan) => {
+      const diminta = req.query.revision;
+      if (diminta !== undefined && (typeof diminta !== 'string' || !/^\d+$/.test(diminta) || !Number.isSafeInteger(Number(diminta)))) {
+        throw new LaporanDitolak('revision harus berupa id riwayat.');
+      }
+      const terakhir = await tx.reportStatusHistory.findFirst({
+        where: { reportId: laporan.id }, orderBy: { id: 'desc' }, select: { id: true },
+      });
+      const revision = terakhir?.id ?? 0;
+      if (diminta !== undefined && Number(diminta) !== revision) {
+        throw new LaporanDitolak('Laporan sudah berubah, muat ulang.', 409);
+      }
+      const { completionPhoto } = await tx.report.findUnique({
+        where: { id: laporan.id }, select: { completionPhoto: true },
+      });
+      if (!completionPhoto) throw new LaporanDitolak('Belum ada foto bukti', 404);
+      return { photo: completionPhoto, revision };
+    });
+    res.json(foto);
   } catch (error) {
+    if (error instanceof LaporanDitolak) return jawabGalat(res, error);
     next(error);
   }
 });
