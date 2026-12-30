@@ -11,7 +11,12 @@ async function ambilDraft(userId) {
 async function simpanDraft(userId, reportData, umur = UMUR_DRAF) {
   // Draf bisa memuat foto, jadi yang ditinggalkan warga tidak boleh menumpuk.
   await prisma.chatDraft.deleteMany({ where: { expiresAt: { lte: new Date() } } });
-  const isi = { data: reportData, expiresAt: new Date(Date.now() + umur) };
+  // Sekali draf ditandai rahasia, revisi isi tidak menurunkannya diam-diam.
+  const lama = await prisma.chatDraft.findUnique({ where: { userId } });
+  const data = lama?.data?.isSensitive && reportData && typeof reportData === 'object'
+    ? { ...reportData, isSensitive: true }
+    : reportData;
+  const isi = { data, expiresAt: new Date(Date.now() + umur) };
   await prisma.chatDraft.upsert({ where: { userId }, create: { userId, ...isi }, update: isi });
 }
 

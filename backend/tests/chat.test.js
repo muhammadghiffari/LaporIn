@@ -158,7 +158,7 @@ test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim la
   const { body } = await request(app).post('/api/chat').set('Authorization', u.auth)
     .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, { role: 'user', content: 'kirim laporan' }] });
   expect(body.reportCreated).toBe(true);
-  expect(groq.state.diterima.filter((b) => b.includes(isi))).toEqual([]);
+  expect(groq.state.diterima).toEqual([]);
 });
 
 describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir', () => {
@@ -314,4 +314,13 @@ describe('batas per akun', () => {
       jam.mockRestore();
     }
   });
+});
+
+
+test('tanda rahasia draf lengket saat isi draf direvisi', async () => {
+  const { ambilDraft, simpanDraft } = require('../services/draftLaporan');
+  const u = await buatUser();
+  await simpanDraft(u.id, { ...DRAF, description: 'cerita rahasia', isSensitive: true });
+  await simpanDraft(u.id, { ...DRAF, title: 'Judul revisi', description: 'isi diubah', isSensitive: false });
+  expect((await ambilDraft(u.id)).reportData).toMatchObject({ title: 'Judul revisi', isSensitive: true });
 });

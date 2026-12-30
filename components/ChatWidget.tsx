@@ -936,6 +936,9 @@ export default function ChatWidget() {
                 Groq AI
               </a>
             </div>
+            <p className="mt-2 text-center text-[11px] leading-relaxed text-gray-500">
+              Chat diproses layanan AI (Groq) sesudah data pribadi disamarkan. Untuk laporan rahasia, pakai formulir dan centang Rahasia.
+            </p>
           </div>
 
           {/* Resize handle dengan design yang lebih jelas */}

@@ -111,15 +111,87 @@ describe('persetujuan dan kerahasiaan di chat', () => {
     expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
   });
 
-  test('cerita rahasia di pesan sebelumnya membuat draf ditandai rahasia', async () => {
+  test('cerita rahasia di pesan sebelumnya tidak memanggil model dan diarahkan ke formulir', async () => {
     const u = await buatUser();
+    groq.state.diterima.length = 0;
     const { body } = await kirim(u, '/chat', { messages: [
       { role: 'user', content: 'ada kekerasan di rumah tetangga, lampu jalan di gang melati contoh juga mati' },
       { role: 'assistant', content: 'Baik, ada lagi?' },
       { role: 'user', content: PESAN },
     ] });
-    expect(body.reportData.isSensitive).toBe(true);
+    expect(groq.state.diterima).toEqual([]);
+    expect(body.reportData).toBeUndefined();
+    expect(body.reply).toMatch(/formulir/i);
+    expect(body.reply).toMatch(/Rahasia/);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  test('pesan rahasia menandai draf yang ada tanpa meneruskan cerita ke model', async () => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF_UJI);
+    groq.state.diterima.length = 0;
+    const { body } = await chat(u, 'tolong jangan sebarkan ini, ada masalah keluarga');
+    expect(groq.state.diterima).toEqual([]);
     expect((await ambilDraft(u.id)).reportData.isSensitive).toBe(true);
+    expect(body.reportData).toMatchObject({ ...DRAF_UJI, isSensitive: true });
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  test('draf rahasia: cerita tidak menjadi permintaan model walaupun riwayat memuat balasan asisten', async () => {
+    const u = await buatUser();
+    const isi = 'Tetangga saya mengalami masalah di rumahnya';
+    await simpanDraft(u.id, { ...DRAF_UJI, description: isi, isSensitive: true });
+    groq.state.diterima.length = 0;
+    const { body } = await kirim(u, '/chat', { messages: [
+      { role: 'user', content: 'halo' },
+      { role: 'assistant', content: `Ini draf: ${isi}` },
+      { role: 'user', content: 'apa lagi?' },
+    ] });
+    expect(groq.state.diterima).toEqual([]);
+    expect(body.reply).toMatch(/formulir/i);
+    expect((await ambilDraft(u.id)).reportData.isSensitive).toBe(true);
+  });
+
+  test.each(['kirim', 'ya kirim', 'kirim aja', 'lanjut', 'oke kirim sekarang', 'iya', 'ya', 'gas', 'kirim laporannya'])(
+    'persetujuan "%s" mengirim draf sekali tanpa memanggil model', async (kata) => {
+      const u = await buatUser();
+      await simpanDraft(u.id, DRAF_UJI);
+      groq.state.diterima.length = 0;
+      const { body } = await chat(u, kata);
+      expect(body.reportCreated).toBe(true);
+      expect(await prisma.report.count({ where: { userId: u.id } })).toBe(1);
+      expect(await ambilDraft(u.id)).toBeFalsy();
+    },
+  );
+
+  test.each(['jangan kirim', 'jangan kirim laporan', 'belum', 'tidak', 'nggak jadi', 'tunggu dulu', 'jangan dulu'])(
+    'penolakan "%s" menyimpan nol laporan dan mempertahankan draf', async (kata) => {
+      const u = await buatUser();
+      await simpanDraft(u.id, DRAF_UJI);
+      const { body } = await chat(u, kata);
+      expect(body.reportCreated).toBeUndefined();
+      expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+      expect((await ambilDraft(u.id)).reportData).toMatchObject(DRAF_UJI);
+    },
+  );
+
+  test('"jangan lupa kirim ya" dianggap ambigu: tidak mengirim dan meminta konfirmasi', async () => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF_UJI);
+    const { body } = await chat(u, 'jangan lupa kirim ya');
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+    expect(body.reportCreated).toBeUndefined();
+    expect(body.reply).toMatch(/belum yakin|konfirmasi|"kirim"/i);
+    expect(await ambilDraft(u.id)).toBeTruthy();
+  });
+
+  test('"batal" eksplisit membuang draf tanpa mengirim', async () => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF_UJI);
+    const { body } = await chat(u, 'batal');
+    expect(body.reply).toMatch(/dibatalkan/i);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+    expect(await ambilDraft(u.id)).toBeFalsy();
   });
 
   test('nama pengguna tidak ikut ke model penebak maksud', async () => {
