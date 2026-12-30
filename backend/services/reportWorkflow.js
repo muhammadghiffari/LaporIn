@@ -98,7 +98,7 @@ async function kunciAkunLaporan(tx, actorId, reportId) {
 
 /**
  * Menjalankan satu aksi alur. `revision` = id riwayat terakhir yang dilihat klien (kecuali adaptor lama).
- * Foto diproses SEBELUM transaksi, sesudah pemeriksaan kasar (peran + aksi work_done) lulus.
+ * Foto diproses SEBELUM transaksi, sesudah pemeriksaan awal peran dan wilayah lulus.
  */
 async function jalankanAksi({ actorId, reportId, action, notes, photo, revision, tanpaRevisi = false }) {
   if (!AKSI_SAH.includes(action)) throw galat('Aksi tidak dikenal');
@@ -109,8 +109,13 @@ async function jalankanAksi({ actorId, reportId, action, notes, photo, revision,
 
   let fotoBersih = null;
   if (action === 'work_done') {
-    const kasar = await prisma.user.findUnique({ where: { id: actorId }, select: { role: true } });
-    if (!kasar || !aturan.peran.includes(kasar.role)) throw galat('Anda tidak memiliki izin untuk aksi ini', 403);
+    const aktor = await prisma.user.findUnique({ where: { id: actorId }, select: { role: true, rtRw: true } });
+    if (!aktor || !aturan.peran.includes(aktor.role)) throw galat('Anda tidak memiliki izin untuk aksi ini', 403);
+    const laporan = await prisma.report.findUnique({
+      where: { id: reportId }, select: { escalatedAt: true, user: { select: { rtRw: true } } },
+    });
+    if (!laporan) throw galat('Laporan tidak ditemukan.', 404);
+    if (!bolehBertindak(aktor, laporan)) throw galat('Anda tidak memiliki akses ke laporan ini', 403);
     if (typeof photo !== 'string' || !photo) throw galat('Foto bukti wajib dilampirkan');
     try {
       fotoBersih = await cleanPhoto(photo);

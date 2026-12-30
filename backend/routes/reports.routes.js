@@ -19,6 +19,7 @@ const router = express.Router();
 const LAPORAN_MAKS = 1000; // per permintaan; halaman web meminta sisanya sendiri (semuaLaporan di lib/api.ts)
 const batasiAlamat = batasiAkun(30, { store: simpanan('alamat') });
 const batasiVerifikasi = batasiAkun(30, { store: simpanan('verifikasi') });
+const batasiAksi = batasiAkun(60, { store: simpanan('aksi') });
 const jawabGalat = (res, error) => {
   if (error instanceof LaporanDitolak) {
     const rincian = Object.keys(error.rincian ?? {}).length ? error.rincian : {};
@@ -1510,7 +1511,7 @@ const siarkanPerubahan = async (req, laporan, payload) => {
 };
 
 // Aksi alur laporan, sekaligus adaptor bentuk lama {status} (R6)
-router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_UPDATE_STATUS), muatLaporan, async (req, res) => {
+router.patch('/:id/status', authenticate, batasiAksi, requirePermission(PERMISSIONS.REPORT_UPDATE_STATUS), muatLaporan, async (req, res) => {
   try {
     const body = req.body ?? {};
     const { action, status, notes, photo, revision } = body;
@@ -1540,7 +1541,7 @@ router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_U
 });
 
 // Diteruskan ke RW; status tidak berubah
-router.post('/:id/escalate', authenticate, requirePermission(PERMISSIONS.REPORT_ESCALATE), muatLaporan, async (req, res) => {
+router.post('/:id/escalate', authenticate, batasiAksi, requirePermission(PERMISSIONS.REPORT_ESCALATE), muatLaporan, async (req, res) => {
   try {
     const { notes, revision } = req.body ?? {};
     const hasil = await jalankanAksi({
