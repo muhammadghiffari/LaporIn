@@ -117,9 +117,10 @@ API (`backend/.env`, contoh di [backend/.env.example](backend/.env.example)):
 | `JWT_SECRET`, `LEDGER_SECRET` | ya | token sesi dan catatan anti-ubah; minimal 32 karakter |
 | `FACE_SECRET` | tidak | mengaktifkan masuk dengan wajah |
 | `CRON_SECRET` | di Vercel | melindungi pembersihan terjadwal |
-| `GROQ_API_KEY` | tidak | asisten chat; tanpa kunci, warga diarahkan ke formulir |
+| `GROQ_API_KEY` | tidak | asisten chat dan pemeriksaan spam pada laporan biasa; tanpa kunci, warga diarahkan ke formulir |
+| `OPENAI_API_KEY` | tidak | ringkasan dan pengelompokan laporan biasa |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` | tidak | notifikasi email; bila diisi, pendaftaran wajib kode email; server SMTP wajib mendukung TLS |
-| `GOOGLE_MAPS_API_KEY` | tidak | nama tempat dari koordinat; tanpa kunci memakai OpenStreetMap |
+| `GOOGLE_MAPS_API_KEY` | tidak | nama tempat dari koordinat; bila kunci kosong atau tidak ada hasil, memakai Nominatim |
 | `FRONTEND_URL` | tidak | tautan di email |
 | `TRUST_PROXY` | di hosting | `1` di belakang proxy |
 
@@ -150,8 +151,8 @@ Web dan API berjalan sebagai dua proyek Vercel dengan database Neon. Setiap push
 - Kata sandi disimpan sebagai hash bcrypt. Mengganti password atau keluar mengakhiri semua sesi akun itu, di semua perangkat.
 - Foto laporan ditulis ulang di server, sehingga lokasi GPS dan data kamera di dalamnya terbuang.
 - **Masuk dengan wajah** mati sampai warga setuju. Yang disimpan hanya 128 angka terenkripsi, bukan foto. Data berlaku 12 bulan dan bisa dihapus kapan saja. Fitur ini **tidak menghentikan semua penipuan**: foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos.
-- Bila `GROQ_API_KEY` diisi, teks chat serta judul dan deskripsi laporan biasa dikirim ke Groq setelah nama akun, email, nomor telepon, dan alamat bernomor disamarkan. Penyamaran memakai pola, jadi tidak sempurna. Laporan yang ditandai rahasia di formulir tidak dikirim.
-- Peta memuat gambar dari server OpenStreetMap, dan pencarian tempat mengirim kata kunci ke [Nominatim](https://nominatim.org). Nama tempat dari koordinat memakai Google Maps bila `GOOGLE_MAPS_API_KEY` diisi, atau OpenStreetMap bila tidak. Layanan gratis OpenStreetMap punya [batas pemakaian](https://operations.osmfoundation.org/policies/tiles/); pakai penyedia lain bila pengunjungnya banyak.
+- Bila `GROQ_API_KEY` diisi, teks chat bisa dikirim ke Groq setelah pola email, nomor telepon, alamat bernomor, dan kecocokan nama akun disamarkan. Judul dan deskripsi laporan biasa juga bisa dikirim ke Groq untuk pemeriksaan spam atau ke OpenAI untuk merangkum dan mengelompokkan laporan bila `OPENAI_API_KEY` diisi. Untuk teks laporan, fungsi penyamaran mencakup pola email, nomor telepon, dan alamat bernomor. Penyamaran ini bisa melewatkan data pribadi. Laporan yang ditandai rahasia di formulir tidak dikirim ke model AI.
+- Browser memuat gambar peta langsung dari OpenStreetMap dan mengirim kata kunci pencarian tempat ke [Nominatim](https://nominatim.org). Aplikasi Android mengirim koordinat GPS yang tersedia ke server saat chat dan saat memakai lokasi saat ini di formulir laporan. Untuk mencari nama tempat, server mengirim koordinat ke Google Maps bila `GOOGLE_MAPS_API_KEY` diisi, lalu memakai Nominatim bila kunci kosong atau Google Maps tidak memberi hasil. Layanan gratis OpenStreetMap punya [batas pemakaian](https://operations.osmfoundation.org/policies/tiles/); pakai penyedia lain bila pengunjungnya banyak.
 
 Rincian dan cara melaporkan celah: [SECURITY.md](SECURITY.md).
 

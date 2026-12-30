@@ -19,7 +19,7 @@ Yang didukung hanya cabang `main`.
 - Mengganti password mengakhiri semua sesi lama akun itu, juga yang dimulai dengan wajah.
 - Keluar mematikan semua token akun itu di server, di semua perangkat. Bila server tidak terjangkau saat keluar, token hanya dihapus dari perangkat.
 - Akun `pengurus`, yang boleh mengubah status laporan, hanya dibuat oleh admin RW dan admin.
-- Akun warga baru tidak bisa dipakai sebelum diverifikasi pengurus.
+- Akun warga baru tidak bisa dipakai sebelum diverifikasi pengurus. Warga yang ingin menghapus akun harus menghubungi pengurus RT/RW yang berwenang.
 - Akun admin tidak bisa dihapus atau diturunkan lewat aplikasi, dan email admin lain tidak bisa diubah.
 - Bila layanan email dikonfigurasi (`EMAIL_HOST`, `EMAIL_USER`, `EMAIL_PASS`), pendaftaran wajib menyertakan kode 6 digit yang dikirim ke email dan kode hanya bisa dipakai sekali. Tanpa konfigurasi email, pendaftaran tetap jalan tanpa kode dan akun menunggu verifikasi pengurus.
 - Jawaban pendaftaran dan kirim kode sama untuk email terdaftar maupun tidak; login tetap membandingkan hash bcrypt tiruan bila akun tidak ada.
