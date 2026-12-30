@@ -1511,16 +1511,23 @@ const siarkanPerubahan = async (req, laporan, payload) => {
 // Aksi alur laporan, sekaligus adaptor bentuk lama {status} (R6)
 router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_UPDATE_STATUS), muatLaporan, async (req, res) => {
   try {
-    const { action, status, notes, photo, revision } = req.body ?? {};
+    const body = req.body ?? {};
+    const { action, status, notes, photo, revision } = body;
+    const aksiBaru = Object.hasOwn(body, 'action');
+    if (aksiBaru && Object.hasOwn(body, 'status')) {
+      return res.status(400).json({ error: 'Kirim action atau status, jangan keduanya.' });
+    }
     let aksi = action;
-    let tanpaRevisi = false;
-    if (!aksi) {
-      if (status === 'in_progress') { aksi = 'accept'; tanpaRevisi = true; }
-      else if (status === 'rejected') { aksi = 'reject'; tanpaRevisi = true; }
+    if (!aksiBaru) {
+      if (Object.hasOwn(body, 'revision')) {
+        return res.status(400).json({ error: 'revision hanya untuk permintaan dengan action.' });
+      }
+      if (status === 'in_progress') aksi = 'accept';
+      else if (status === 'rejected') aksi = 'reject';
       else return res.status(400).json({ error: 'Muat ulang halaman; pakai tombol baru' });
     }
     const hasil = await jalankanAksi({
-      actorId: req.user.userId, reportId: req.laporan.id, action: aksi, notes, photo, revision, tanpaRevisi,
+      actorId: req.user.userId, reportId: req.laporan.id, action: aksi, notes, photo, revision, tanpaRevisi: !aksiBaru,
     });
     kirimEmailStatus(hasil.laporan, hasil.oldStatus);
     const reportData = { ...formatLaporan(hasil.laporan), revision: hasil.revision };
