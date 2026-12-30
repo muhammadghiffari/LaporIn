@@ -7,6 +7,7 @@
 Warga melaporkan masalah lingkungan ke pengurus RT/RW, pengurus menindaklanjuti, dan setiap perubahan tercatat.
 
 [![CI](https://github.com/muhammadghiffari/LaporIn/actions/workflows/ci.yml/badge.svg)](https://github.com/muhammadghiffari/LaporIn/actions/workflows/ci.yml)
+[![Lisensi MIT](https://img.shields.io/badge/lisensi-MIT-green)](LICENSE)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
 ![Express](https://img.shields.io/badge/Express-4-000000?logo=express)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Prisma-4169E1?logo=postgresql&logoColor=white)
@@ -183,10 +184,15 @@ Baca [CONTRIBUTING.md](CONTRIBUTING.md). Singkatnya: buat cabang, tulis test leb
 Tim Weladalah, IT FAIR XIV 2025.
 
 - **Abhi Surya Nugroho**: sebagian besar kode
-- **Muhammad Ghiffari**: ide, rancangan produk, dan rancangan sistem
+- **Muhammad Ghiffari**: ide, rancangan produk dan sistem, serta pematangan setelah hackathon:
+  - penguatan keamanan (akun, hak akses, data wajah, sesi Android)
+  - masuk dengan wajah berbasis persetujuan
+  - test otomatis dan CI
+  - deployment produksi (web, API, database) dan rilis APK
+  - dokumentasi
 - **Dyandra**: front end dan desain UI/UX
 - **Faris**: perumusan masalah dan solusi
 
 ## Lisensi
 
-Belum ada lisensi, jadi semua hak dipegang pembuatnya. Hubungi tim sebelum memakai ulang kode ini.
+[MIT](LICENSE).

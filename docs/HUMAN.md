@@ -19,4 +19,4 @@ Hanya hal yang tidak bisa dikerjakan dari kode. Daftar lama ada di [archive/HUMA
 ## Sebelum repo dibuka untuk umum
 
 - [ ] Minta GitHub Support menghapus ref pull request lama, lalu jalankan garbage collection.
-- [ ] Sepakati lisensi dengan Abhi, lalu tambahkan berkas `LICENSE`.
+- [ ] Pastikan Abhi setuju dengan lisensi MIT di [LICENSE](../LICENSE).
