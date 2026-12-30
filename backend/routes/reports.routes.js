@@ -17,6 +17,7 @@ const diLatar = require('../utils/diLatar');
 
 const router = express.Router();
 const LAPORAN_MAKS = 1000; // per permintaan; halaman web meminta sisanya sendiri (semuaLaporan di lib/api.ts)
+const STATUS_LAPORAN = new Set(['pending', 'in_progress', 'awaiting_verification', 'resolved', 'completed', 'rejected', 'cancelled']);
 const batasiAlamat = batasiAkun(30, { store: simpanan('alamat') });
 const batasiVerifikasi = batasiAkun(30, { store: simpanan('verifikasi') });
 const batasiAksi = batasiAkun(60, { store: simpanan('aksi') });
@@ -110,24 +111,24 @@ router.get('/', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Parameter offset harus berupa angka positif' });
     }
     
-    // Filter status
-    if (status) {
-      kondisiWhere.status = status;
+    if (status !== undefined) {
+      const daftarStatus = Array.isArray(status) ? status : [status];
+      if (!daftarStatus.length || daftarStatus.some((nilai) => !STATUS_LAPORAN.has(nilai))) {
+        return res.status(400).json({ error: 'Parameter status tidak sah.' });
+      }
+      kondisiWhere.status = Array.isArray(status) ? { in: daftarStatus } : status;
     }
     if (escalated === '1' || escalated === 'true') {
       kondisiWhere.escalatedAt = { not: null };
     }
-    
-    // Filter kategori
-    if (category) {
-      kondisiWhere.category = category;
+
+    for (const [nama, nilai] of Object.entries({ category, urgency })) {
+      if (nilai !== undefined && typeof nilai !== 'string') {
+        return res.status(400).json({ error: `Parameter ${nama} harus berupa teks.` });
+      }
+      if (nilai) kondisiWhere[nama] = nilai;
     }
-    
-    // Filter urgensi
-    if (urgency) {
-      kondisiWhere.urgency = urgency;
-    }
-    
+
     // Filter pencarian
     if (search) {
       kondisiDan.push({
