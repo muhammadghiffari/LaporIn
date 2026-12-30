@@ -281,6 +281,21 @@ describe('status akhir dan klien lama', () => {
     await expect(aksi(ketua, batalReport.id, 'accept')).rejects.toMatchObject({ status: 400 });
   });
 
+  test.each([
+    { action: '', status: 'in_progress' },
+    { action: null, status: 'in_progress' },
+    { action: 'accept', status: 'in_progress', pakaiRevisi: true },
+    { status: 'in_progress', pakaiRevisi: true },
+  ])('menolak bentuk status ambigu: %j', async ({ pakaiRevisi, ...body }) => {
+    const warga = await buatUser({ rtRw: RT1 });
+    const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
+    const laporan = await lapor(warga);
+    if (pakaiRevisi) body.revision = await revisi(laporan.id);
+    const hasil = await api(ketua).patch(`/reports/${laporan.id}/status`, body);
+    expect(hasil.status).toBe(400);
+    expect(await prisma.report.findUnique({ where: { id: laporan.id } })).toMatchObject({ status: 'pending' });
+  });
+
   test('bentuk lama {status} hanya menerima in_progress dan rejected lewat aturan yang sama', async () => {
     const warga = await buatUser({ rtRw: RT1 });
     const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
