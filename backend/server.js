@@ -44,6 +44,7 @@ app.use('/api/auth/face', express.json({ limit: '1610kb' }), (err, req, res, nex
 });
 // Foto dikirim sebagai base64 (maksimal 5 MB, lihat photoService). Hanya dua alamat ini yang menerimanya, dan baru sesudah masuk.
 app.post(['/api/reports', '/api/chat'], authenticate, express.json({ limit: '10mb' }));
+app.patch('/api/reports/:id/status', authenticate, express.json({ limit: '10mb' })); // foto bukti selesai
 app.use(express.json({ limit: '100kb' }));
 
 // Socket hanya untuk akun aktif. Perubahan laporan dikirim lewat emitReport (services/reportAccess.js),

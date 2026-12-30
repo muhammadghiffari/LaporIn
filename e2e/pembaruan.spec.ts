@@ -27,7 +27,7 @@ test('tanpa koneksi realtime, status laporan tetap diperbarui sendiri', async ({
   await expect(page.getByRole('heading', { name: 'Uji pembaruan status' })).toBeVisible();
   const diproses = page.getByText('Sedang diproses').filter({ visible: true });
   await expect(diproses).toHaveCount(0);
-  const ubah = await page.request.patch(`${api}/reports/${id}/status`, { headers: await masuk('pengurus1'), data: { status: 'in_progress' } });
+  const ubah = await page.request.patch(`${api}/reports/${id}/status`, { headers: await masuk('ketua1'), data: { status: 'in_progress' } });
   expect(ubah.ok()).toBe(true);
   await expect(diproses.first()).toBeVisible({ timeout: 25_000 });
 });

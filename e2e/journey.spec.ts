@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Page, type APIRequestContext } from '@playwright/test';
 import { pantau, tanpaGalat } from './galat';
+
+const API = 'http://127.0.0.1:3011/api';
+const SANDI = process.env.E2E_PASSWORD!;
 
 const PESAN = 'tolong buatkan laporan lampu jalan mati di gang melati contoh';
 const JUDUL = 'Lampu Jalan Mati di Gang Melati Contoh'; // jawaban tetap model tiruan
@@ -8,6 +11,13 @@ const JUDUL = 'Lampu Jalan Mati di Gang Melati Contoh'; // jawaban tetap model t
 const model = (keadaan: 'mati' | 'hidup') => fetch(`http://127.0.0.1:3012/${keadaan}`);
 test.beforeEach(() => model('hidup'));
 test.afterEach(tanpaGalat);
+
+/** Login lewat API, kembalikan header Authorization. */
+async function masukApi(request: APIRequestContext, akun: string) {
+  const r = await request.post(`${API}/auth/login`, { data: { email: `${akun}@example.com`, password: SANDI } });
+  expect(r.ok()).toBe(true);
+  return { Authorization: `Bearer ${(await r.json()).token}` };
+}
 
 async function masuk(browser: Browser, akun: string): Promise<Page> {
   const page = pantau(await (await browser.newContext()).newPage());
@@ -117,7 +127,6 @@ test('ponsel 390 px dan papan ketik: masuk dan melapor tanpa tetikus, tidak ada 
   }
 });
 
-const API = 'http://127.0.0.1:3011/api';
 const tokenDi = (page: Page) => page.evaluate(() => localStorage.getItem('token')!);
 
 test('chat dengan empat foto besar tetap berjalan, dan pesan batas dari server terlihat', async ({ browser }) => {
@@ -216,13 +225,55 @@ test('daftar laporan mengambil halaman berikutnya sampai semua laporan ada', asy
   }
 });
 
-test('tombol ubah status di dashboard hanya untuk peran yang boleh memakainya', async ({ browser }) => {
+test('antrean hanya punya tautan Buka; tombol aksi ada di detail sesuai peran', async ({ browser, request }) => {
+  // Buat laporan baru untuk test ini
+  const headers = await masukApi(request, 'warga1');
+  const r = await request.post(`${API}/reports`, {
+    headers,
+    data: {
+      title: 'Test antrean tombol',
+      description: 'Test tombol aksi di antrean vs detail',
+      location: 'Gang Test',
+      category: 'infrastruktur',
+      urgency: 'low',
+    },
+  });
+  const { id } = await r.json();
+
+  // Pengurus: di antrean (dashboard/laporan) hanya link "Buka", tidak ada tombol status
   const pengurus = await masuk(browser, 'pengurus1');
-  await expect(pengurus.getByLabel('Mulai Proses').first()).toBeVisible();
+  for (const alamat of ['/dashboard', '/laporan']) {
+    await pengurus.goto(alamat);
+    await expect(pengurus.getByRole('link', { name: 'Buka', exact: true }).first()).toBeVisible();
+    await expect(pengurus.getByLabel('Mulai Proses')).toHaveCount(0);
+    await expect(pengurus.getByLabel('Tandai Selesai')).toHaveCount(0);
+  }
+  // Di detail: pengurus melihat "Sudah dikerjakan" saat status in_progress
+  // (laporan baru status pending, jadi belum muncul; terima dulu lewat ketua)
   const ketua = await masuk(browser, 'ketua1');
-  // Keterangan ini baru tampil sesudah daftarnya dimuat, jadi hitungan nol di bawah tidak terlalu cepat.
-  await expect(ketua.getByText('Hanya pengurus RT yang dapat mengubah status laporan')).toBeVisible();
-  await expect(ketua.getByLabel('Mulai Proses')).toHaveCount(0);
+  await ketua.goto(`/reports/${id}`);
+  await ketua.getByRole('button', { name: 'Terima', exact: true }).click();
+  await expect(ketua.getByText('Sedang Diproses', { exact: true })).toBeVisible();
+
+  await pengurus.goto(`/reports/${id}`);
+  await expect(pengurus.getByRole('button', { name: 'Sudah dikerjakan', exact: true })).toBeVisible();
+  // Pengurus TIDAK melihat "Terima" dan "Sudah beres"
+  await expect(pengurus.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
+  await expect(pengurus.getByRole('button', { name: 'Sudah beres', exact: true })).toHaveCount(0);
+
+  // Ketua: di antrean hanya link "Buka"
+  for (const alamat of ['/dashboard', '/laporan']) {
+    await ketua.goto(alamat);
+    await expect(ketua.getByRole('link', { name: 'Buka', exact: true }).first()).toBeVisible();
+    await expect(ketua.getByLabel('Mulai Proses')).toHaveCount(0);
+    await expect(ketua.getByLabel('Tandai Selesai')).toHaveCount(0);
+  }
+  // Di detail: ketua melihat "Terima" (status pending) dan "Teruskan ke RW"
+  await ketua.goto(`/reports/${id}`);
+  await expect(ketua.getByRole('button', { name: 'Terima', exact: true })).toBeVisible(); // sudah diklik tapi cek tetap
+  await expect(ketua.getByRole('button', { name: 'Teruskan ke RW', exact: true })).toBeVisible();
+  await expect(ketua.getByRole('button', { name: 'Sudah dikerjakan', exact: true })).toHaveCount(0);
+  await expect(ketua.getByRole('button', { name: 'Sudah beres', exact: true })).toHaveCount(0);
 });
 
 test('draf rahasia dari chat tetap rahasia di formulir dan sesudah diedit', async ({ browser }) => {

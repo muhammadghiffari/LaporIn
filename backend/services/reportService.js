@@ -1,6 +1,6 @@
 /** Satu-satunya tempat laporan dibuat dan statusnya diubah: data, riwayat, dan catatan ditulis bersama. */
 const prisma = require('../database/prisma');
-const { appendEntry } = require('./ledgerService');
+const { appendEntry, KUNCI_ANTREAN } = require('./ledgerService');
 const { canUseBlockchain, logReportToBlockchain } = require('./blockchainService');
 const { processReport } = require('./aiService');
 const { runFraudDetection, calculateDistance } = require('./fraudDetectionService');
@@ -54,13 +54,15 @@ async function tolakUlangan(tx, userId, baru) {
 
 async function createReport({ userId, data, sekaliSaja }) {
   const { report, entry } = await prisma.$transaction(async (tx) => {
+    // Penulis status juga mengunci antrean sebelum mengunci akun.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${KUNCI_ANTREAN})`;
     if (sekaliSaja) await tolakUlangan(tx, userId, data);
-    const report = await tx.report.create({ data: { ...data, userId, status: 'pending' } });
+    const report = await tx.report.create({ data: { ...data, userId, status: 'pending' }, omit: { completionPhoto: true } });
     await tx.reportStatusHistory.create({ data: { reportId: report.id, status: 'pending', updatedBy: userId } });
     return { report, entry: await appendEntry(tx, report, userId) };
   });
   titipkanKeJaringanUji(entry, (blockchainTxHash) =>
-    prisma.report.update({ where: { id: report.id }, data: { blockchainTxHash } }));
+    prisma.report.update({ where: { id: report.id }, data: { blockchainTxHash }, omit: { completionPhoto: true } }));
   return report;
 }
 
@@ -72,6 +74,8 @@ const formatLaporan = (laporan) => ({
   category: laporan.category,
   urgency: laporan.urgency,
   status: laporan.status,
+  escalated: laporan.escalatedAt != null,
+  escalated_at: laporan.escalatedAt ?? null,
   location: laporan.location,
   blockchain_tx_hash: laporan.blockchainTxHash,
   ai_summary: laporan.aiSummary,
@@ -211,20 +215,4 @@ async function kirimLaporan(io, userId, { title, description, location, imageUrl
   };
 }
 
-/** `dari`: status yang boleh diubah. Laporan yang dibatalkan sudah selesai. */
-async function changeStatus({ reportId, status, notes, userId, cancellationReason, dari = ['pending', 'in_progress', 'resolved', 'rejected'] }) {
-  const { report, history, entry } = await prisma.$transaction(async (tx) => {
-    const { count } = await tx.report.updateMany({
-      where: { id: reportId, status: { in: dari } }, data: { status, ...(cancellationReason && { cancellationReason }) },
-    });
-    if (!count) throw new LaporanDitolak('Status laporan ini sudah berubah atau tidak bisa diubah lagi');
-    const report = await tx.report.findUnique({ where: { id: reportId } });
-    const history = await tx.reportStatusHistory.create({ data: { reportId, status, notes, updatedBy: userId } });
-    return { report, history, entry: await appendEntry(tx, report, userId, notes) };
-  });
-  titipkanKeJaringanUji(entry, (blockchainTxHash) =>
-    prisma.reportStatusHistory.update({ where: { id: history.id }, data: { blockchainTxHash } }));
-  return report;
-}
-
-module.exports = { LaporanDitolak, formatLaporan, kirimLaporan, createReport, changeStatus };
+module.exports = { LaporanDitolak, formatLaporan, kirimLaporan, createReport };

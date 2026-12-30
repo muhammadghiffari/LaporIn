@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo, useCallback, memo } from 'react';
 import { semuaLaporan } from '@/lib/api';
-import { labelStatus } from '@/lib/status';
+import { labelStatus, colorStatus } from '@/lib/status';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ReportsListSkeleton } from './ReportSkeleton';
@@ -223,13 +223,11 @@ function ReportsList({ filter }: ReportsListProps) {
                   {report.urgency || 'Belum diproses'}
                 </span>
                 <span
-                  className={`px-2 py-1 rounded text-xs ${
-                    report.status === 'resolved'
-                      ? 'bg-green-100 text-green-800'
-                      : report.status === 'in_progress'
-                      ? 'bg-blue-100 text-blue-800'
-                      : 'bg-gray-100 text-gray-800'
-                  }`}
+                  className={`px-2 py-1 rounded text-xs`}
+                  style={{
+                    backgroundColor: colorStatus(report.status).bg,
+                    color: colorStatus(report.status).text,
+                  }}
                 >
                   {labelStatus(report.status)}
                 </span>

@@ -18,7 +18,11 @@ Yang didukung hanya cabang `main`.
 - Password disimpan sebagai hash bcrypt, minimal 8 karakter. Admin pertama minimal 12.
 - Mengganti password mengakhiri semua sesi lama akun itu, juga yang dimulai dengan wajah.
 - Keluar mematikan semua token akun itu di server, di semua perangkat. Bila server tidak terjangkau saat keluar, token hanya dihapus dari perangkat.
-- Akun `pengurus`, yang boleh mengubah status laporan, hanya dibuat oleh admin RW dan admin.
+- Akun `pengurus` dan `ketua_rt` hanya bisa dibuat oleh admin RW di RW-nya atau admin. Akun `sekretaris_rt` dan alias
+  `sekretaris` juga bisa dibuat oleh ketua RT di RT-nya sendiri.
+- Ketua RT, sekretaris, dan pengurus bertindak sesuai perannya di RT pelapor. Admin RW bertindak di RW pelapor setelah
+  laporan diteruskan. `admin` dan `admin_sistem` boleh bertindak tanpa wilayah yang terisi. Untuk pembatalan saat laporan
+  masih menunggu, yang boleh adalah warga pemilik laporan, pengurus di RT pelapor, dan admin.
 - Akun warga baru tidak bisa dipakai sebelum diverifikasi pengurus. Warga yang ingin menghapus akun harus menghubungi pengurus RT/RW yang berwenang.
 - Akun admin tidak bisa dihapus atau diturunkan lewat aplikasi, dan email admin lain tidak bisa diubah.
 - Bila layanan email dikonfigurasi (`EMAIL_HOST`, `EMAIL_USER`, `EMAIL_PASS`), pendaftaran wajib menyertakan kode 6 digit yang dikirim ke email dan kode hanya bisa dipakai sekali. Tanpa konfigurasi email, pendaftaran tetap jalan tanpa kode dan akun menunggu verifikasi pengurus.
@@ -38,7 +42,11 @@ Jatah login wajah per email baru dikurangi setelah tantangan sah dan wajah terba
 
 ## Catatan anti-ubah
 
-Setiap baris menyimpan versi format hash. Versi 1 (baru) ikut mengikat ringkasan AI dan waktu laporan dibuat bila nilainya ada; versi 0 (catatan lama) tetap diperiksa dengan cara lama. Baris berformat baru ditolak bila versi atau isinya diturunkan untuk menutupi perubahan. Pemeriksaan juga mengharuskan jumlah riwayat sama dengan jumlah catatan dan status terakhir sama dengan status laporan.
+Setiap baris menyimpan versi format hash. Versi 0 (catatan lama) tetap diperiksa dengan cara lama; versi 1 (baris biasa) ikut mengikat ringkasan AI dan waktu laporan dibuat bila ada; versi 2 (baris aksi) menambah aksi, hash foto bukti, dan waktu kejadian. Baris berformat baru ditolak bila versi atau isinya diturunkan untuk menutupi perubahan. Pemeriksaan juga mengharuskan jumlah riwayat sama dengan jumlah catatan, status terakhir sama dengan status laporan, waktu eskalasi sama persis dengan baris `escalate` (paling banyak satu), dan `completion_photo` cocok dengan hash baris `work_done` terakhir.
+
+## Foto bukti selesai
+
+Foto bukti disimpan di `reports.completion_photo` dan hanya dikirim lewat `GET /reports/:id/completion-photo` kepada orang yang boleh melihat laporan itu (404 bila belum ada). Kolom itu tidak pernah ikut di daftar, peta, feed, statistik, chat, socket, maupun mutasi. Hanya pengurus/admin yang bisa mengunggahnya untuk aksi `work_done`; foto dibersihkan lebih dulu (GPS dan metadata kamera dibuang), maksimal 3 MiB sesudah dibersihkan, dan hash-nya tercatat di riwayat dan catatan anti-ubah. Aksi dengan `action` dan eskalasi wajib membawa `revision` dari detail. Adaptor lama `{status}` dan endpoint pembatalan tidak mewajibkannya. Transaksi memakai kunci antrean yang sama sehingga dua verifikasi dengan revisi yang sama hanya menghasilkan satu keputusan.
 
 ## Data wajah
 

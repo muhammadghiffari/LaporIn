@@ -12,9 +12,11 @@ const TABEL = isi.split('\n').filter((b) => /^\| (GET|POST|PUT|PATCH|DELETE) \//
 const PUBLIK = ['POST /auth/register', 'POST /auth/login', 'POST /auth/send-verification-code', 'POST /auth/verify-code',
   'POST /auth/face/login/start', 'POST /auth/face/login'];
 
+const FOTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const ISI = {
   'POST /auth/users': () => ({ email: `baru${Date.now()}${Math.random()}@example.com`, password: 'uji-coba-123', name: 'Baru', role: 'warga', rt_rw: 'RT001/RW001' }),
   'PATCH /reports/:id/status': () => ({ status: 'in_progress' }),
+  'POST /reports/:id/escalate': () => ({ notes: 'Perlu bantuan RW', revision: 0 }),
   'POST /auth/warga/:userId/verify': () => ({ approved: true }),
 };
 
@@ -25,13 +27,22 @@ afterAll(() => prisma.$disconnect());
 async function panggil(endpoint, role, milikSendiri) {
   const [cara, alamat] = endpoint.split(' ');
   let url = alamat;
+  let body = ISI[endpoint]?.();
   if (url.includes('/users/:id')) url = url.replace(':id', (await buatUser()).id);
   if (url.includes(':userId')) url = url.replace(':userId', (await buatUser({ isVerified: false })).id);
-  if (url.includes(':id')) url = url.replace(':id', (await buatLaporan(milikSendiri ? pengguna[role] : await buatUser())).id);
+  if (url.includes(':id')) {
+    const data = {};
+    // Fixture aksi yang sah per peran untuk alur baru.
+    if (endpoint === 'PATCH /reports/:id/status' && role === 'pengurus') data.status = 'in_progress';
+    if (endpoint === 'PATCH /reports/:id/status' && role === 'admin_rw') data.escalatedAt = new Date();
+    const laporan = await buatLaporan(milikSendiri ? pengguna[role] : await buatUser(), data);
+    url = url.replace(':id', laporan.id);
+    if (endpoint === 'PATCH /reports/:id/status' && role === 'pengurus') body = { action: 'work_done', photo: FOTO, revision: 0 };
+  }
   if (url.endsWith('/by-rt')) url += '?rwFilter=RW001';
   // Keluar mematikan tokennya, jadi dipanggil dengan akun sendiri.
   const { auth } = endpoint === 'POST /auth/logout' ? await buatUser({ role }) : pengguna[role];
-  return (await request(app)[cara.toLowerCase()](`/api${url}`).set('Authorization', auth).send(ISI[endpoint]?.())).status;
+  return (await request(app)[cara.toLowerCase()](`/api${url}`).set('Authorization', auth).send(body)).status;
 }
 
 test('semua endpoint tertulis di tabel', () => {

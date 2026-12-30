@@ -14,7 +14,9 @@ Boleh memakai endpoint tidak berarti melihat semua isinya. Aturan isinya ada di 
 | GET /reports/realtime-feed | ya | ya | ya | ya | ya | ya | Laporan terbaru |
 | GET /reports/:id | ya | ya | ya | ya | ya | ya | Satu laporan |
 | GET /reports/:id/verify | ya | ya | ya | ya | ya | ya | Periksa catatan anti-ubah |
-| PATCH /reports/:id/status | - | ya | - | - | - | ya | Ubah status |
+| PATCH /reports/:id/status | - | ya | ya | ya | ya | ya | Jalankan aksi alur laporan (atau bentuk lama `{status}`) |
+| POST /reports/:id/escalate | - | - | ya | ya | - | ya | Teruskan laporan ke RW |
+| GET /reports/:id/completion-photo | ya | ya | ya | ya | ya | ya | Foto bukti selesai terakhir (404 bila belum ada) |
 | POST /reports/:id/cancel | sendiri | ya | - | - | - | ya | Batalkan laporan yang masih menunggu |
 | POST /reports/reverse-geocode | ya | ya | ya | ya | ya | ya | Nama tempat dari koordinat |
 | POST /reports/admin/rt-rw/set-location | - | - | - | ya | ya | ya | Batas wilayah RT/RW |
@@ -65,7 +67,8 @@ banyak alamat. Sesudah batas, server menjawab 429.
 
 ## Akun pengurus
 
-Akun `pengurus` boleh mengubah status laporan, jadi hanya admin RW dan admin yang membuat atau menghapusnya. Ketua dan sekretaris RT tidak bisa.
+Akun `pengurus` dan `ketua_rt` dibuat oleh admin RW di RW-nya atau admin. Ketua RT juga boleh membuat akun
+`sekretaris_rt` dan alias `sekretaris` di RT-nya sendiri. Hanya admin RW di RW-nya atau admin yang boleh menghapus akun pengurus.
 
 ## Akun admin
 
@@ -103,6 +106,8 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 | Mengirim laporan, lewat `POST /reports` dan dari chat, dijumlahkan | 20 | 50 |
 | `POST /reports/reverse-geocode` | 30 | - |
 | `GET /reports/:id/verify` | 30 | - |
+| `PATCH /reports/:id/status` dan `POST /reports/:id/escalate`, dijumlahkan | 60 | - |
+| `GET /reports/:id/completion-photo` | 60 | - |
 
 Semua hitungan di tabel ini disimpan di database (tabel `rate_limits`), jadi berlaku sama di semua salinan server.
 `GET /reports` memberi paling banyak 1000 laporan per permintaan; `total` menyebut jumlah semuanya, dan `offset` meminta sisanya.
@@ -111,13 +116,16 @@ Semua hitungan di tabel ini disimpan di database (tabel `rate_limits`), jadi ber
 
 | Masukan | Batas |
 | --- | --- |
-| Badan permintaan | 10 MB untuk `POST /reports` dan `POST /chat` sesudah masuk, lainnya 100 KB (daftar wajah 1,6 MB) |
+| Parser JSON Express | 10 MB untuk `POST /reports`, `POST /chat`, dan `PATCH /reports/:id/status` sesudah masuk. Rute lain 100 KB, dengan pengecualian rute wajah 1610 KB |
+| Badan permintaan di Vercel | 4,5 MB secara bawaan, termasuk Base64 dan seluruh JSON. Untuk unggahan bukti, targetkan badan permintaan di bawah 4 MB |
+| Foto bukti selesai | 3 MiB (3 × 1.024 × 1.024 byte) diukur dari byte gambar bersih, tanpa tambahan ukuran Base64. Server menolak foto bersih yang lebih besar dengan 413 |
 | Deskripsi laporan | 5.000 huruf |
 | Alasan pembatalan | 1.000 huruf |
 | Teks untuk `/nlp/*` | 4.000 huruf |
 | Batas wilayah | 3 sampai 500 titik |
 
 Formulir web dan aplikasi Android membatasi deskripsi laporan 5.000 huruf dan alasan pembatalan 1.000 huruf.
+Vercel dapat menolak permintaan sebelum mencapai parser Express. [Batas badan permintaan Vercel Functions](https://vercel.com/docs/functions/limitations#request-body-size).
 
 ## Mode ketat lokasi dan foto
 
@@ -126,7 +134,9 @@ Bila `LOCATION_STRICT_MODE=true`, laporan wajib membawa koordinat yang sah (angk
 Bila `PHOTO_STRICT_MODE=true`, koordinat yang sah juga wajib ada, dan foto harus memiliki waktu pengambilan yang tidak lebih tua
 dari batas usia serta tidak lebih dari 5 menit di masa depan; foto tanpa waktu pengambilan ditolak 400. Bila kedua mode mati
 (bawaan), pelanggaran hanya menjadi peringatan. Catatan anti-ubah memakai format hash berversi: catatan lama (versi 0) tetap
-lolos pemeriksaan, sedangkan baris baru (versi 1) juga mengikat ringkasan AI dan waktu laporan dibuat.
+lolos pemeriksaan, baris biasa memakai versi 1 (mengikat ringkasan AI dan waktu laporan dibuat), dan baris aksi memakai versi 2
+(menambah aksi, hash foto bukti, dan waktu kejadian). Pemeriksaan juga mencocokkan `escalated_at` dan `completion_photo` dengan
+baris riwayat eskalasi/bukti selesai yang sesuai.
 
 ## Sambungan realtime
 
@@ -137,6 +147,33 @@ batas ini tidak terpakai.
 
 `PUT /auth/users/:id` menjawab 409 bila peran, email, atau RT/RW akun itu berubah sejak dibaca. Formulir web mengirim `role_awal` dan
 `rt_rw_awal`, peran dan RT/RW saat formulir dibuka. Klien yang tidak mengirimnya tetap bisa menyimpan, tetapi hanya perubahan di saat yang sama yang diketahui.
+
+## Alur laporan
+
+Status: `pending` → (terima) → `in_progress` → (selesai dikerjakan + foto) → `awaiting_verification` → (terima hasil) → `resolved`.
+Penolakan berakhir di `rejected`; pembatalan berakhir di `cancelled`. Eskalasi ke RW tidak mengubah status, hanya mengisi
+`escalated_at` dan membuka tindakan admin RW.
+
+| Aksi (`PATCH /reports/:id/status`) | Dari status | Ke status | Pengurus RT | Ketua/Sekretaris RT | Admin RW | Admin |
+| --- | --- | --- | --- | --- | --- | --- |
+| `accept` | `pending` | `in_progress` | - | ya | hanya jika sudah diteruskan | ya |
+| `reject` (wajib catatan) | `pending`, `in_progress` | `rejected` | - | ya | hanya jika sudah diteruskan | ya |
+| `escalate` (`POST /reports/:id/escalate`, wajib catatan) | `pending`, `in_progress` | tetap, sekali saja | - | ya | - | ya |
+| `work_done` (wajib foto bukti) | `in_progress` | `awaiting_verification` | ya | - | - | ya |
+| `verify_done` | `awaiting_verification` | `resolved` | - | ya | hanya jika sudah diteruskan | ya |
+| `verify_not_done` (wajib catatan) | `awaiting_verification` | `in_progress` | - | ya | hanya jika sudah diteruskan | ya |
+
+Aksi dengan `action` dan eskalasi wajib mengirim `revision` dari `GET /reports/:id`. Bila revisi sudah berubah, server menjawab 409
+"Laporan sudah berubah, muat ulang". `admin` dan `admin_sistem` boleh bertindak meskipun akunnya tidak memiliki RT/RW. Eskalasi mengikuti
+RT/RW pelapor saat ini (tidak menyimpan RW tujuan). `GET /reports/:id` mengirim `revision`, `allowed_actions`, `escalated`,
+`escalated_at`, `has_completion_photo`, dan riwayat dengan `action` + `notes` (tanpa `photoHash`). Foto bukti terakhir diambil
+lewat `GET /reports/:id/completion-photo` dan tidak pernah ada di respons daftar, peta, feed, statistik, chat, socket, atau mutasi.
+`POST /reports/:id/cancel` tidak mewajibkan `revision`. Pembatalan hanya boleh saat laporan masih `pending`, oleh warga pemilik
+laporan, pengurus di RT pelapor, atau admin.
+
+Bentuk lama `PATCH /reports/:id/status` dengan `{status}` tidak mewajibkan `revision`. Adaptor menerima `in_progress` dari
+`pending` sebagai `accept` dan `rejected` sebagai `reject`. Nilai `status` lain ditolak 400 "Muat ulang halaman; pakai tombol baru". `GET /reports?escalated=1`
+menyaring laporan yang sudah diteruskan ke RW.
 
 ## Laporan mana yang terlihat
 
