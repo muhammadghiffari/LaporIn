@@ -235,13 +235,34 @@ describe('hak akses dan kebocoran data', () => {
 
 describe('pendaftaran, kode email, dan konfigurasi', () => {
   test('pendaftaran yang berhasil juga dibatasi', async () => {
-    const daftar = (i) => request(app).post('/api/auth/register')
-      .send({ email: `banyak${Date.now()}-${i}@example.com`, password: 'uji-coba-123', name: 'Banyak' });
+    const daftar = async (i) => {
+      const email = `banyak${Date.now()}-${i}@example.com`;
+      await prisma.emailVerificationCode.create({
+        data: { email, code: '123456', type: 'registration', expiresAt: new Date(Date.now() + 600000) },
+      });
+      return (await request(app).post('/api/auth/register')
+        .send({ email, password: 'uji-coba-123', name: 'Banyak', code: '123456' })).status;
+    };
     const status = [];
-    for (let i = 0; i < 31; i += 1) status.push((await daftar(i)).status);
+    for (let i = 0; i < 31; i += 1) status.push(await daftar(i));
     expect(status[0]).toBe(200);
     expect(status[30]).toBe(429);
   }, 60000);
+
+  test('bila email aktif, daftar tanpa kode ditolak dan kode hanya bisa dipakai sekali', async () => {
+    const email = `wajib-kode-${Date.now()}@example.com`;
+    await prisma.emailVerificationCode.create({
+      data: { email, code: '654321', type: 'registration', expiresAt: new Date(Date.now() + 600000) },
+    });
+    const daftar = (isi) => request(app).post('/api/auth/register').set('X-Forwarded-For', ipBaru())
+      .send({ email, password: 'uji-coba-123', name: 'Wajib Kode', ...isi });
+    expect((await daftar({})).status).toBe(400);
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+    expect((await daftar({ code: '654321' })).status).toBe(200);
+    expect(await prisma.user.findUnique({ where: { email } })).not.toBeNull();
+    expect((await daftar({ code: '654321' })).status).toBe(400);
+    expect(await prisma.user.count({ where: { email } })).toBe(1);
+  });
 
   test.each([
     [{ email: 'baru@example.com', type: 'change_email' }],

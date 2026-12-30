@@ -96,6 +96,10 @@ class ApiService {
     return await _dio.post(ApiConfig.register, data: data);
   }
 
+  Future<Response> sendVerificationCode(String email) async {
+    return await _dio.post(ApiConfig.sendVerificationCode, data: {'email': email});
+  }
+
   // Reports
   Future<Response> createReport(Map<String, dynamic> data) async {
     return await _dio.post(ApiConfig.reports, data: data);

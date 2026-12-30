@@ -134,11 +134,14 @@ async function verifyCode(email, code, type = 'registration') {
       return { success: false, error: 'Kode verifikasi tidak valid' };
     }
 
-    // Mark as verified
-    await prisma.emailVerificationCode.update({
-      where: { id: verificationCode.id },
+    // Tandai terpakai hanya bila belum dipakai orang lain; dua permintaan bersamaan tidak boleh sama-sama berhasil.
+    const pakai = await prisma.emailVerificationCode.updateMany({
+      where: { id: verificationCode.id, verified: false },
       data: { verified: true }
     });
+    if (pakai.count !== 1) {
+      return { success: false, error: 'Kode verifikasi tidak valid' };
+    }
 
     console.log(`[Email Verification] Code verified (${type}) - Code ID: ${verificationCode.id}`);
 

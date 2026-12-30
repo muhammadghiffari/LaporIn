@@ -19,12 +19,26 @@ function Kolom({ id, label, children }: { id: string; label: string; children: R
 }
 
 export default function RegisterPage() {
-  const [data, setData] = useState({ name: '', email: '', password: '', ulangi: '', rt_rw: '', jenis_kelamin: '' });
+  const [data, setData] = useState({ name: '', email: '', password: '', ulangi: '', rt_rw: '', jenis_kelamin: '', code: '' });
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
+  const [mengirimKode, setMengirimKode] = useState(false);
   const register = useAuthStore((s) => s.register);
+  const kirimKode = useAuthStore((s) => s.sendVerificationCode);
   const router = useRouter();
   const isi = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setData({ ...data, [e.target.id]: e.target.value });
+
+  const handleKirimKode = async () => {
+    if (!data.email) return setError('Isi email dulu sebelum meminta kode.');
+    setError('');
+    setInfo('');
+    setMengirimKode(true);
+    const hasil = await kirimKode(data.email);
+    setMengirimKode(false);
+    if (!hasil.success) return setError(hasil.error || 'Gagal mengirim kode verifikasi.');
+    setInfo('Kode verifikasi telah dikirim ke email Anda.');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,6 +63,7 @@ export default function RegisterPage() {
         </div>
 
         {error && <p role="alert" className="bg-red-50 border-l-4 border-red-600 text-red-800 px-4 py-3 rounded-lg">{error}</p>}
+        {info && <p role="status" className="bg-green-50 border-l-4 border-green-600 text-green-800 px-4 py-3 rounded-lg">{info}</p>}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <Kolom id="name" label="Nama lengkap">
@@ -56,6 +71,14 @@ export default function RegisterPage() {
           </Kolom>
           <Kolom id="email" label="Email">
             <input id="email" type="email" autoComplete="email" required value={data.email} onChange={isi} placeholder="nama@example.com" className={INPUT} />
+          </Kolom>
+          <Kolom id="code" label="Kode verifikasi email">
+            <div className="flex gap-2">
+              <input id="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={data.code} onChange={isi} placeholder="6 digit (bila email aktif)" className={INPUT} />
+              <button type="button" onClick={handleKirimKode} disabled={mengirimKode} className="shrink-0 px-4 h-[50px] border border-blue-700 text-blue-700 rounded-xl font-semibold hover:bg-blue-50 disabled:opacity-60">
+                {mengirimKode ? 'Mengirim...' : 'Kirim kode'}
+              </button>
+            </div>
           </Kolom>
           <Kolom id="password" label="Password (minimal 8 karakter)">
             <input id="password" type="password" autoComplete="new-password" minLength={8} required value={data.password} onChange={isi} className={INPUT} />

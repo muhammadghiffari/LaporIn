@@ -9,6 +9,8 @@ const { ADMIN, PETUGAS, wilayahWhere } = require('../services/reportAccess');
 const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
 const { akunBeremail, cariAkun } = require('../utils/email');
 const { deretWaktu } = require('../utils/deretWaktu');
+const { isEmailEnabled } = require('../services/emailService');
+const { sendVerificationCode, verifyCode } = require('../services/emailVerificationService');
 
 const router = express.Router();
 const AKUN_BERUBAH = { error: 'Akun ini baru saja diubah orang lain. Tutup formulir ini, lalu buka lagi.' };
@@ -229,7 +231,7 @@ router.post('/users', authenticate, async (req, res) => {
 // Registrasi user baru (tanpa OTP untuk demo)
 router.post('/register', batasiPercobaan, batasiDaftar, async (req, res) => {
   try {
-    const { email, password, name, rt_rw, jenis_kelamin } = req.body;
+    const { email, password, name, rt_rw, jenis_kelamin, code } = req.body;
     if (!email || !password || !name) {
       return res.status(400).json({ error: 'Email, password, dan name wajib diisi' });
     }
@@ -238,6 +240,14 @@ router.post('/register', batasiPercobaan, batasiDaftar, async (req, res) => {
     }
     const rtRw = rt_rw ? rapikanRtRw(rt_rw) : null;
     if (rt_rw && !rtRw) return res.status(400).json(SALAH_RT_RW);
+    // Kode email hanya diwajibkan bila layanan email dikonfigurasi; tanpa itu pendaftaran tetap jalan.
+    if (isEmailEnabled) {
+      if (typeof code !== 'string' || !/^\d{6}$/.test(code)) {
+        return res.status(400).json({ error: 'Kode verifikasi email wajib diisi' });
+      }
+      const cek = await verifyCode(String(email).trim().toLowerCase(), code, 'registration');
+      if (!cek.success) return res.status(400).json({ error: cek.error || 'Kode verifikasi tidak valid' });
+    }
     // Jawaban sama untuk email baru dan yang sudah ada. Password tetap dihitung hash-nya supaya lamanya juga sama.
     const [passwordHash, akun] = await Promise.all([bcrypt.hash(password, 10), akunBeremail(email)]);
     if (akun.length) return res.json({ message: PESAN_DAFTAR });
@@ -897,7 +907,6 @@ router.post('/send-verification-code', batasiKode, batasiKodeAlamat, async (req,
       return res.status(400).json({ error: type === 'change_email' ? 'Email hanya bisa diubah oleh admin.' : 'Jenis kode tidak valid' });
     }
     
-    const { sendVerificationCode } = require('../services/emailVerificationService');
     const result = await sendVerificationCode(alamat, type, null);
     
     if (!result.success) {
@@ -932,7 +941,6 @@ router.post('/verify-code', batasiKode, async (req, res) => {
       return res.status(400).json({ error: 'Kode verifikasi harus 6 digit angka' });
     }
     
-    const { verifyCode } = require('../services/emailVerificationService');
     const result = await verifyCode(email.trim().toLowerCase(), code, type);
     
     if (!result.success) {
