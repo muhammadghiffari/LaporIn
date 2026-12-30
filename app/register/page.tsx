@@ -36,7 +36,12 @@ export default function RegisterPage() {
     setMengirimKode(true);
     const hasil = await kirimKode(data.email);
     setMengirimKode(false);
-    if (!hasil.success) return setError(hasil.error || 'Gagal mengirim kode verifikasi.');
+    if (!hasil.success) {
+      if (hasil.emailDisabled) {
+        return setInfo('Layanan email sedang tidak aktif. Anda tetap bisa mendaftar tanpa kode.');
+      }
+      return setError(hasil.error || 'Gagal mengirim kode verifikasi.');
+    }
     setInfo('Kode verifikasi telah dikirim ke email Anda.');
   };
 

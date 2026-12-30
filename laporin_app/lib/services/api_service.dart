@@ -16,6 +16,13 @@ String pesanServer(Object e, String cadangan) {
   return 'Server LaporIn sedang bermasalah (kode ${jawaban.statusCode}). Coba lagi nanti.';
 }
 
+/// Layanan email mati menurut penanda tetap server (`email_disabled: true`), bukan sekadar gagal kirim.
+bool emailTidakAktif(Object e) {
+  if (e is! DioException) return false;
+  final data = e.response?.data;
+  return data is Map && data['email_disabled'] == true;
+}
+
 /// Mengambil token dari header Authorization milik request yang ditolak.
 String? tokenDariHeader(String? authorization) {
   const prefix = 'Bearer ';

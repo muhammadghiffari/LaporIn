@@ -1,6 +1,16 @@
 const turf = require('@turf/turf');
 const prisma = require('../database/prisma');
 
+const koordinatSah = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
+  && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+
+function angkaKoordinat(nilai) {
+  if (typeof nilai === 'string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(nilai.trim())) {
+    nilai = Number(nilai);
+  }
+  return Number.isFinite(nilai) ? nilai : null;
+}
+
 /**
  * Validate if a report location is within RT/RW boundary
  * Supports both circular (radius) and polygon boundaries
@@ -17,8 +27,6 @@ function validateLocationForRT(reportLat, reportLng, userRtRw, options = {}) {
     toleranceMeters = parseInt(process.env.LOCATION_TOLERANCE_METERS || '50'), // Default 50m tolerance
     strictMode = process.env.LOCATION_STRICT_MODE === 'true' // Default: warning only
   } = options;
-  const koordinatSah = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
-    && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
   if (!koordinatSah(reportLat, reportLng)) {
     return {
       isValid: false,
@@ -30,7 +38,7 @@ function validateLocationForRT(reportLat, reportLng, userRtRw, options = {}) {
   }
 
   // Jika RT/RW belum set boundary, skip validation
-  if (!userRtRw.rtRwLatitude || !userRtRw.rtRwLongitude) {
+  if (userRtRw.rtRwLatitude == null || userRtRw.rtRwLongitude == null) {
     return {
       isValid: true, // Skip validation jika boundary belum di-set
       distance: null,
@@ -58,7 +66,7 @@ function validateLocationForRT(reportLat, reportLng, userRtRw, options = {}) {
   if (userRtRw.rtRwPolygon && Array.isArray(userRtRw.rtRwPolygon) && userRtRw.rtRwPolygon.length >= 3) {
     try {
       // Convert polygon coordinates to GeoJSON format
-      const polygonCoords = userRtRw.rtRwPolygon.map(coord => [coord.lng || coord.longitude, coord.lat || coord.latitude]);
+      const polygonCoords = userRtRw.rtRwPolygon.map(coord => [coord.lng ?? coord.longitude, coord.lat ?? coord.latitude]);
       
       // Close polygon (first point = last point)
       if (polygonCoords[0][0] !== polygonCoords[polygonCoords.length - 1][0] || 
@@ -143,4 +151,4 @@ const batasRt = (rtRw) => prisma.user.findFirst({
   orderBy: { role: 'asc' }, // ketua_rt lebih dulu
 });
 
-module.exports = { validateLocationForRT, batasRt };
+module.exports = { validateLocationForRT, batasRt, angkaKoordinat, koordinatSah };

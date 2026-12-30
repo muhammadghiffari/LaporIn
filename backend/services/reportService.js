@@ -5,7 +5,7 @@ const { canUseBlockchain, logReportToBlockchain } = require('./blockchainService
 const { processReport } = require('./aiService');
 const { runFraudDetection, calculateDistance } = require('./fraudDetectionService');
 const { validatePhotoLocation } = require('./photoValidationService');
-const { validateLocationForRT, batasRt } = require('./locationValidationService');
+const { validateLocationForRT, batasRt, angkaKoordinat, koordinatSah } = require('./locationValidationService');
 const { sendEmailLaporanBaru, sendEmailLocationMismatch } = require('./emailService');
 const { hapusDraft } = require('./draftLaporan');
 const { cleanPhoto } = require('./photoService');
@@ -36,8 +36,6 @@ const rapi = (teks) => (teks ?? '').trim().toLowerCase();
 const adaGps = ({ latitude, longitude }) => latitude != null && longitude != null;
 const lokasiKetat = () => process.env.LOCATION_STRICT_MODE === 'true';
 const fotoKetat = () => process.env.PHOTO_STRICT_MODE === 'true';
-const koordinatSah = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
-  && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 
 /** Hanya ulangan yang sama persis. Yang mirip tetap diterima; runFraudDetection hanya mencatatnya di log pemeriksaan. */
 async function tolakUlangan(tx, userId, baru) {
@@ -157,10 +155,12 @@ async function kirimLaporan(io, userId, { title, description, location, imageUrl
   }
 
   const kosong = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
-  const lat = kosong(latitude) ? null : parseFloat(latitude);
-  const lng = kosong(longitude) ? null : parseFloat(longitude);
+  const ketat = lokasiKetat() || fotoKetat();
+  const bacaKoordinat = ketat ? angkaKoordinat : (nilai) => kosong(nilai) ? null : parseFloat(nilai);
+  const lat = bacaKoordinat(latitude);
+  const lng = bacaKoordinat(longitude);
   // Mode ketat tidak boleh fail-open: tanpa koordinat yang sah, pemeriksaan lokasi/foto tidak bisa dijalankan.
-  if ((lokasiKetat() || fotoKetat()) && !koordinatSah(lat, lng)) {
+  if (ketat && !koordinatSah(lat, lng)) {
     throw new LaporanDitolak('Koordinat lokasi wajib diisi dan harus berupa angka yang sah (latitude -90 sampai 90, longitude -180 sampai 180).');
   }
   const rahasia = String(isSensitive) === 'true';

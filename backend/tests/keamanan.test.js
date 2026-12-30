@@ -111,15 +111,90 @@ describe('persetujuan dan kerahasiaan di chat', () => {
     expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
   });
 
-  test('cerita rahasia di pesan sebelumnya membuat draf ditandai rahasia', async () => {
+  test('cerita rahasia di pesan sebelumnya tidak memanggil model dan diarahkan ke formulir', async () => {
     const u = await buatUser();
+    groq.state.diterima.length = 0;
     const { body } = await kirim(u, '/chat', { messages: [
       { role: 'user', content: 'ada kekerasan di rumah tetangga, lampu jalan di gang melati contoh juga mati' },
       { role: 'assistant', content: 'Baik, ada lagi?' },
       { role: 'user', content: PESAN },
     ] });
-    expect(body.reportData.isSensitive).toBe(true);
+    expect(groq.state.diterima).toEqual([]);
+    expect(body.reportData).toBeUndefined();
+    expect(body.reply).toMatch(/formulir/i);
+    expect(body.reply).toMatch(/Rahasia/);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  test('pesan rahasia menandai draf yang ada tanpa meneruskan cerita ke model', async () => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF_UJI);
+    groq.state.diterima.length = 0;
+    const { body } = await chat(u, 'tolong jangan sebarkan ini, ada masalah keluarga');
+    expect(groq.state.diterima).toEqual([]);
     expect((await ambilDraft(u.id)).reportData.isSensitive).toBe(true);
+    expect(body).toMatchObject({
+      keFormulir: true, drafFormulir: { title: DRAF_UJI.title, description: DRAF_UJI.description, isSensitive: true },
+    });
+    expect(body.reportData).toBeUndefined();
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  test('draf rahasia: cerita tidak menjadi permintaan model walaupun riwayat memuat balasan asisten', async () => {
+    const u = await buatUser();
+    const isi = 'Tetangga saya mengalami masalah di rumahnya';
+    await simpanDraft(u.id, { ...DRAF_UJI, description: isi, isSensitive: true });
+    groq.state.diterima.length = 0;
+    const { body } = await kirim(u, '/chat', { messages: [
+      { role: 'user', content: 'halo' },
+      { role: 'assistant', content: `Ini draf: ${isi}` },
+      { role: 'user', content: 'apa lagi?' },
+    ] });
+    expect(groq.state.diterima).toEqual([]);
+    expect(body.reply).toMatch(/formulir/i);
+    expect((await ambilDraft(u.id)).reportData.isSensitive).toBe(true);
+  });
+
+  test.each(['kirim', 'ya kirim', 'kirim aja', 'lanjut', 'oke kirim sekarang', 'iya', 'ya', 'gas', 'kirim laporannya'])(
+    'persetujuan "%s" mengirim draf sekali tanpa memanggil model', async (kata) => {
+      const u = await buatUser();
+      await simpanDraft(u.id, DRAF_UJI);
+      groq.state.diterima.length = 0;
+      const { body } = await chat(u, kata);
+      expect(body.reportCreated).toBe(true);
+      expect(await prisma.report.count({ where: { userId: u.id } })).toBe(1);
+      expect(await ambilDraft(u.id)).toBeFalsy();
+    },
+  );
+
+  test.each(['jangan kirim', 'jangan kirim laporan', 'belum', 'tidak', 'nggak jadi', 'tunggu dulu', 'jangan dulu'])(
+    'penolakan "%s" menyimpan nol laporan dan mempertahankan draf', async (kata) => {
+      const u = await buatUser();
+      await simpanDraft(u.id, DRAF_UJI);
+      const { body } = await chat(u, kata);
+      expect(body.reportCreated).toBeUndefined();
+      expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+      expect((await ambilDraft(u.id)).reportData).toMatchObject(DRAF_UJI);
+    },
+  );
+
+  test('"jangan lupa kirim ya" dianggap ambigu: tidak mengirim dan meminta konfirmasi', async () => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF_UJI);
+    const { body } = await chat(u, 'jangan lupa kirim ya');
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+    expect(body.reportCreated).toBeUndefined();
+    expect(body.reply).toMatch(/belum yakin|konfirmasi|"kirim"/i);
+    expect(await ambilDraft(u.id)).toBeTruthy();
+  });
+
+  test('"batal" eksplisit membuang draf tanpa mengirim', async () => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF_UJI);
+    const { body } = await chat(u, 'batal');
+    expect(body.reply).toMatch(/dibatalkan/i);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+    expect(await ambilDraft(u.id)).toBeFalsy();
   });
 
   test('nama pengguna tidak ikut ke model penebak maksud', async () => {
@@ -521,5 +596,70 @@ describe('keluar mematikan token di server', () => {
     const sandi = crypto.createHmac('sha256', process.env.JWT_SECRET).update(`sandi:${u.id}:${u.passwordHash}`).digest('base64url');
     const lamaToken = jwt.sign({ userId: u.id, sandi }, process.env.JWT_SECRET, { expiresIn: '7d' });
     expect((await saya(`Bearer ${lamaToken}`)).status).toBe(200);
+  });
+});
+
+describe('jatah kode email tidak bisa dihabiskan orang lain', () => {
+  const jeda = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+  test('pemohon A habis jatah pasangan IP+email; pemohon B dari IP lain tetap mendapat kode yang sama dan kode pemilik tetap sah', async () => {
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    const email = `kuota-pasangan-${Date.now()}@example.com`;
+    const minta = (ip) => request(app).post('/api/auth/send-verification-code').set('X-Forwarded-For', ip).send({ email });
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        jam.mockReturnValue(mulai + i * 61000);
+        expect((await minta('10.88.1.1')).status).toBe(200);
+      }
+      jam.mockReturnValue(mulai + 5 * 61000);
+      const habis = await minta('10.88.1.1');
+      expect([habis.status, habis.body.error]).toEqual([429, expect.stringMatching(/email ini/)]);
+      await jeda(100);
+      const lain = await minta('10.88.1.2');
+      expect(lain.status).toBe(200);
+      const baris = await prisma.emailVerificationCode.findMany({ where: { email, type: 'registration' } });
+      expect(baris).toHaveLength(1);
+      const cek = await request(app).post('/api/auth/verify-code').set('X-Forwarded-For', ipBaru())
+        .send({ email, code: baris[0].code });
+      expect(cek.status).toBe(200);
+    } finally {
+      jam.mockRestore();
+    }
+  });
+
+  test('satu email dibatasi 20 kiriman berhasil sehari walau dari banyak IP', async () => {
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    const email = `kuota-email-${Date.now()}@example.com`;
+    const minta = (ip) => request(app).post('/api/auth/send-verification-code').set('X-Forwarded-For', ip).send({ email });
+    try {
+      for (let i = 0; i < 20; i += 1) {
+        jam.mockReturnValue(mulai + i * 61000);
+        expect((await minta(ipBaru())).status).toBe(200);
+      }
+      jam.mockReturnValue(mulai + 20 * 61000);
+      const habis = await minta(ipBaru());
+      expect([habis.status, habis.body.error]).toEqual([429, expect.stringMatching(/besok/)]);
+    } finally {
+      jam.mockRestore();
+    }
+  }, 60000);
+
+  test('permintaan yang ditolak tidak menghabiskan jatah pasangan', async () => {
+    const email = `kuota-gagal-${Date.now()}@example.com`;
+    const ip = ipBaru();
+    const minta = (isi = {}) => request(app).post('/api/auth/send-verification-code').set('X-Forwarded-For', ip).send({ email, ...isi });
+    for (let i = 0; i < 4; i += 1) expect((await minta({ type: 'change_email' })).status).toBe(400);
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        jam.mockReturnValue(mulai + i * 61000);
+        expect((await minta()).status).toBe(200);
+      }
+    } finally {
+      jam.mockRestore();
+    }
   });
 });

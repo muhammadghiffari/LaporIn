@@ -150,15 +150,145 @@ test('pesan tanpa tempat: lokasi draf memakai RT/RW warga', async () => {
   expect(body.reportData?.location).toBe('RT004/RW779');
 });
 
-test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim lagi ke model', async () => {
+test('draf yang baru terdeteksi rahasia tidak memicu model lain saat penyimpanan gagal', async () => {
   const u = await buatUser();
-  const isi = 'Tetangga saya mengalami masalah di rumahnya';
-  await simpanDraft(u.id, { ...DRAF, description: isi, isSensitive: true });
+  const gagal = jest.spyOn(prisma.chatDraft, 'upsert').mockRejectedValueOnce(new Error('simpan draf gagal'));
+  groq.state.balasanDraf = { ...DRAF, isSensitive: true };
+  groq.state.diterima.length = 0;
+  try {
+    const hasil = await chat(u, `${PESAN}, gang bagian timur`);
+    expect(hasil.body).toMatchObject({ keFormulir: true, drafFormulir: { isSensitive: true } });
+    const isiModel = groq.state.diterima.map((body) => JSON.parse(body).messages.map((m) => m.content).join(' '));
+    expect(isiModel.filter((isi) => isi.includes('struktur data laporan'))).toHaveLength(1);
+    expect(isiModel.every((isi) => isi.includes('struktur data laporan') || isi.includes('INTENTS yang tersedia'))).toBe(true);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  } finally {
+    delete groq.state.balasanDraf;
+    gagal.mockRestore();
+  }
+});
+
+test('galat membaca draf tidak meneruskan percakapan ke fallback Groq', async () => {
+  const u = await buatUser();
+  const baca = jest.spyOn(prisma.chatDraft, 'findFirst').mockRejectedValueOnce(new Error('baca draf gagal'));
+  groq.state.diterima.length = 0;
+  try {
+    const hasil = await request(app).post('/api/chat').set('Authorization', u.auth).send({ messages: [
+      { role: 'assistant', content: 'Silakan jelaskan.' },
+      { role: 'user', content: 'Ini rahasia, ada masalah keluarga.' },
+    ] });
+    expect(hasil.status).toBe(200);
+    expect(hasil.body).toMatchObject({ modelMati: true });
+    expect(groq.state.diterima).toEqual([]);
+  } finally {
+    baca.mockRestore();
+  }
+});
+
+test.each([
+  ['pesan lama', [
+    { role: 'user', content: 'Tolong jaga rahasia cerita ini.' },
+    ...Array.from({ length: 12 }, () => ({ role: 'assistant', content: 'Baik.' })),
+    { role: 'user', content: 'Apa langkah berikutnya?' },
+  ]],
+  ['akhir pesan panjang', [
+    { role: 'user', content: `${'lanjutan cerita '.repeat(300)} Rahasiakan ini, ada masalah keluarga.` },
+  ]],
+])('penanda rahasia di %s diperiksa sebelum pemotongan konteks', async (_, messages) => {
+  const u = await buatUser();
+  groq.state.diterima.length = 0;
+  const hasil = await request(app).post('/api/chat').set('Authorization', u.auth).send({ messages });
+  expect(hasil.status).toBe(200);
+  expect(hasil.body.reply).toMatch(/formulir/i);
+  expect(groq.state.diterima).toEqual([]);
+});
+
+test('satu pesan tidak mereset draf rahasia tanpa newSession yang eksplisit', async () => {
+  const u = await buatUser();
+  await simpanDraft(u.id, { ...DRAF, isSensitive: true });
+  groq.state.diterima.length = 0;
+  const lanjutan = await chat(u, 'Bagaimana lanjutan cerita tadi?');
+  expect(lanjutan.body.reply).toMatch(/formulir/i);
+  expect(groq.state.diterima).toEqual([]);
+  expect((await ambilDraft(u.id)).reportData.isSensitive).toBe(true);
+
+  const baru = await request(app).post('/api/chat').set('Authorization', u.auth).send({
+    newSession: true, messages: [{ role: 'user', content: 'Halo, bagaimana kabar hari ini?' }],
+  });
+  expect(baru.status).toBe(200);
+  expect(groq.state.diterima.length).toBeGreaterThan(0);
+  expect(await ambilDraft(u.id)).toBeFalsy();
+});
+
+test.each([
+  ['pertanyaan pengiriman', 'Kirim?', 'user', /belum yakin/i],
+  ['dua instruksi yang bertentangan', 'kirim atau batal', 'user', /belum yakin/i],
+  ['pembatalan yang dinegasikan', 'Jangan batal', 'user', /belum dikirim/i],
+  ['kata kirim dari asisten', 'kirim', 'assistant', /balas "kirim"/i],
+  ['koreksi isi disertai pengiriman yang ambigu', 'Mungkin kirim, tapi tolong buatkan laporan lampu mati di Gang Melati Contoh', 'user', /belum yakin/i],
+])('%s tidak mengirim atau membuang draf', async (_, content, role, balasan) => {
+  const u = await buatUser();
+  await simpanDraft(u.id, DRAF);
+  groq.state.diterima.length = 0;
+  const hasil = await request(app).post('/api/chat').set('Authorization', u.auth).send({ messages: [
+    { role: 'user', content: 'Halo' },
+    { role: 'assistant', content: 'Silakan tinjau draf.' },
+    { role, content },
+  ] });
+  expect(hasil.body.reply).toMatch(balasan);
+  expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  expect((await ambilDraft(u.id)).reportData).toMatchObject(DRAF);
+  expect(groq.state.diterima).toEqual([]);
+});
+
+test.each(['langsung kirim', 'kirim langsung', 'segera kirim'])(
+  'dengan draf aktif, "%s" mengikuti alur konfirmasi yang sama', async (content) => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF);
+    const hasil = await chat(u, content);
+    expect(hasil.body.reportCreated).toBe(true);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(1);
+  },
+);
+
+test('permintaan langsung kirim tanpa melihat draf tidak membuat laporan', async () => {
+  const u = await buatUser();
+  const hasil = await chat(u, `${PESAN}, langsung kirim`);
+  expect(hasil.body.awaitingConfirmation).toBe(true);
+  expect(hasil.body.reportCreated).toBeUndefined();
+  expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+});
+
+test('perintah singkat tanpa draf ditangani lokal', async () => {
+  const u = await buatUser();
+  groq.state.diterima.length = 0;
+  const hasil = await chat(u, 'langsung kirim');
+  expect(hasil.body.reply).toMatch(/belum ada draf/i);
+  expect(groq.state.diterima).toEqual([]);
+  expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+});
+
+test.each([
+  ['konfirmasi ketik', { role: 'user', content: 'kirim laporan' }, false],
+  ['foto saat menunggu bukti', { role: 'user', content: '[Gambar terlampir]', imageUrl: 'data:image/png;base64,AAAA' }, true],
+])('draf rahasia saat %s hanya diarahkan ke formulir', async (_, pesan, pendingPhoto) => {
+  const u = await buatUser();
+  const description = 'Tetangga saya mengalami masalah di rumahnya';
+  await simpanDraft(u.id, { ...DRAF, description, isSensitive: true, pendingPhoto });
   groq.state.diterima.length = 0;
   const { body } = await request(app).post('/api/chat').set('Authorization', u.auth)
-    .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, { role: 'user', content: 'kirim laporan' }] });
-  expect(body.reportCreated).toBe(true);
-  expect(groq.state.diterima.filter((b) => b.includes(isi))).toEqual([]);
+    .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, pesan] });
+  expect(body).toMatchObject({
+    keFormulir: true,
+    drafFormulir: { title: DRAF.title, description, location: DRAF.location, isSensitive: true },
+    reply: expect.stringMatching(/formulir/i),
+  });
+  expect(body.reportData).toBeUndefined();
+  expect(body.awaitingConfirmation).toBeUndefined();
+  expect(body.reportCreated).toBeUndefined();
+  expect((await ambilDraft(u.id)).reportData).toMatchObject({ isSensitive: true, description });
+  expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  expect(groq.state.diterima).toEqual([]);
 });
 
 describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir', () => {
@@ -314,4 +444,13 @@ describe('batas per akun', () => {
       jam.mockRestore();
     }
   });
+});
+
+
+test('tanda rahasia draf lengket saat isi draf direvisi', async () => {
+  const { ambilDraft, simpanDraft } = require('../services/draftLaporan');
+  const u = await buatUser();
+  await simpanDraft(u.id, { ...DRAF, description: 'cerita rahasia', isSensitive: true });
+  await simpanDraft(u.id, { ...DRAF, title: 'Judul revisi', description: 'isi diubah', isSensitive: false });
+  expect((await ambilDraft(u.id)).reportData).toMatchObject({ title: 'Judul revisi', isSensitive: true });
 });
