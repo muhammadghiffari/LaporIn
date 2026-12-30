@@ -544,6 +544,35 @@ test('permintaan foto ke-61 dibatasi per akun tanpa mengurangi jatah aksi', asyn
   expect(selesai.status).toBe(200);
 });
 
+describe('filter daftar laporan', () => {
+  test('status berulang menyaring semua status yang diminta dalam daftar dan total', async () => {
+    const warga = await buatUser();
+    const status = ['pending', 'in_progress', 'awaiting_verification', 'rejected'];
+    for (const nilai of status) {
+      await prisma.report.create({ data: { ...ISI, userId: warga.id, status: nilai } });
+    }
+    const hasil = await api(warga).get('/reports?my_reports=true&status=pending&status=in_progress&status=awaiting_verification');
+    expect(hasil.status).toBe(200);
+    expect(hasil.body.data.map((laporan) => laporan.status).sort()).toEqual(status.slice(0, 3).sort());
+    expect(hasil.body.total).toBe(3);
+  });
+
+  test.each([
+    ['status=unknown', 'status'],
+    ['status=pending&status=unknown', 'status'],
+    ['status%5Bnilai%5D=pending', 'status'],
+    ['category=infrastruktur&category=sosial', 'category'],
+    ['category%5Bnilai%5D=sosial', 'category'],
+    ['urgency=low&urgency=high', 'urgency'],
+    ['urgency%5Bnilai%5D=low', 'urgency'],
+  ])('menolak filter bertipe atau bernilai salah: %s', async (query, field) => {
+    const warga = await buatUser();
+    const hasil = await api(warga).get(`/reports?${query}`);
+    expect(hasil.status).toBe(400);
+    expect(hasil.body.error).toContain(field);
+  });
+});
+
 describe('pembatalan eksplisit', () => {
   test('RT, sekretaris, dan admin RW tidak bisa membatalkan; pemilik, pengurus RT, admin bisa', async () => {
     const warga = await buatUser({ rtRw: RT1 });
