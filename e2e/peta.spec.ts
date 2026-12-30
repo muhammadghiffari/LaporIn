@@ -59,3 +59,22 @@ test('peta: ketua RT menyetel titik pusat wilayah dengan mengeklik peta', async 
   expect(terkirim!.latitude).toBeCloseTo(-6.175, 1);
   expect(terkirim!.radius).toBe(300);
 });
+
+test('peta di ponsel: panel tidak saling menutupi, tombol kembali bisa ditekan, peta terlihat', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await bukaPeta(page, 'admin');
+  /** true bila titik tengah tombol tertutup elemen lain. */
+  const tertutup = (nama: RegExp) => page.getByRole('button', { name: nama }).evaluate((tombol) => {
+    const k = tombol.getBoundingClientRect();
+    return !tombol.contains(document.elementFromPoint(k.x + k.width / 2, k.y + k.height / 2));
+  });
+  await page.waitForTimeout(600); // panel selesai menutup
+  expect(await tertutup(/Kembali/), 'tombol kembali').toBe(false);
+  // Tengah layar adalah peta, bukan panel.
+  expect(await page.evaluate(() => Boolean(document.elementFromPoint(195, 420)?.closest('.leaflet-container')))).toBe(true);
+  await page.getByRole('button', { name: 'Buka kontrol peta' }).click();
+  await expect(page.getByLabel('Cari kelurahan atau kecamatan')).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await tertutup(/Kembali/), 'tombol kembali saat panel terbuka').toBe(false);
+  expect(await tertutup(/^Cari$/), 'tombol cari').toBe(false);
+});

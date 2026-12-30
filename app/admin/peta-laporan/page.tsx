@@ -103,7 +103,7 @@ export default function PetaLaporanPage() {
   const layarLebar = typeof window !== 'undefined' && window.innerWidth >= 1024;
   const [showStats, setShowStats] = useState(layarLebar);
   const [showLegend, setShowLegend] = useState(layarLebar);
-  const [showFilters, setShowFilters] = useState(true);
+  const [showFilters, setShowFilters] = useState(layarLebar);
 
   const allowedRoles = ['admin', 'admin_sistem', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'];
   const canSetBoundary = ['admin', 'admin_sistem', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris'].includes(user?.role || '');
@@ -685,7 +685,7 @@ export default function PetaLaporanPage() {
             top: { xs: 8, sm: 16 },
             left: { xs: 8, sm: 16 },
             right: { xs: 8, sm: 'auto' },
-            zIndex: 1000,
+            zIndex: 1001, // di layar kecil panel ini di atas panel lain saat dibuka
             minWidth: { xs: 'calc(100% - 16px)', sm: 320 },
             maxWidth: { xs: '100%', sm: 400 },
             borderRadius: 3,
@@ -702,6 +702,7 @@ export default function PetaLaporanPage() {
             </Box>
             <IconButton
               size="small"
+              aria-label={showFilters ? 'Tutup kontrol peta' : 'Buka kontrol peta'}
               onClick={() => setShowFilters(!showFilters)}
               sx={{ color: 'text.secondary' }}
             >
@@ -954,7 +955,9 @@ export default function PetaLaporanPage() {
           elevation={8}
           sx={{
             position: 'absolute',
-            top: 16,
+            // Di layar kecil di bawah, di atas keterangan, supaya tidak menutupi panel kontrol.
+            top: { xs: 'auto', sm: 16 },
+            bottom: { xs: 104, sm: 'auto' },
             right: 16,
             zIndex: 1000,
             minWidth: 280,
