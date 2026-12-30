@@ -8,7 +8,7 @@ import { hasPermission, PERMISSIONS } from '@/lib/permissions';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
 import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar } from '@mui/x-data-grid';
-import { Box, Button, Chip, Paper, Tooltip } from '@mui/material';
+import { Box, Button, Chip, Paper } from '@mui/material';
 import { FileDownload, OpenInNew } from '@mui/icons-material';
 import { exportToExcel, formatReportsForExcel } from '@/lib/exportToExcel';
 import { labelStatus, colorStatus, getActiveStatuses, getEscalatedFilterParam, isEscalated, ESCALATION_LABEL, normalizeStatus, getAllStatuses } from '@/lib/status';
