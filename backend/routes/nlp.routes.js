@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { redactPII } = require('../utils/redactPII');
 const { authenticate, batasiAkun, SEHARI } = require('../middleware/auth');
+const MODEL_GROQ = require('../utils/groqModel');
 router.use(authenticate);
 /** Keduanya memanggil model AI yang jatahnya dipakai bersama semua warga. */
 const batasiAI = [batasiAkun(60), batasiAkun(300, {
@@ -159,7 +160,7 @@ Return HANYA JSON:
 }`;
 
     const completion = await groq.chat.completions.create({
-      model: 'llama-3.1-8b-instant',
+      ...MODEL_GROQ,
       messages: [
         {
           role: 'system',
@@ -171,7 +172,7 @@ Return HANYA JSON:
         }
       ],
       temperature: 0.3, // Lower untuk konsistensi
-      max_tokens: 300
+      max_tokens: 1000
     });
 
     const response = completion.choices?.[0]?.message?.content || '';

@@ -9,6 +9,7 @@ const { ambilDraft, simpanDraft, hapusDraft } = require('../services/draftLapora
 const { visibleReportsWhere, wilayahWhere } = require('../services/reportAccess');
 const { PhotoError } = require('../services/photoService');
 const { forwardGeocode } = require('../services/geocodingService');
+const MODEL_GROQ = require('../utils/groqModel');
 // Fungsi untuk mendeteksi apakah laporan bersifat sensitif/rahasia
 function detectSensitiveReport(message) {
   if (!message || typeof message !== 'string') return false;
@@ -1122,7 +1123,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           if (groq) {
             try {
               const completion = await groq.chat.completions.create({
-                model: 'llama-3.1-8b-instant', // Fast & free, active model
+                ...MODEL_GROQ,
                 messages: [
                   {
                     role: 'system',
@@ -1145,7 +1146,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   { role: 'user', content: generatePrompt },
                 ],
                 temperature: 0.5, // Increased untuk ekstraksi yang lebih baik
-                max_tokens: 500,
+                max_tokens: 1500,
               });
               aiResponse = completion.choices?.[0]?.message?.content || '';
             } catch (groqError) {
@@ -2130,10 +2131,10 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
        
        
         const hasil = await groq.chat.completions.create({
-          model: 'llama-3.1-8b-instant', // Fast & free, active model
+          ...MODEL_GROQ,
           messages: pesanAI,
           temperature: 0.7, // Dinaikkan sedikit untuk lebih natural
-          max_tokens: 500, // Optimal untuk jawaban yang jelas
+          max_tokens: 1500, // Optimal untuk jawaban yang jelas
           top_p: 0.9,
           frequency_penalty: 0.5, // Lebih tinggi untuk mengurangi pengulangan
           presence_penalty: 0.4, // Lebih tinggi untuk variasi topik
@@ -2205,10 +2206,10 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}
         ];
        
         const hasilRetry = await groq.chat.completions.create({
-          model: 'llama-3.1-8b-instant',
+          ...MODEL_GROQ,
           messages: pesanAISederhana,
           temperature: 0.6,
-          max_tokens: 500,
+          max_tokens: 1500,
         });
        
         const balasanRetry = hasilRetry.choices?.[0]?.message?.content || '';
@@ -2293,10 +2294,10 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}
         ];
        
         const emergencyResponse = await groq.chat.completions.create({
-          model: 'llama-3.1-8b-instant',
+          ...MODEL_GROQ,
           messages: simplePrompt,
           temperature: 0.7,
-          max_tokens: 400,
+          max_tokens: 1400,
         });
        
         const emergencyReply = emergencyResponse.choices?.[0]?.message?.content || '';

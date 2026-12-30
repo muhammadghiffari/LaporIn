@@ -32,8 +32,9 @@ class SimpananDatabase {
     return { totalHits: baris.hits, resetTime: baris.reset_at };
   }
 
+  /** Satu perintah tanpa transaksi: ini berjalan setelah jawaban terkirim, saat Vercel bisa membekukan server. */
   decrement(key) {
-    return diLatar(prisma.rateLimit.updateMany({ where: { key: this.kunci(key), hits: { gt: 0 } }, data: { hits: { decrement: 1 } } }));
+    return diLatar(prisma.$executeRaw`UPDATE rate_limits SET hits = hits - 1 WHERE key = ${this.kunci(key)} AND hits > 0`.then(() => {}));
   }
 
   resetKey(key) {

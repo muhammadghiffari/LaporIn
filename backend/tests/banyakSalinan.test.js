@@ -4,11 +4,16 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const { prisma, buatUser } = require('./helpers/factory');
 
-afterAll(() => prisma.$disconnect());
+// Setiap salinan punya koneksi database sendiri, jadi semuanya harus ditutup.
+const koneksi = [];
+afterAll(() => Promise.all([prisma, ...koneksi].map((k) => k.$disconnect())));
 
 function salinan(modul) {
   let hasil;
-  jest.isolateModules(() => { hasil = require(modul); });
+  jest.isolateModules(() => {
+    hasil = require(modul);
+    koneksi.push(require('../database/prisma'));
+  });
   return hasil;
 }
 const angka = Array.from({ length: 128 }, (_, i) => i / 128);
@@ -77,6 +82,30 @@ test('draf chat dari satu salinan bisa dikirim dari salinan lain, dan hanya seka
   expect([await a.hapusDraft(u.id), await b.hapusDraft(u.id)]).toEqual([true, false]);
   await a.simpanDraft(u.id, { title: 'Lama' }, -1000);
   expect(await b.ambilDraft(u.id)).toBeNull();
+});
+
+// Vercel bisa membekukan server setelah jawaban terkirim. Transaksi yang terpotong akan terus mengunci barisnya.
+test('mengurangi hitungan tidak membuka transaksi', async () => {
+  const { PrismaClient } = require('../generated/prisma');
+  const pencatat = new PrismaClient({ log: [{ emit: 'event', level: 'query' }] });
+  koneksi.push(pencatat);
+  const perintah = [];
+  pencatat.$on('query', (e) => perintah.push(e.query));
+  let SimpananDatabase;
+  jest.isolateModules(() => {
+    jest.doMock('../database/prisma', () => pencatat);
+    ({ SimpananDatabase } = require('../utils/batasDatabase'));
+  });
+  jest.dontMock('../database/prisma');
+  const s = new SimpananDatabase('kunci');
+  s.init({ windowMs: 60_000 });
+  await s.increment('k');
+  perintah.length = 0;
+  await s.decrement('k');
+  await new Promise((selesai) => setTimeout(selesai, 200)); // catatan perintah datang belakangan
+  expect(perintah).toHaveLength(1);
+  expect(perintah[0]).toMatch(/^\s*UPDATE/);
+  expect((await s.increment('k')).totalHits).toBe(1);
 });
 
 describe('pembersihan terjadwal', () => {

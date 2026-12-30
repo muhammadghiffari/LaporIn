@@ -29,6 +29,18 @@ test('warga bercerita, model menyusun draf, dan belum ada laporan sebelum dikiri
   expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
 });
 
+test('yang diminta ke Groq: model yang masih tersedia, dengan ruang untuk penalarannya', async () => {
+  groq.state.diterima.length = 0;
+  await chat(await buatUser(), PESAN);
+  const diminta = groq.state.diterima.map((b) => JSON.parse(b));
+  expect(diminta.length).toBeGreaterThan(0);
+  for (const d of diminta) {
+    // Daftar model yang dipensiunkan: https://console.groq.com/docs/deprecations
+    expect(d).toMatchObject({ model: 'openai/gpt-oss-20b', reasoning_effort: 'low', include_reasoning: false });
+    expect(d.max_tokens).toBeGreaterThanOrEqual(800);
+  }
+});
+
 test('petugas tidak bisa membuat laporan lewat chat', async () => {
   const u = await buatUser({ role: 'pengurus' });
   const { body } = await chat(u, PESAN);
