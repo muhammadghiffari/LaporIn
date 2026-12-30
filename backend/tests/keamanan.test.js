@@ -42,9 +42,15 @@ describe('teks panjang tidak membekukan server', () => {
 
   test('redactPII tetap menyamarkan email, telepon, dan alamat bernomor', () => {
     expect(redactPII('budi.s+rt@example.com')).toBe('[email]');
+    expect(redactPII('nama%x@mail.com')).toBe('[email]');
     expect(redactPII('hubungi 021-5550-1234 ya')).toBe('hubungi [telp] ya');
+    expect(redactPII('0812.3456.7890')).toBe('[telp]');
+    expect(redactPII('(0812) 3456-7890')).toBe('[telp]');
     expect(redactPII('di Jl. Mawar Indah No. 5')).toBe('di [alamat]');
+    expect(redactPII('Jl. Mawar, No. 5')).toBe('[alamat]');
     expect(redactPII('Jalan Melati, No 12A')).toBe('[alamat]');
+    expect(redactPII('Jalan Sudirman No. 12/3')).toBe('[alamat]');
+    expect(redactPII('-6.2088, 106.8456')).toBe('-6.2088, 106.8456');
     expect(redactPII('jalan rusak di depan balai')).toBe('jalan rusak di depan balai');
   });
 
