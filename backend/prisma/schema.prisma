@@ -15,6 +15,7 @@ model User {
   id             Int       @id @default(autoincrement())
   email          String    @unique @db.VarChar(255)
   passwordHash   String    @map("password_hash") @db.VarChar(255)
+  tokenVersion   Int       @default(0) @map("token_version") // naik saat keluar, jadi token lama berhenti berlaku
   name           String    @db.VarChar(255)
   role           String    @db.VarChar(50) // 'warga', 'pengurus', 'admin', etc
   rtRw           String?   @map("rt_rw") @db.VarChar(50) // 'RT001/RW005'

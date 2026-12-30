@@ -87,6 +87,11 @@ class ApiService {
     });
   }
 
+  /// Token dikirim eksplisit karena sudah dihapus dari perangkat saat permintaan ini berjalan.
+  Future<Response> logout(String token) async {
+    return await _dio.post('/auth/logout', options: Options(headers: {'Authorization': 'Bearer $token'}));
+  }
+
   Future<Response> register(Map<String, dynamic> data) async {
     return await _dio.post(ApiConfig.register, data: data);
   }

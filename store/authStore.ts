@@ -64,6 +64,9 @@ const useAuthStore = create<AuthState>()(
 
       logout: () => {
         if (typeof window !== 'undefined') {
+          // Beri tahu server supaya token tidak bisa dipakai lagi. Saat sesi sudah ditolak, tokennya sudah dibuang lebih dulu.
+          const token = localStorage.getItem('token');
+          if (token) api.post('/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
           localStorage.removeItem('token');
           localStorage.removeItem('user');
         }

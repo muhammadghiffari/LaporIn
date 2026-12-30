@@ -291,3 +291,44 @@ describe('akun pengurus', () => {
     expect((await buatPengurus(rw, 'RT001/RW616')).status).toBe(200);
   });
 });
+
+describe('keluar mematikan token di server', () => {
+  const saya = (auth) => request(app).get('/api/auth/me').set('Authorization', auth);
+  const masuk = async (email) => `Bearer ${(await request(app).post('/api/auth/login').send({ email, password: 'uji-coba-123' })).body.token}`;
+
+  test('sesudah keluar, token lama di semua perangkat ditolak dan masuk lagi tetap bisa', async () => {
+    const u = await buatUser();
+    const [ponsel, laptop] = [await masuk(u.email), await masuk(u.email)];
+    expect((await request(app).post('/api/auth/logout').set('Authorization', ponsel)).status).toBe(200);
+    expect((await saya(ponsel)).status).toBe(401);
+    expect((await saya(laptop)).status).toBe(401);
+    expect((await saya(await masuk(u.email))).status).toBe(200);
+  });
+
+  test('ganti password sesudah pernah keluar tetap memberi token yang berlaku', async () => {
+    const u = await buatUser();
+    await request(app).post('/api/auth/logout').set('Authorization', u.auth);
+    const r = await request(app).patch('/api/auth/password').set('Authorization', await masuk(u.email))
+      .send({ currentPassword: 'uji-coba-123', newPassword: 'uji-coba-456' });
+    expect((await saya(`Bearer ${r.body.token}`)).status).toBe(200);
+  });
+
+  test('soket dengan token yang sudah keluar tidak menerima perubahan', async () => {
+    const { emitReport } = require('../services/reportAccess');
+    const u = await buatUser();
+    const soket = { data: { viewer: await userFromToken(u.auth.split(' ')[1]) }, emit: jest.fn(), disconnect: jest.fn() };
+    const laporan = await buatLaporan(u);
+    await request(app).post('/api/auth/logout').set('Authorization', u.auth);
+    await emitReport({ fetchSockets: async () => [soket] }, 'report:updated', { ...laporan, user: u }, {});
+    expect(soket.emit).not.toHaveBeenCalled();
+  });
+
+  test('token yang dibuat sebelum fitur ini ada tetap berlaku', async () => {
+    const crypto = require('crypto');
+    const jwt = require('jsonwebtoken');
+    const u = await buatUser();
+    const sandi = crypto.createHmac('sha256', process.env.JWT_SECRET).update(`sandi:${u.id}:${u.passwordHash}`).digest('base64url');
+    const lamaToken = jwt.sign({ userId: u.id, sandi }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    expect((await saya(`Bearer ${lamaToken}`)).status).toBe(200);
+  });
+});

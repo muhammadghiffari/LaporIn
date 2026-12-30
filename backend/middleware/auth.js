@@ -3,8 +3,9 @@ const { rateLimit } = require('express-rate-limit');
 const jwt = require('jsonwebtoken');
 const prisma = require('../database/prisma');
 
-/** Ikut berubah saat password diganti, jadi token lama berhenti berlaku. Hash passwordnya tidak bisa dibaca dari sini. */
-const sidikSandi = ({ id, passwordHash }) => crypto.createHmac('sha256', process.env.JWT_SECRET).update(`sandi:${id}:${passwordHash}`).digest('base64url');
+/** Ikut berubah saat password diganti atau pemiliknya keluar, jadi token lama berhenti berlaku. Hash passwordnya tidak bisa dibaca dari sini. */
+const sidikSandi = ({ id, passwordHash, tokenVersion }) => crypto.createHmac('sha256', process.env.JWT_SECRET)
+  .update(`sandi:${id}:${passwordHash}${tokenVersion ? `:${tokenVersion}` : ''}`).digest('base64url'); // versi 0 ditulis kosong: token lama tetap berlaku
 
 /** Token -> { userId, role, rtRw, isVerified, sandi } dari database, atau null. Peran di dalam token tidak dipercaya. */
 async function userFromToken(token) {
@@ -15,7 +16,7 @@ async function userFromToken(token) {
     return null;
   }
   const user = await prisma.user.findUnique({
-    where: { id: decoded.userId }, select: { id: true, role: true, rtRw: true, isVerified: true, passwordHash: true },
+    where: { id: decoded.userId }, select: { id: true, role: true, rtRw: true, isVerified: true, passwordHash: true, tokenVersion: true },
   });
   if (!user || decoded.sandi !== sidikSandi(user)) return null;
   return { userId: user.id, role: user.role, rtRw: user.rtRw, isVerified: user.isVerified, sandi: decoded.sandi, exp: decoded.exp };

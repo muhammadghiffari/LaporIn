@@ -29,7 +29,9 @@ async function panggil(endpoint, role, milikSendiri) {
   if (url.includes(':userId')) url = url.replace(':userId', (await buatUser({ isVerified: false })).id);
   if (url.includes(':id')) url = url.replace(':id', (await buatLaporan(milikSendiri ? pengguna[role] : await buatUser())).id);
   if (url.endsWith('/by-rt')) url += '?rwFilter=RW001';
-  return (await request(app)[cara.toLowerCase()](`/api${url}`).set('Authorization', pengguna[role].auth).send(ISI[endpoint]?.())).status;
+  // Keluar mematikan tokennya, jadi dipanggil dengan akun sendiri.
+  const { auth } = endpoint === 'POST /auth/logout' ? await buatUser({ role }) : pengguna[role];
+  return (await request(app)[cara.toLowerCase()](`/api${url}`).set('Authorization', auth).send(ISI[endpoint]?.())).status;
 }
 
 test('semua endpoint tertulis di tabel', () => {

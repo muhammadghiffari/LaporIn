@@ -47,7 +47,7 @@ async function emitReport(io, event, report, payload) {
   const sockets = await io.fetchSockets();
   // Peran, wilayah, verifikasi, dan password dibaca lagi: bisa sudah berubah sejak soketnya tersambung.
   const users = await prisma.user.findMany({
-    where: { id: { in: sockets.map((s) => s.data.viewer.userId) } }, select: { id: true, role: true, rtRw: true, isVerified: true, passwordHash: true },
+    where: { id: { in: sockets.map((s) => s.data.viewer.userId) } }, select: { id: true, role: true, rtRw: true, isVerified: true, passwordHash: true, tokenVersion: true },
   });
   const viewers = new Map(users.filter((u) => !belumDiverifikasi(u)).map((u) => [u.id, { userId: u.id, role: u.role, rtRw: u.rtRw, sandi: sidikSandi(u) }]));
   for (const socket of sockets) {

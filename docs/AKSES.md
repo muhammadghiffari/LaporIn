@@ -31,6 +31,7 @@ Boleh memakai endpoint tidak berarti melihat semua isinya. Aturan isinya ada di 
 | POST /nlp/classify | ya | ya | ya | ya | ya | ya | Menebak kategori |
 | POST /nlp/redact | ya | ya | ya | ya | ya | ya | Menyamarkan data pribadi |
 | GET /auth/me | ya | ya | ya | ya | ya | ya | Profil sendiri |
+| POST /auth/logout | ya | ya | ya | ya | ya | ya | Keluar dari semua perangkat |
 | PATCH /auth/profile | ya | ya | ya | ya | ya | ya | Ubah nama sendiri |
 | PATCH /auth/password | ya | ya | ya | ya | ya | ya | Ubah password sendiri |
 | GET /auth/face | ya | - | - | - | - | - | Keadaan masuk dengan wajah dan teks persetujuannya |
@@ -66,6 +67,11 @@ bila server mati atau database gagal. Data wajah juga terhapus bila warga memati
 verifikasinya dicabut, atau akunnya dihapus. Batasnya 5 percobaan gagal
 dalam 15 menit dan 20 dalam 24 jam untuk satu email, 30 dalam 15 menit untuk satu alamat jaringan, dan 10 kali mulai mendaftarkan
 wajah dalam 15 menit untuk satu akun. Password tidak ikut terkunci.
+
+## Keluar
+
+Keluar mematikan semua token akun itu di server, jadi perangkat lain ikut keluar. Bila server tidak terjangkau saat keluar, token hanya
+dihapus dari perangkat dan tetap berlaku sampai habis masanya (7 hari).
 
 ## Ganti password
 

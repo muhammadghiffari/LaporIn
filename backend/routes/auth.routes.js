@@ -449,6 +449,16 @@ router.delete('/users/:id', authenticate, async (req, res) => {
   }
 });
 
+// Keluar: semua token akun ini, di semua perangkat, berhenti berlaku.
+router.post('/logout', authenticate, async (req, res, next) => {
+  try {
+    await prisma.user.update({ where: { id: req.user.userId }, data: { tokenVersion: { increment: 1 } } });
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Daftar users berdasarkan role (admin: semua, admin_rw: RT dan warga di RW, ketua_rt/sekretaris: warga di RT)
 router.get('/users', authenticate, async (req, res) => {
   try {
@@ -824,6 +834,7 @@ router.patch('/password', authenticate, batasiGantiSandi, async (req, res) => {
       select: {
         id: true,
         passwordHash: true,
+        tokenVersion: true,
       }
     });
     
@@ -851,7 +862,7 @@ router.patch('/password', authenticate, batasiGantiSandi, async (req, res) => {
     res.json({
       success: true,
       message: 'Password berhasil diubah',
-      token: buatToken({ id: userId, passwordHash: newPasswordHash }), // token lama baru saja berhenti berlaku
+      token: buatToken({ ...user, passwordHash: newPasswordHash }), // token lama baru saja berhenti berlaku
     });
   } catch (error) {
     console.error('[Password Change] Error:', error);

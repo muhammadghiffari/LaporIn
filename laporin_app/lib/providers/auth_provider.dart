@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -335,7 +336,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
     });
   }
 
-  Future<void> logout() => clearAuth();
+  Future<void> logout() async {
+    final token = state.token;
+    // Tidak ditunggu: keluar dari perangkat tetap jalan walau server tidak terjangkau.
+    if (token != null) {
+      unawaited(_apiService.logout(token).then<void>((_) {}, onError: (_) {}));
+    }
+    await clearAuth();
+  }
 }
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
