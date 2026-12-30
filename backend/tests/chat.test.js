@@ -202,6 +202,53 @@ test('satu pesan tidak mereset draf rahasia tanpa newSession yang eksplisit', as
   expect(await ambilDraft(u.id)).toBeFalsy();
 });
 
+test.each([
+  ['pertanyaan pengiriman', 'Kirim?', 'user', /belum yakin/i],
+  ['pembatalan yang dinegasikan', 'Jangan batal', 'user', /belum dikirim/i],
+  ['kata kirim dari asisten', 'kirim', 'assistant', /balas "kirim"/i],
+  ['koreksi isi disertai pengiriman yang ambigu', 'Mungkin kirim, tapi tolong buatkan laporan lampu mati di Gang Melati Contoh', 'user', /belum yakin/i],
+])('%s tidak mengirim atau membuang draf', async (_, content, role, balasan) => {
+  const u = await buatUser();
+  await simpanDraft(u.id, DRAF);
+  groq.state.diterima.length = 0;
+  const hasil = await request(app).post('/api/chat').set('Authorization', u.auth).send({ messages: [
+    { role: 'user', content: 'Halo' },
+    { role: 'assistant', content: 'Silakan tinjau draf.' },
+    { role, content },
+  ] });
+  expect(hasil.body.reply).toMatch(balasan);
+  expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  expect((await ambilDraft(u.id)).reportData).toMatchObject(DRAF);
+  expect(groq.state.diterima).toEqual([]);
+});
+
+test.each(['langsung kirim', 'kirim langsung', 'segera kirim'])(
+  'dengan draf aktif, "%s" mengikuti alur konfirmasi yang sama', async (content) => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF);
+    const hasil = await chat(u, content);
+    expect(hasil.body.reportCreated).toBe(true);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(1);
+  },
+);
+
+test('permintaan langsung kirim tanpa melihat draf tidak membuat laporan', async () => {
+  const u = await buatUser();
+  const hasil = await chat(u, `${PESAN}, langsung kirim`);
+  expect(hasil.body.awaitingConfirmation).toBe(true);
+  expect(hasil.body.reportCreated).toBeUndefined();
+  expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+});
+
+test('perintah singkat tanpa draf ditangani lokal', async () => {
+  const u = await buatUser();
+  groq.state.diterima.length = 0;
+  const hasil = await chat(u, 'langsung kirim');
+  expect(hasil.body.reply).toMatch(/belum ada draf/i);
+  expect(groq.state.diterima).toEqual([]);
+  expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+});
+
 test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim lagi ke model', async () => {
   const u = await buatUser();
   const isi = 'Tetangga saya mengalami masalah di rumahnya';
