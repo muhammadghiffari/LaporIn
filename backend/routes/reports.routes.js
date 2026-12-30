@@ -20,6 +20,7 @@ const LAPORAN_MAKS = 1000; // per permintaan; halaman web meminta sisanya sendir
 const batasiAlamat = batasiAkun(30, { store: simpanan('alamat') });
 const batasiVerifikasi = batasiAkun(30, { store: simpanan('verifikasi') });
 const batasiAksi = batasiAkun(60, { store: simpanan('aksi') });
+const batasiFotoBukti = batasiAkun(60, { store: simpanan('foto-bukti') });
 const jawabGalat = (res, error) => {
   if (error instanceof LaporanDitolak) {
     const rincian = Object.keys(error.rincian ?? {}).length ? error.rincian : {};
@@ -1453,7 +1454,7 @@ router.get('/:id', authenticate, async (req, res, next) => {
 });
 
 // Foto bukti terakhir; hanya untuk yang boleh melihat laporan ini
-router.get('/:id/completion-photo', authenticate, async (req, res, next) => {
+router.get('/:id/completion-photo', authenticate, batasiFotoBukti, async (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   try {
     const foto = await bacaSnapshotLaporan(req, async (tx, laporan) => {

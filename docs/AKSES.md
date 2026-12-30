@@ -107,6 +107,7 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 | `POST /reports/reverse-geocode` | 30 | - |
 | `GET /reports/:id/verify` | 30 | - |
 | `PATCH /reports/:id/status` dan `POST /reports/:id/escalate`, dijumlahkan | 60 | - |
+| `GET /reports/:id/completion-photo` | 60 | - |
 
 Semua hitungan di tabel ini disimpan di database (tabel `rate_limits`), jadi berlaku sama di semua salinan server.
 `GET /reports` memberi paling banyak 1000 laporan per permintaan; `total` menyebut jumlah semuanya, dan `offset` meminta sisanya.
