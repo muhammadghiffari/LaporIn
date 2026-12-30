@@ -9,5 +9,8 @@ Express, Prisma, PostgreSQL. Cara menjalankan ada di [README utama](../README.md
 | `npm run seed` | akun dan laporan fiktif, kata sandi acak tampil sekali |
 | `npm run dev` | server di port 3001 |
 | `npm test` | semua test, memakai database sementara sendiri |
+| `node scripts/buat-admin.js` | admin pertama di database baru, tanpa akun contoh |
 
 Memakai PostgreSQL sendiri: isi `DATABASE_URL`, lalu `npx prisma db push`.
+
+Pemasangan di Vercel: [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md). `api/index.js` dan `vercel.json` di folder ini dipakai oleh Vercel.

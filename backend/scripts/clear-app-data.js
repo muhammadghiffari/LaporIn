@@ -15,6 +15,7 @@ const TABEL = [
   'face_credentials',
   'face_challenges',
   'rate_limits',
+  'chat_drafts',
   'chatbot_conversations',
   'chatbot_training_data',
   'ai_processing_log',

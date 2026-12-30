@@ -3,11 +3,12 @@
 Aplikasi khusus warga: masuk, buat laporan, lihat status, dan chat. Peran lain memakai versi web.
 
 ```
-flutter create .        # sekali saja, membuat ulang berkas platform
 flutter pub get
 flutter run             # emulator Android, backend di komputer yang sama (port 3001)
 flutter run --dart-define=API_BASE_URL=https://alamat-anda/api
 ```
+
+APK siap pasang ada di [GitHub Releases](https://github.com/muhammadghiffari/LaporIn/releases/latest) (Android 7.0 ke atas).
 
 ## Alamat API
 
@@ -27,4 +28,10 @@ Build rilis gagal dengan pesan yang jelas bila `key.properties` atau keystore be
 
 Token sesi disimpan di `flutter_secure_storage`; token lama dari `SharedPreferences` dipindahkan otomatis lalu dihapus tanpa menghapus preferensi lain. Bila penghapusan token gagal, sesi lokal tetap berakhir, token lama diblokir di memori, penanda penghapusan dicoba disimpan di `SharedPreferences`, dan peringatan ditampilkan di layar masuk. Bila secure storage dan penanda sama-sama gagal ditulis, blokir lintas restart tidak dapat dijamin dan pengguna diminta menghapus data aplikasi.
 
-**Status verifikasi:** `flutter analyze` tidak menemukan error maupun warning (masih ada 69 info lint/deprecation dari Flutter stable); `flutter analyze --no-fatal-infos` lulus, dan `flutter test` lulus 37 tes. Build APK/AAB rilis, konfigurasi keystore, serta uji di perangkat/emulator belum dijalankan. Aplikasi ini hanya memakai password (masuk dengan wajah hanya ada di versi web), akun baru menunggu verifikasi pengurus, password minimal 8 karakter, dan token tidak lagi dicetak ke log.
+## Pemeriksaan
+
+`flutter analyze` harus tanpa error dan warning (catatan info dari Flutter terbaru masih ada), dan `flutter test` harus lulus. CI belum menjalankannya.
+
+Dibangun dengan Flutter 3.47. Flutter 3.50 belum cocok dengan versi Gradle proyek ini; build rilis memakai `--android-skip-build-dependency-validation`.
+
+Aplikasi ini hanya memakai password (masuk dengan wajah hanya ada di web), akun baru menunggu verifikasi pengurus, password minimal 8 karakter, dan token tidak dicetak ke log. APK belum diuji di perangkat fisik.

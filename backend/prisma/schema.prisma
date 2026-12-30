@@ -41,6 +41,7 @@ model User {
   chatbotConversations ChatbotConversation[]
   emailVerificationCodes EmailVerificationCode[]
   faceChallenges FaceChallenge[]
+  chatDraft      ChatDraft?
   faceCredential       FaceCredential?
 
   @@map("users")
@@ -48,6 +49,15 @@ model User {
 
 // Masuk dengan wajah: hanya 128 angka terenkripsi dan persetujuannya, tidak pernah foto
 // Tantangan wajah dan hitungan batas percobaan dipakai bersama oleh semua salinan server.
+model ChatDraft {
+  userId    Int      @id @map("user_id")
+  data      Json
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("chat_drafts")
+}
+
 model FaceChallenge {
   id           String    @id
   userId       Int?      @map("user_id") // kosong: untuk masuk

@@ -1,88 +1,182 @@
+<div align="center">
+
+<img src="app/icon.png" alt="Logo LaporIn" width="96">
+
 # LaporIn
 
-**Prototipe hackathon** (IT FAIR XIV, November 2025). Warga melaporkan masalah lingkungan ke pengurus RT/RW lewat chat atau formulir,
-pengurus menindaklanjuti, dan setiap perubahan tersimpan di catatan yang menunjukkan bila isinya diubah diam-diam.
+Warga melaporkan masalah lingkungan ke pengurus RT/RW, pengurus menindaklanjuti, dan setiap perubahan tercatat.
+
+[![CI](https://github.com/muhammadghiffari/LaporIn/actions/workflows/ci.yml/badge.svg)](https://github.com/muhammadghiffari/LaporIn/actions/workflows/ci.yml)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
+![Express](https://img.shields.io/badge/Express-4-000000?logo=express)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Prisma-4169E1?logo=postgresql&logoColor=white)
+![Flutter](https://img.shields.io/badge/Flutter-Android-02569B?logo=flutter&logoColor=white)
+
+[Coba di web](https://laporin-web-chi.vercel.app) · [Unduh APK Android](https://github.com/muhammadghiffari/LaporIn/releases/latest) · [Dokumentasi](docs/README.md) · [Keamanan](SECURITY.md)
+
+</div>
+
+> Prototipe dari hackathon IT FAIR XIV (November 2025). Belum pernah dipakai RT/RW sungguhan dan belum diaudit keamanannya.
 
 | Warga melapor lewat chat | Pengurus menindaklanjuti | Catatan diperiksa |
 | --- | --- | --- |
 | ![Draf laporan di chat](docs/screenshots/chat.png) | ![Laporan dibuka pengurus](docs/screenshots/pengurus.png) | ![Laporan selesai dan cocok dengan catatan](docs/screenshots/catatan.png) |
 
-Semua nama, alamat, dan laporan di gambar adalah karangan. Jawaban asisten di gambar berasal dari model tiruan milik test.
+Semua nama, alamat, dan laporan di gambar adalah karangan.
 
-## Yang bisa dilakukan
+## Daftar isi
 
-- **Warga**: melapor lewat chat atau formulir, dengan foto bila perlu; melihat status berubah tanpa memuat ulang halaman; menandai laporan rahasia; bila mau, masuk dengan wajah.
-- **Pengurus RT**: melihat laporan RT-nya, memprosesnya, menyelesaikan, atau menolak.
-- **Ketua RT, sekretaris, admin RW**: memverifikasi warga baru dan melihat statistik wilayahnya. Mereka tidak mengubah status laporan, kecuali admin sistem.
-- **Semua yang boleh membuka laporan**: memeriksa apakah isi dan statusnya masih sama dengan catatan.
+- [Fitur](#fitur)
+- [Arsitektur](#arsitektur)
+- [Mulai cepat](#mulai-cepat)
+- [Konfigurasi](#konfigurasi)
+- [Pengujian](#pengujian)
+- [Deployment](#deployment)
+- [Keamanan dan privasi](#keamanan-dan-privasi)
+- [Batasan](#batasan)
+- [Struktur repo](#struktur-repo)
+- [Berkontribusi](#berkontribusi)
+- [Pembuat](#pembuat)
+- [Lisensi](#lisensi)
 
-Siapa boleh memakai apa: [docs/AKSES.md](docs/AKSES.md). Setiap baris tabel itu diuji.
+## Fitur
 
-## Menjalankan
+| Peran | Yang bisa dilakukan |
+| --- | --- |
+| Warga | Melapor lewat chat atau formulir (dengan foto), memantau status, menandai laporan rahasia, masuk dengan wajah (opsional, hanya di web) |
+| Pengurus RT | Melihat laporan RT-nya, memproses, menyelesaikan, atau menolak |
+| Ketua RT, sekretaris, admin RW | Memverifikasi warga baru dan melihat statistik wilayah |
+| Admin | Membuat akun petugas, memverifikasi warga, mengelola seluruh wilayah |
 
-Perlu Node.js 20 atau lebih baru. Database dan kunci dibuatkan, jadi tidak perlu Docker atau akun apa pun.
+Setiap orang yang boleh membuka laporan bisa memeriksa apakah isi dan statusnya masih sama dengan catatan. Hak akses lengkap ada di [docs/AKSES.md](docs/AKSES.md), dan setiap barisnya diuji.
 
+## Arsitektur
+
+```mermaid
+flowchart LR
+  W[Web<br/>Next.js] -->|HTTPS| A[API<br/>Express]
+  M[Android<br/>Flutter] -->|HTTPS| A
+  A --> D[(PostgreSQL)]
+  A -.->|opsional| G[Groq: asisten chat]
+  A -.->|opsional| E[SMTP: email]
+  A -.->|opsional| B[Jaringan uji blockchain]
 ```
+
+| Bagian | Teknologi |
+| --- | --- |
+| Web | Next.js 16, React 19, Tailwind CSS, Zustand |
+| API | Node.js, Express, Prisma, Socket.io |
+| Data | PostgreSQL |
+| Mobile | Flutter (Android) |
+| Wajah | face-api di WebAssembly, dijalankan di server |
+| Opsional | Solidity (Polygon Amoy atau Hardhat lokal) |
+
+### Catatan anti-ubah
+
+Setiap laporan baru dan perubahan status menambah satu baris berisi hash (HMAC-SHA256) atas isi laporan, catatan petugas, dan baris sebelumnya. Bila isinya diubah langsung di database, pemeriksaan gagal. Kuncinya tidak disimpan di database. Blockchain tidak wajib: bila diisi, hash juga dititipkan ke jaringan uji, dan jaringan utama ditolak. Lihat [blockchain/README.md](blockchain/README.md).
+
+## Mulai cepat
+
+Perlu Node.js 20 atau lebih baru. Database lokal dan kunci dibuatkan otomatis, jadi tidak perlu Docker atau akun apa pun.
+
+```bash
+git clone https://github.com/muhammadghiffari/LaporIn.git
+cd LaporIn
 npm install
-cd backend
-npm install
+cd backend && npm install
 npm run secrets     # membuat backend/.env dengan kunci acak
 npm run db          # PostgreSQL lokal; biarkan terminal ini terbuka
 ```
 
-Di terminal kedua:
+Terminal kedua:
 
-```
+```bash
 cd backend
 npm run seed        # akun dan laporan karangan; kata sandinya tampil sekali
-npm run dev         # server di port 3001
+npm run dev         # API di port 3001
 ```
 
-Di terminal ketiga, dari folder utama: `npm run dev`, lalu buka http://localhost:3000 dan masuk sebagai
-`warga1@example.com` atau `pengurus1@example.com`.
+Terminal ketiga, dari folder utama:
 
-Masuk dengan wajah butuh `FACE_SECRET`, yang juga dibuat `npm run secrets`. Bila kosong, fiturnya tidak tersedia.
-Chat memakai Groq: isi `GROQ_API_KEY` di `backend/.env`. Tanpa kunci, chat mengarahkan warga ke formulir.
-Peta memakai Google Maps: isi `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` di `.env.local`.
+```bash
+npm run dev         # web di http://localhost:3000
+```
 
-## Memeriksa
+Masuk sebagai `warga1@example.com` atau `pengurus1@example.com`. Untuk aplikasi Android, lihat [laporin_app/README.md](laporin_app/README.md).
+
+## Konfigurasi
+
+API (`backend/.env`, contoh di [backend/.env.example](backend/.env.example)):
+
+| Variabel | Wajib | Fungsi |
+| --- | --- | --- |
+| `DATABASE_URL` | ya | PostgreSQL |
+| `JWT_SECRET`, `LEDGER_SECRET` | ya | token sesi dan catatan anti-ubah; minimal 32 karakter |
+| `FACE_SECRET` | tidak | mengaktifkan masuk dengan wajah |
+| `CRON_SECRET` | di Vercel | melindungi pembersihan terjadwal |
+| `GROQ_API_KEY` | tidak | asisten chat; tanpa kunci, warga diarahkan ke formulir |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` | tidak | notifikasi email |
+| `GOOGLE_MAPS_API_KEY` | tidak | nama tempat dari koordinat; tanpa kunci memakai OpenStreetMap |
+| `FRONTEND_URL` | tidak | tautan di email |
+| `TRUST_PROXY` | di hosting | `1` di belakang proxy |
+
+Web (`.env.local`, contoh di [.env.example](.env.example)):
+
+| Variabel | Fungsi |
+| --- | --- |
+| `NEXT_PUBLIC_API_URL` | alamat API tanpa `/api`; kosong berarti `http://localhost:3001` |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | peta di halaman admin |
+
+## Pengujian
 
 | Perintah | Yang diperiksa |
 | --- | --- |
-| `cd backend && npm test` | masuk, wajah, hak akses, foto, catatan, chat dengan model tiruan |
-| `npm run e2e` | satu perjalanan penuh dan masuk dengan wajah memakai kamera tiruan, di browser (Edge di Windows, Chromium di tempat lain) |
+| `cd backend && npm test` | masuk, wajah, hak akses, foto, catatan, chat dengan model tiruan, keadaan bersama antar salinan server |
+| `npm run e2e` | perjalanan pengguna di browser, termasuk masuk dengan wajah memakai kamera tiruan |
 | `npm run lint` dan `npm run typecheck` | kode web |
 | `npm run check:secrets` | tidak ada kunci atau data pribadi di berkas |
+| `cd laporin_app && flutter analyze && flutter test` | aplikasi Android |
 
-## Masuk dengan wajah
+CI menjalankan semuanya kecuali Flutter pada setiap push.
 
-Pilihan untuk warga dewasa yang sudah diverifikasi, dan mati sampai warga setuju. Petugas dan admin tidak bisa memakainya. Password selalu bisa dipakai.
+## Deployment
 
-- **Caranya**: browser mengirim tiga gambar (depan, lalu arah yang diacak). Server memeriksa wajah dan arah kepala, lalu memutuskan.
-- **Yang disimpan**: 128 angka yang menggambarkan wajah, terenkripsi, beserta waktu dan versi persetujuan. Foto tidak disimpan.
-- **Masa berlaku**: 12 bulan; data dapat digunakan sampai 12 bulan. Setelah lewat 12 bulan, data kedaluwarsa ditolak saat login dan oleh `GET /auth/face`, lalu dibersihkan saat server mulai dan setiap 24 jam selama server berjalan; pembersihan bisa tertunda bila server mati atau database gagal. Terhapus lebih cepat bila warga mematikannya di Pengaturan, mengganti password, menjadi petugas, verifikasinya dicabut, atau akunnya dihapus.
-- **Batasnya**: ini **tidak menghentikan semua penipuan**. Foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos. Batas kecocokannya baru diuji dengan kepala 3D karangan, belum dengan orang atau kamera asli.
+Web dan API berjalan sebagai dua proyek Vercel dengan database Neon. Setiap push ke `main` dipasang otomatis. Langkah lengkap, pilihan server biasa, dan cara membuat admin pertama ada di [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-## Cara catatannya bekerja
+## Keamanan dan privasi
 
-Setiap laporan baru dan perubahan status menambah satu baris berisi hash (HMAC-SHA256) atas isi laporan, catatan petugas,
-dan baris sebelumnya. Bila judul, deskripsi, lokasi, foto, kategori, urgensi, kerahasiaan, pelapor, status, atau catatan petugas
-diubah langsung di database, pemeriksaan gagal, juga sesudah statusnya diperbarui lagi. Kuncinya tidak disimpan di database.
+- Kata sandi disimpan sebagai hash bcrypt. Mengganti password mengakhiri semua sesi lama.
+- Foto laporan ditulis ulang di server, sehingga lokasi GPS dan data kamera di dalamnya terbuang.
+- **Masuk dengan wajah** mati sampai warga setuju. Yang disimpan hanya 128 angka terenkripsi, bukan foto. Data berlaku 12 bulan dan bisa dihapus kapan saja. Fitur ini **tidak menghentikan semua penipuan**: foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos.
+- Bila `GROQ_API_KEY` diisi, teks chat serta judul dan deskripsi laporan biasa dikirim ke Groq setelah nama akun, email, nomor telepon, dan alamat bernomor disamarkan. Penyamaran memakai pola, jadi tidak sempurna. Laporan yang ditandai rahasia di formulir tidak dikirim.
+- Pencarian nama tempat mengirim koordinat ke Google Maps atau OpenStreetMap.
 
-Blockchain **tidak wajib**. Bila diisi, hash juga dititipkan ke jaringan uji (Polygon Amoy atau Hardhat lokal);
-jaringan utama ditolak. Lihat [blockchain/README.md](blockchain/README.md).
+Rincian dan cara melaporkan celah: [SECURITY.md](SECURITY.md).
 
-## Batasannya
+## Batasan
 
-- Belum pernah dipakai RT/RW sungguhan, dan belum diaudit keamanannya.
-- Catatan membuktikan perubahan pada data, bukan kebenaran laporannya. Orang yang memegang kunci server **dan** database bisa menulis ulang semuanya. Orang yang hanya memegang database masih bisa menghapus kejadian **paling akhir** tanpa ketahuan, asal ia menghapusnya dari catatan dan riwayat serta mengembalikan statusnya sekaligus. Hash yang dititipkan ke jaringan uji membantu di sini.
-- Ketepatan asisten belum pernah diukur. Bila `GROQ_API_KEY` diisi, teks chat serta judul dan deskripsi laporan biasa dikirim ke Groq, setelah nama akun, email, nomor telepon, dan alamat bernomor disamarkan. Penyamaran memakai pola, jadi nama orang lain dan nama jalan tanpa nomor tetap bisa terkirim. Laporan yang ditandai rahasia di formulir tidak dikirim, tetapi percakapan yang belum menjadi laporan sudah telanjur dikirim. `OPENAI_API_KEY` yang diisi berlaku sama.
-- Peta dan tombol GPS mencari nama tempat lewat Google Maps, atau OpenStreetMap bila tidak ada kunci, jadi lokasi laporan dikirim ke sana.
-- Masuk dengan wajah bisa ditipu (lihat di atas). Server memakai sekitar 310 MB memori sesudah membaca wajah, jadi 512 MB terlalu sempit, dan harus berjalan sebagai satu proses.
-- Belum pernah dicoba: kamera dan ponsel asli, Safari, Firefox, pembaca layar, Docker, dan CI di GitHub.
-- Halaman pengaturan petugas pernah sekali menampilkan layar kesalahan saat test. Penyebabnya tidak ditemukan; 40 kali dimuat ulang tidak muncul lagi.
-- Aplikasi ponsel di `laporin_app/` belum dikompilasi sejak perubahan terakhir.
-- Pemeriksaan laporan membaca seluruh catatan setiap kali; cukup untuk ukuran RT/RW, belum untuk kota.
+- Di Vercel tidak ada koneksi realtime. Halaman laporan memeriksa status setiap 15 detik; daftar di dashboard perlu dimuat ulang.
+- Batas percobaan masuk dan wajah dihitung di database. Batas pembuatan laporan dan chat dihitung per salinan server.
+- Foto di atas 3 MB dikecilkan di web sebelum dikirim.
+- Catatan membuktikan perubahan pada data, bukan kebenaran laporan. Pemegang kunci server **dan** database bisa menulis ulang semuanya. Pemegang database saja masih bisa menghapus kejadian paling akhir tanpa ketahuan.
+- Ketepatan asisten chat dan batas kecocokan wajah belum diukur dengan orang sungguhan.
+- Belum dicoba di Safari, Firefox, atau dengan pembaca layar. APK belum diuji di perangkat fisik.
+- Paket Vercel Hobby hanya untuk pemakaian non-komersial.
+
+## Struktur repo
+
+```
+app/, components/, lib/, store/   web Next.js
+backend/                          API Express, skema Prisma, test
+laporin_app/                      aplikasi Android (Flutter)
+blockchain/                       kontrak Solidity (opsional)
+e2e/                              test browser Playwright
+docs/                             dokumentasi
+```
+
+## Berkontribusi
+
+Baca [CONTRIBUTING.md](CONTRIBUTING.md). Singkatnya: buat cabang, tulis test lebih dulu, jalankan semua pemeriksaan, lalu buka pull request. Jangan pernah memakai data orang sungguhan.
 
 ## Pembuat
 
@@ -93,4 +187,6 @@ Tim Weladalah, IT FAIR XIV 2025.
 - **Dyandra**: front end dan desain UI/UX
 - **Faris**: perumusan masalah dan solusi
 
-Next.js, Express, Prisma, PostgreSQL, Socket.io, Flutter, Solidity.
+## Lisensi
+
+Belum ada lisensi, jadi semua hak dipegang pembuatnya. Hubungi tim sebelum memakai ulang kode ini.

@@ -69,6 +69,16 @@ test('jendela yang lewat dihitung dari nol, dan permintaan berhasil bisa dikemba
   expect((await s.increment('k')).totalHits).toBe(1);
 });
 
+test('draf chat dari satu salinan bisa dikirim dari salinan lain, dan hanya sekali', async () => {
+  const [a, b] = [salinan('../services/draftLaporan'), salinan('../services/draftLaporan')];
+  const u = await buatUser();
+  await a.simpanDraft(u.id, { title: 'Lampu mati' });
+  expect((await b.ambilDraft(u.id)).reportData).toEqual({ title: 'Lampu mati' });
+  expect([await a.hapusDraft(u.id), await b.hapusDraft(u.id)]).toEqual([true, false]);
+  await a.simpanDraft(u.id, { title: 'Lama' }, -1000);
+  expect(await b.ambilDraft(u.id)).toBeNull();
+});
+
 describe('pembersihan terjadwal', () => {
   const { app } = require('../server');
   const panggil = (kunci) => request(app).get('/api/cron/bersihkan').set('Authorization', `Bearer ${kunci}`);

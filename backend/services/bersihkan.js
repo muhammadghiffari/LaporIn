@@ -6,6 +6,7 @@ async function bersihkanData() {
   const lewat = { lte: new Date() };
   await hapusKedaluwarsa();
   await prisma.faceChallenge.deleteMany({ where: { expiresAt: lewat } });
+  await prisma.chatDraft.deleteMany({ where: { expiresAt: lewat } });
   await prisma.rateLimit.deleteMany({ where: { resetAt: lewat } });
 }
 

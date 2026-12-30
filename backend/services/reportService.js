@@ -7,7 +7,7 @@ const { runFraudDetection, calculateDistance } = require('./fraudDetectionServic
 const { validatePhotoLocation } = require('./photoValidationService');
 const { validateLocationForRT, batasRt } = require('./locationValidationService');
 const { sendEmailLaporanBaru, sendEmailLocationMismatch } = require('./emailService');
-const { daftarDraftLaporan } = require('./draftLaporan');
+const { hapusDraft } = require('./draftLaporan');
 const { cleanPhoto } = require('./photoService');
 const diLatar = require('../utils/diLatar');
 const { emitReport } = require('./reportAccess');
@@ -170,7 +170,7 @@ async function kirimLaporan(io, userId, { title, description, location, imageUrl
       isSensitive: rahasia,
     },
   });
-  daftarDraftLaporan.delete(userId); // draf chat, bila ada, sudah terkirim
+  await hapusDraft(userId); // draf chat, bila ada, sudah terkirim
   const lengkap = { ...laporan, user };
 
   await sesudahTersimpan('Log pemeriksaan', () => prisma.fraudDetectionLog.createMany({

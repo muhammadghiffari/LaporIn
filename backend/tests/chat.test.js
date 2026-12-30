@@ -2,7 +2,7 @@ const request = require('supertest');
 const sharp = require('sharp');
 const { startFakeGroq, DRAF } = require('./helpers/fakeGroq');
 const { prisma, buatUser, buatLaporan } = require('./helpers/factory');
-const { daftarDraftLaporan } = require('../services/draftLaporan');
+const { ambilDraft, simpanDraft } = require('../services/draftLaporan');
 const { userFromToken } = require('../middleware/auth');
 const alamat = require('../services/geocodingService');
 
@@ -141,7 +141,7 @@ test('pesan tanpa tempat: lokasi draf memakai RT/RW warga', async () => {
 test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim lagi ke model', async () => {
   const u = await buatUser();
   const isi = 'Tetangga saya mengalami masalah di rumahnya';
-  daftarDraftLaporan.set(u.id, { reportData: { ...DRAF, description: isi, isSensitive: true }, expiresAt: Date.now() + 60_000 });
+  await simpanDraft(u.id, { ...DRAF, description: isi, isSensitive: true });
   groq.state.diterima.length = 0;
   const { body } = await request(app).post('/api/chat').set('Authorization', u.auth)
     .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, { role: 'user', content: 'kirim laporan' }] });
@@ -154,8 +154,8 @@ describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir
   const ISI = { title: 'Lampu mati', description: 'Lampu di ujung gang mati sejak kemarin', location: 'Ujung gang', category: 'infrastruktur', urgency: 'low' };
   const JAUH = { latitude: -6.21, longitude: 106.8 }; // 1,1 km dari pusat RT
   const formulir = (u, isi) => request(app).post('/api/reports').set('Authorization', u.auth).send(isi);
-  const ketik = (u, draf, lain) => {
-    if (draf) daftarDraftLaporan.set(u.id, { reportData: draf, expiresAt: Date.now() + 60_000 });
+  const ketik = async (u, draf, lain) => {
+    if (draf) await simpanDraft(u.id, draf);
     return request(app).post('/api/chat').set('Authorization', u.auth)
       .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, { role: 'user', content: 'kirim laporan' }], ...lain });
   };
@@ -180,7 +180,7 @@ describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir
     const { body } = await ketik(u, ISI, JAUH);
     expect(body).toMatchObject({ reply: expect.stringContaining('di luar'), reportData: ISI });
     expect(body.reportCreated).toBeUndefined();
-    expect([await jumlah(u), daftarDraftLaporan.has(u.id)]).toEqual([0, true]);
+    expect([await jumlah(u), Boolean(await ambilDraft(u.id))]).toEqual([0, true]);
     expect((await formulir(u, { ...ISI, ...JAUH })).status).toBe(400);
   });
 
@@ -206,7 +206,7 @@ describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir
     for (let i = 0; i < 20; i += 1) await formulir(u, {});
     const r = await ketik(u, ISI);
     expect([r.status, r.body.error]).toEqual([429, expect.stringContaining('Terlalu banyak')]);
-    expect([await jumlah(u), daftarDraftLaporan.has(u.id)]).toEqual([0, true]);
+    expect([await jumlah(u), Boolean(await ambilDraft(u.id))]).toEqual([0, true]);
   });
 
   test('catatan anti-ubah cocok', async () => {
@@ -264,11 +264,11 @@ describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir
   });
 });
 
-test('draf yang kedaluwarsa milik orang lain dihapus dari memori saat draf baru disimpan', async () => {
-  daftarDraftLaporan.set(-1, { reportData: {}, expiresAt: Date.now() - 1 });
-  daftarDraftLaporan.set(-2, { reportData: {}, expiresAt: Date.now() + 60_000 });
-  await chat(await buatUser(), PESAN);
-  expect([daftarDraftLaporan.has(-1), daftarDraftLaporan.has(-2)]).toEqual([false, true]);
+test('draf yang kedaluwarsa milik orang lain dihapus saat draf baru disimpan', async () => {
+  const [lama, masih] = [await buatUser(), await buatUser()];
+  await simpanDraft(lama.id, {}, -1000);
+  await simpanDraft(masih.id, {});
+  expect((await prisma.chatDraft.findMany({ where: { userId: { in: [lama.id, masih.id] } } })).map((d) => d.userId)).toEqual([masih.id]);
 });
 
 describe('batas per akun', () => {

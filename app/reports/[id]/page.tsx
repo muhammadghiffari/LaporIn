@@ -104,10 +104,14 @@ export default function ReportDetailPage() {
     const token = localStorage.getItem('token');
     if (!token) return;
     const socket = initSocket(token);
+    // Hosting tanpa koneksi realtime: selama tidak tersambung, laporan diminta ulang berkala.
+    const berkala = setInterval(() => {
+      if (!socket.connected && document.visibilityState === 'visible') fetchReport();
+    }, 15_000);
     socket.on('report:updated', (berubah: { id: number }) => {
       if (berubah.id === Number(params.id)) fetchReport();
     });
-    return () => { disconnectSocket(); };
+    return () => { clearInterval(berkala); disconnectSocket(); };
   }, [hasCheckedAuth, isAuthenticated, router, params.id, fetchReport]);
 
   const ubahStatus = async (status: string) => {

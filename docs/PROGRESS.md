@@ -1,5 +1,7 @@
 # Kemajuan
 
+> Catatan sebelum deployment (Desember 2026), disimpan sebagai riwayat. Keadaan sekarang: [README](../README.md) dan [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## Rencana kedua: wajah dan akun admin ([PLAN-2.md](PLAN-2.md))
 
 ~~Pemeriksaan penuh terakhir di commit `fix: findings of the final review`, 24 Desember 2026.~~
