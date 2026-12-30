@@ -40,7 +40,7 @@ function klasifikasiBalasanDraf(teks) {
     .replace(/^[\s.,!;:\-]+|[\s.,!;:\-]+$/g, '');
   if (!t) return 'lain';
   const menyebutAksi = SEBUT_AKSI_DRAF.test(t);
-  if (menyebutAksi && (/[?？]/.test(t) || /\b(jangan lupa|mungkin|kayaknya|sepertinya|ragu|bingung|terserah|gimana|bagaimana)\b/.test(t))) {
+  if (menyebutAksi && (/[?？]/.test(t) || /\b(atau|ataukah|jangan lupa|mungkin|kayaknya|sepertinya|ragu|bingung|terserah|gimana|bagaimana)\b/.test(t))) {
     return 'ambigu';
   }
   if (/(^|\s)(jangan|tidak|belum|nggak|gak|ga|enggak|tak|bukan)\b/.test(t) || /\b(tunggu|tahan|stop|hold)\b/.test(t) || /\bnanti saja\b/.test(t)) return 'tahan-tolak';
