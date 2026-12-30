@@ -44,7 +44,7 @@ test('pusat nol dapat disetel dan tetap memblokir laporan di luar radius saat ke
   try {
     const jauh = await post(warga, '/reports', { ...ISI, latitude: 0, longitude: 0.01 });
     expect(jauh.status).toBe(400);
-    expect(jauh.body.error).toMatch(/di luar batas wilayah/);
+    expect(jauh.body.error).toMatch(/di luar boundary RT\/RW/i);
     const dekat = await post(warga, '/reports', { ...ISI, latitude: '0', longitude: '1e-5' });
     expect(dekat.status).toBe(200);
   } finally {
