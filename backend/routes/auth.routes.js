@@ -455,14 +455,18 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
 
 router.delete('/users/:id', authenticate, async (req, res) => {
   try {
-    const target = await prisma.user.findUnique({ where: { id: parseInt(req.params.id) }, select: { id: true, role: true, rtRw: true } });
-    if (!target) return res.status(404).json({ error: 'User tidak ditemukan' });
-    if (target.id === req.user.userId) return res.status(403).json({ error: 'Akun sendiri tidak dapat dihapus' });
-    if (ADMIN.includes(target.role)) return res.status(403).json({ error: 'Akun admin tidak dapat dihapus' });
-    // Aturan yang sama dengan membuat akun: hanya peran di bawahnya, di wilayahnya sendiri.
-    if (!canCreateRole(req.user.role, target.role) || !validateRtRwBoundary(req.user.role, req.user.rtRw, target.rtRw).valid) {
+    const id = parseInt(req.params.id);
+    if (id === req.user.userId) return res.status(403).json({ error: 'Akun sendiri tidak dapat dihapus' });
+
+    const target = await prisma.user.findUnique({ where: { id }, select: { id: true, role: true, rtRw: true } });
+    const admin = ADMIN.includes(req.user.role);
+    // Untuk petugas wilayah, sasaran di luar cakupan dan akun yang absen mendapat jawaban yang sama.
+    if (!admin && (!target || !canCreateRole(req.user.role, target.role)
+      || !validateRtRwBoundary(req.user.role, req.user.rtRw, target.rtRw).valid)) {
       return res.status(403).json({ error: 'Anda tidak punya izin untuk tindakan ini.' });
     }
+    if (!target) return res.status(404).json({ error: 'User tidak ditemukan' });
+    if (ADMIN.includes(target.role)) return res.status(403).json({ error: 'Akun admin tidak dapat dihapus' });
     // Peran dan wilayah yang sudah diperiksa ikut syarat hapus: akun yang berubah bersamaan tidak ikut terhapus.
     await prisma.user.delete({ where: { id: target.id, role: target.role, rtRw: target.rtRw } });
     res.json({ success: true });
@@ -716,34 +720,28 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
       }
     });
     
-    if (!warga) {
-      return res.status(404).json({ error: 'Warga tidak ditemukan' });
-    }
-    
-    if (warga.role !== 'warga') {
-      return res.status(400).json({ error: 'Hanya warga yang dapat diverifikasi' });
-    }
-    
-    // Cek apakah warga sudah diverifikasi
-    if (warga.isVerified && approved) {
-      return res.status(400).json({ error: 'Warga ini sudah diverifikasi sebelumnya' });
-    }
-    
-    // Get verifier RT/RW untuk validasi
-    const verifier = await prisma.user.findUnique({
-      where: { id: idUser },
-      select: { rtRw: true }
-    });
-    
-    // Validasi: Admin RT/RW hanya bisa verifikasi warga di RT/RW mereka (kecuali Super Admin)
-    if (roleUser !== 'admin' && roleUser !== 'admin_sistem') {
-      if (!canAccessRtRw(roleUser, verifier?.rtRw, warga.rtRw)) {
-        return res.status(403).json({ 
+    if (!ADMIN.includes(roleUser)) {
+      const verifier = warga && await prisma.user.findUnique({
+        where: { id: idUser },
+        select: { rtRw: true },
+      });
+      if (!warga || !canAccessRtRw(roleUser, verifier?.rtRw, warga.rtRw)) {
+        return res.status(403).json({
           error: 'Anda hanya dapat memverifikasi warga di RT/RW Anda sendiri'
         });
       }
     }
-    
+
+    if (!warga) {
+      return res.status(404).json({ error: 'Warga tidak ditemukan' });
+    }
+    if (warga.role !== 'warga') {
+      return res.status(400).json({ error: 'Hanya warga yang dapat diverifikasi' });
+    }
+    if (warga.isVerified && approved) {
+      return res.status(400).json({ error: 'Warga ini sudah diverifikasi sebelumnya' });
+    }
+
     // Update status verifikasi
     const [updatedWarga] = await prisma.$transaction([prisma.user.update({
       // Peran, wilayah, dan status yang sudah diperiksa ikut syarat update.
