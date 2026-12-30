@@ -4,7 +4,7 @@ const sharp = require('sharp');
 const { prisma, buatUser } = require('./helpers/factory');
 const { app } = require('../server');
 const { createReport } = require('../services/reportService');
-const { jalankanAksi } = require('../services/reportWorkflow');
+const { jalankanAksi, batalkanLaporan } = require('../services/reportWorkflow');
 
 afterAll(() => prisma.$disconnect());
 
@@ -191,6 +191,53 @@ describe('revisi dan balapan', () => {
       const hasil = await api(tetangga).get(`/reports/${laporan.id}${akhiran}`);
       expect(hasil.status).toBe(403);
       expect(spy).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test.each([
+    ['aksi setelah peran aktor berubah', 'ketua_rt', 'aktor', { role: 'pengurus' }],
+    ['pembatalan setelah wilayah pelapor berubah', 'pengurus', 'pelapor', { rtRw: RT2 }],
+  ])('%s ditolak', async (_judul, role, yangDiubah, data) => {
+    const warga = await buatUser({ rtRw: RT1 });
+    const aktor = await buatUser({ role, rtRw: RT1 });
+    const laporan = await lapor(warga);
+    const id = yangDiubah === 'aktor' ? aktor.id : warga.id;
+    const transaksi = prisma.$transaction.bind(prisma);
+    let sudahDiubah = false;
+    const ubahAkun = async () => {
+      if (sudahDiubah) return;
+      await prisma.user.update({ where: { id }, data });
+      sudahDiubah = true;
+    };
+    const spy = jest.spyOn(prisma, '$transaction').mockImplementationOnce((kerja, opsi) => transaksi(async (tx) => {
+      // Commit perubahan tepat sebelum kunci akun. Pada penulis lama, sisipkan sebelum report.update.
+      const selang = new Proxy(tx, {
+        get(target, nama) {
+          if (nama === '$queryRaw') return async (sql, ...nilai) => {
+            if (sql.join('').includes('FOR SHARE')) await ubahAkun();
+            return target.$queryRaw(sql, ...nilai);
+          };
+          if (nama === 'report') return {
+            findUnique: (args) => target.report.findUnique(args),
+            update: async (args) => {
+              await ubahAkun();
+              return target.report.update(args);
+            },
+          };
+          return Reflect.get(target, nama);
+        },
+      });
+      return kerja(selang);
+    }, opsi));
+    try {
+      const mutasi = role === 'ketua_rt'
+        ? aksi(aktor, laporan.id, 'accept')
+        : batalkanLaporan({ actorId: aktor.id, reportId: laporan.id });
+      await expect(mutasi).rejects.toMatchObject({ status: 403 });
+      expect(sudahDiubah).toBe(true);
+      expect(await prisma.report.findUnique({ where: { id: laporan.id } })).toMatchObject({ status: 'pending' });
     } finally {
       spy.mockRestore();
     }
