@@ -6,6 +6,12 @@ const { app } = require('../server');
 const { createReport } = require('../services/reportService');
 const { jalankanAksi, batalkanLaporan } = require('../services/reportWorkflow');
 
+jest.mock('../services/photoService', () => {
+  const asli = jest.requireActual('../services/photoService');
+  return { ...asli, cleanPhoto: jest.fn(asli.cleanPhoto) };
+});
+const { cleanPhoto } = require('../services/photoService');
+
 afterAll(() => prisma.$disconnect());
 
 const ISI = { title: 'Lampu mati', description: 'Lampu gang mati', location: 'Gang 3', category: 'infrastruktur', urgency: 'medium' };
@@ -495,6 +501,31 @@ describe('foto bukti dan kebocoran', () => {
     expect(terlaluBesar.body.error).toMatch(/3 MB|5 MB|terlalu besar/i);
     expect(await prisma.report.findUnique({ where: { id: laporan.id } })).toMatchObject({ status: 'in_progress' });
   }, 90000);
+});
+
+describe('batas aksi laporan', () => {
+  test('pengurus RT lain ditolak sebelum pemrosesan foto', async () => {
+    const { laporan } = await siap('in_progress');
+    const pengurus = await buatUser({ role: 'pengurus', rtRw: RT2 });
+    // Panggil layanan langsung agar middleware HTTP tidak menolak lebih dulu.
+    cleanPhoto.mockClear();
+    await expect(aksi(pengurus, laporan.id, 'work_done', { photo: FOTO })).rejects.toMatchObject({ status: 403 });
+    expect(cleanPhoto).not.toHaveBeenCalled();
+  });
+
+  test('permintaan status dan eskalasi berbagi batas 60 per akun', async () => {
+    const { laporan } = await siap('pending', false);
+    const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
+    const lain = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
+    const status = `/reports/${laporan.id}/status`;
+    const eskalasi = `/reports/${laporan.id}/escalate`;
+    for (let i = 0; i < 30; i += 1) {
+      expect((await api(ketua).patch(status, { action: 'accept', revision: -1 })).status).toBe(400);
+      expect((await api(ketua).post(eskalasi, { notes: 'Alasan', revision: -1 })).status).toBe(400);
+    }
+    expect((await api(ketua).patch(status, { action: 'accept', revision: -1 })).status).toBe(429);
+    expect((await api(lain).post(eskalasi, { notes: 'Alasan', revision: -1 })).status).toBe(400);
+  });
 });
 
 describe('pembatalan eksplisit', () => {
