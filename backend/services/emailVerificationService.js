@@ -88,7 +88,7 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
       await prisma.emailVerificationCode.delete({
         where: { id: verificationCode.id }
       });
-      return { success: false, error: emailSent.error || 'Gagal mengirim email' };
+      return { success: false, error: 'Gagal mengirim email' };
     }
 
     console.log(`[Email Verification] Code sent (${type}) - Code ID: ${verificationCode.id}`);
@@ -101,7 +101,7 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
 
   } catch (error) {
     console.error('[Email Verification] Error sending code:', error);
-    return { success: false, error: error.message || 'Gagal mengirim kode verifikasi' };
+    return { success: false, error: 'Gagal mengirim kode verifikasi' };
   }
 }
 
@@ -160,7 +160,7 @@ async function verifyCode(email, code, type = 'registration') {
 
   } catch (error) {
     console.error('[Email Verification] Error verifying code:', error);
-    return { success: false, error: error.message || 'Gagal memverifikasi kode' };
+    return { success: false, error: 'Gagal memverifikasi kode' };
   }
 }
 

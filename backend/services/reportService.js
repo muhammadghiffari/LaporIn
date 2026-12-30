@@ -134,8 +134,8 @@ const jalankanSesudahTersimpan = async (apa, kerja) => {
 
 /** Laporan baru dari warga, dari formulir dan dari chat: diperiksa, disimpan, lalu diumumkan. */
 async function kirimLaporan(io, userId, { title, description, location, imageUrl, latitude, longitude, isSensitive, category, urgency }) {
-  if (![title, description].every((t) => typeof t === 'string' && t.trim()) || title.length > 255) {
-    throw new LaporanDitolak('Judul (maksimal 255 huruf) dan deskripsi wajib diisi');
+  if (![title, description].every((t) => typeof t === 'string' && t.trim()) || title.length > 255 || description.length > 5000) {
+    throw new LaporanDitolak('Judul (maksimal 255 huruf) dan deskripsi (maksimal 5000 huruf) wajib diisi');
   }
   if (location != null && (typeof location !== 'string' || location.length > 255)) throw new LaporanDitolak('Lokasi maksimal 255 huruf');
   // Lokasi di foto dibuang di sini; periksaFoto di bawah membaca foto asli.
@@ -208,7 +208,7 @@ async function changeStatus({ reportId, status, notes, userId, cancellationReaso
     const { count } = await tx.report.updateMany({
       where: { id: reportId, status: { in: dari } }, data: { status, ...(cancellationReason && { cancellationReason }) },
     });
-    if (!count) throw new Error('Status laporan ini sudah berubah atau tidak bisa diubah lagi');
+    if (!count) throw new LaporanDitolak('Status laporan ini sudah berubah atau tidak bisa diubah lagi');
     const report = await tx.report.findUnique({ where: { id: reportId } });
     const history = await tx.reportStatusHistory.create({ data: { reportId, status, notes, updatedBy: userId } });
     return { report, history, entry: await appendEntry(tx, report, userId, notes) };

@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../database/prisma');
 const { rateLimit } = require('express-rate-limit');
 const { simpanan } = require('../utils/batasDatabase');
-const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, BATAS_COBA, batasiAkun } = require('../middleware/auth');
+const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, BATAS_COBA, SEHARI, batasiAkun } = require('../middleware/auth');
 const { canAccessRtRw, rapikanRtRw } = require('../utils/permissions');
 const { ADMIN, PETUGAS, wilayahWhere } = require('../services/reportAccess');
 const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
@@ -16,6 +16,13 @@ const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
 const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true, store: simpanan('masuk') });
 const batasiGantiSandi = batasiAkun(30, { skipSuccessfulRequests: true, store: simpanan('ganti-sandi') });
 const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10, store: simpanan('kode') }); // setiap permintaan bisa mengirim email
+// batasiPercobaan tidak menghitung yang berhasil, padahal setiap pendaftaran berhasil menambah akun.
+const batasiDaftar = rateLimit({ ...BATAS_COBA, limit: 30, store: simpanan('daftar') });
+const batasiKodeAlamat = rateLimit({
+  ...BATAS_COBA, windowMs: SEHARI, limit: 5, store: simpanan('kode-alamat'),
+  keyGenerator: (req) => String(req.body?.email).trim().toLowerCase(),
+  message: { error: 'Batas kode untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
+});
 
 // Statistik warga berdasarkan jenis kelamin
 router.get('/stats/warga', authenticate, requireRole(PETUGAS), async (req, res) => {
@@ -100,7 +107,7 @@ router.get('/stats/warga', authenticate, requireRole(PETUGAS), async (req, res) 
       growth: dataPertumbuhan,
     });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: 'Permintaan tidak bisa diproses' });
   }
 });
 
@@ -205,12 +212,12 @@ router.post('/users', authenticate, async (req, res) => {
     });
   } catch (error) {
     console.error('[User Creation] Error:', error);
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: 'Permintaan tidak bisa diproses' });
   }
 });
 
 // Registrasi user baru (tanpa OTP untuk demo)
-router.post('/register', batasiPercobaan, async (req, res) => {
+router.post('/register', batasiPercobaan, batasiDaftar, async (req, res) => {
   try {
     const { email, password, name, rt_rw, jenis_kelamin } = req.body;
     if (!email || !password || !name) {
@@ -301,7 +308,7 @@ router.get('/me', authenticate, async (req, res) => {
       verified_at: user.verifiedAt
     });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: 'Permintaan tidak bisa diproses' });
   }
 });
 
@@ -505,6 +512,7 @@ router.get('/users', authenticate, async (req, res) => {
     }
     
     // Filter role (jika ada)
+    if (role && typeof role !== 'string') return res.status(400).json({ error: 'Filter peran tidak valid' });
     if (role && role !== 'all') {
       if (kondisiWhere.role) {
         // Jika sudah ada filter role, gabungkan dengan AND
@@ -512,8 +520,8 @@ router.get('/users', authenticate, async (req, res) => {
           kondisiWhere.role = {
             in: kondisiWhere.role.in.filter(r => r === role)
           };
-        } else {
-          kondisiWhere.role = role;
+        } else if (kondisiWhere.role !== role) {
+          kondisiWhere.role = { in: [] }; // saringan hanya boleh mempersempit hak lihat
         }
       } else {
         kondisiWhere.role = role;
@@ -567,7 +575,7 @@ router.get('/users', authenticate, async (req, res) => {
       limit: Number(limit),
     });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: 'Permintaan tidak bisa diproses' });
   }
 });
 
@@ -695,9 +703,7 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
     if (roleUser !== 'admin' && roleUser !== 'admin_sistem') {
       if (!canAccessRtRw(roleUser, verifier?.rtRw, warga.rtRw)) {
         return res.status(403).json({ 
-          error: 'Anda hanya dapat memverifikasi warga di RT/RW Anda sendiri',
-          yourRtRw: verifier?.rtRw,
-          wargaRtRw: warga.rtRw
+          error: 'Anda hanya dapat memverifikasi warga di RT/RW Anda sendiri'
         });
       }
     }
@@ -793,7 +799,7 @@ router.patch('/profile', authenticate, async (req, res) => {
     });
   } catch (error) {
     console.error('[Profile Update] Error:', error);
-    res.status(400).json({ error: error.message || 'Gagal memperbarui profil' });
+    res.status(400).json({ error: 'Gagal memperbarui profil' });
   }
 });
 
@@ -849,12 +855,12 @@ router.patch('/password', authenticate, batasiGantiSandi, async (req, res) => {
     });
   } catch (error) {
     console.error('[Password Change] Error:', error);
-    res.status(400).json({ error: error.message || 'Gagal mengubah password' });
+    res.status(400).json({ error: 'Gagal mengubah password' });
   }
 });
 
 // Send email verification code (OTP)
-router.post('/send-verification-code', batasiKode, async (req, res) => {
+router.post('/send-verification-code', batasiKode, batasiKodeAlamat, async (req, res) => {
   try {
     const { email, type = 'registration' } = req.body;
     
@@ -862,14 +868,18 @@ router.post('/send-verification-code', batasiKode, async (req, res) => {
       return res.status(400).json({ error: 'Email wajib diisi' });
     }
     
-    // Validate email format
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    // Hanya alamat polos: bentuk seperti "Nama <a@example.com>" atau daftar alamat sampai ke kotak surat yang sama.
+    const alamat = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (alamat.length > 254 || !/^[^\s@<>(),;:"\\[\]]+@[^\s@<>(),;:"\\[\]]+\.[^\s@<>(),;:"\\[\]]+$/.test(alamat)) {
       return res.status(400).json({ error: 'Format email tidak valid' });
+    }
+    // Belum ada bagian aplikasi yang memakai jenis lain, dan jenis lain melewati pemeriksaan akun.
+    if (type !== 'registration') {
+      return res.status(400).json({ error: 'Jenis kode tidak valid' });
     }
     
     const { sendVerificationCode } = require('../services/emailVerificationService');
-    const result = await sendVerificationCode(email, type, null);
+    const result = await sendVerificationCode(alamat, type, null);
     
     if (!result.success) {
       return res.status(400).json({ error: result.error || 'Gagal mengirim kode verifikasi' });
@@ -895,12 +905,16 @@ router.post('/verify-code', batasiKode, async (req, res) => {
       return res.status(400).json({ error: 'Email dan kode verifikasi wajib diisi' });
     }
     
+    if (typeof email !== 'string' || typeof code !== 'string' || !['registration', 'change_email'].includes(type)) {
+      return res.status(400).json({ error: 'Email atau kode verifikasi tidak valid' });
+    }
+
     if (!code.match(/^\d{6}$/)) {
       return res.status(400).json({ error: 'Kode verifikasi harus 6 digit angka' });
     }
     
     const { verifyCode } = require('../services/emailVerificationService');
-    const result = await verifyCode(email, code, type);
+    const result = await verifyCode(email.trim().toLowerCase(), code, type);
     
     if (!result.success) {
       return res.status(400).json({ error: result.error || 'Kode verifikasi tidak valid' });

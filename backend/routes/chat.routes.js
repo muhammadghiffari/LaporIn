@@ -200,7 +200,8 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
       .filter((m) => m && (typeof m.content === 'string' || m.imageUrl))
       .map((m) => ({
         role: m.role === 'user' || m.role === 'assistant' ? m.role : 'user',
-        content: String(m.content || '').slice(0, 4000),
+        // Deretan spasi diringkas: pola alamat di bawah melambat berlipat-lipat karenanya.
+        content: typeof m.content === 'string' ? m.content.replace(/(\s)\s+/g, '$1').slice(0, 4000) : '',
         imageUrl: m.imageUrl || m.image_url || null, // Preserve imageUrl
       }))
       .slice(-12); // limit context
@@ -324,7 +325,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
    
     try {
       // 1. Coba AI NLP dulu untuk semantic understanding
-      const aiResult = await detectIntentWithAI(pesanUserTerakhir, contextMessages);
+      const aiResult = await detectIntentWithAI(pesanTeredit, contextMessages);
       
       // 2. Jika AI confidence > 0.7 → gunakan hasil AI
       if (aiResult && aiResult.confidence > 0.7) {
@@ -355,6 +356,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
     const polaKonfirmasi = /(setuju|ya kirim|kirim laporan|kirimkan|sudah sesuai|lanjut kirim|oke kirim|ok kirim|oke lanjut|lanjutkan kirim|silakan kirim|tolong.*kirim|kirim.*segera|segera.*kirim|kirim.*tolong|tolong.*segera.*kirim|segera.*kirimkan|kirimkan.*segera)/i;
     const polaBatal = /(batal|jangan kirim|tidak jadi|nanti saja|jangan dulu|hold dulu)/i;
     const polaKirimLangsung = /(langsung.*kirim|kirim.*langsung|otomatis.*kirim|kirim.*otomatis|langsung.*buat|buat.*langsung|langsung.*send|send.*langsung|segera.*kirim|kirim.*segera)/i;
+    const polaTolakKirim = /\b(jangan|belum|tidak|gak|ga|enggak|nggak)\s+(?:\w+\s+){0,2}\w*(kirim|lanjut)/i;
     const draftTertunda = await ambilDraft(idUser);
    
     // Log untuk debugging
@@ -422,7 +424,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
     const isNewReport = hasNewReportInMessage || (hasImageInMessage && /(buatin|buatkan|bikin|tolong buat|bisa buat|minta buat|laporan|report)/i.test(pesanUserTerakhir));
    
    
-    if (polaKonfirmasi.test(pesanKecil) && !isNewReport && draftTertunda) {
+    if (polaKonfirmasi.test(pesanKecil) && !polaBatal.test(pesanKecil) && !polaTolakKirim.test(pesanKecil) && !isNewReport && draftTertunda) {
       // HANYA jika ini benar-benar konfirmasi (tidak ada laporan baru di pesan DAN draft sudah ada)
      
       // PERBAIKAN: Cek apakah draft sudah pernah dikirim (prevent duplicate)
@@ -1810,7 +1812,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           }
          
           // Cek apakah user minta kirim langsung/otomatis
-          const mintaKirimLangsung = polaKirimLangsung.test(lastUserMsg);
+          const mintaKirimLangsung = polaKirimLangsung.test(lastUserMsg) && !polaBatal.test(lastUserMsg) && !polaTolakKirim.test(lastUserMsg);
          
           // Cek apakah ada gambar di reportData (SUDAH di-set di atas)
           const hasImageInReportData = !!reportData.imageUrl;
@@ -1875,7 +1877,9 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
           
           // Deteksi laporan sensitif dari pesan user (jika belum terdeteksi)
           if (!reportData.isSensitive) {
-            const fullMessageText = `${lastUserMsg} ${reportData.description || ''} ${reportData.title || ''}`;
+            // Draf disusun juga dari pesan sebelumnya, jadi permintaan rahasia di sana ikut dibaca.
+            const ceritaWarga = messages.filter((m) => m.role === 'user').map((m) => m.content).join(' ');
+            const fullMessageText = `${ceritaWarga} ${reportData.description || ''} ${reportData.title || ''}`;
             reportData.isSensitive = detectSensitiveReport(fullMessageText);
           }
          
@@ -2284,13 +2288,15 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}
     // Coba sekali lagi dengan AI jika masih bisa
     if (groq && req.body?.messages) {
       try {
-        const lastMessage = req.body.messages[req.body.messages.length - 1]?.content || '';
+        const lastMessage = req.body.messages[req.body.messages.length - 1]?.content;
+        const teks = typeof lastMessage === 'string' ? lastMessage.slice(0, 4000) : '';
+        const { name } = (await prisma.user.findUnique({ where: { id: req.user.userId }, select: { name: true } })) ?? {};
         const simplePrompt = [
           {
             role: 'system',
             content: `Kamu adalah Asisten LaporIn untuk platform pelaporan RT/RW. Jawab dalam Bahasa Indonesia dengan singkat dan jelas. Role: ${req.user?.role || 'warga'}.`
           },
-          { role: 'user', content: redactPII(String(lastMessage)) }
+          { role: 'user', content: redactPII(teks).replaceAll(name || '[nama]', '[nama]') }
         ];
        
         const emergencyResponse = await groq.chat.completions.create({

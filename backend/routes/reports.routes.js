@@ -186,8 +186,6 @@ router.get('/', authenticate, async (req, res) => {
       } else {
         errorMessage = 'Database error';
       }
-    } else {
-      errorMessage = error.message || errorMessage;
     }
     
     res.status(statusCode).json({ 
@@ -460,7 +458,7 @@ router.get('/map', authenticate, async (req, res) => {
     // Jika boundary RT terpilih, coba ambil boundary RW (parent) agar bisa ditampilkan bersamaan
     if (boundaryType === 'rt') {
       let parentLabelCandidate = null;
-      if (rwFilter) {
+      if (rwFilter && ['admin', 'admin_sistem'].includes(roleUser)) {
         parentLabelCandidate = rwFilter;
       } else if (boundaryLabel?.includes('/')) {
         const parts = boundaryLabel.split('/');
@@ -625,6 +623,14 @@ router.post('/admin/rt-rw/set-location', authenticate, requirePermission(PERMISS
       return res.status(400).json({ error: 'Radius harus antara 100-10000 meter' });
     }
     
+    const titikWajar = (t) => {
+      const [lat, lng] = [t?.lat ?? t?.latitude, t?.lng ?? t?.longitude];
+      return typeof lat === 'number' && Math.abs(lat) <= 90 && typeof lng === 'number' && Math.abs(lng) <= 180;
+    };
+    if (polygon != null && !(Array.isArray(polygon) && polygon.length >= 3 && polygon.length <= 500 && polygon.every(titikWajar))) {
+      return res.status(400).json({ error: 'Batas wilayah harus 3 sampai 500 titik koordinat' });
+    }
+
     const parsedRadius = radius ? parseInt(radius, 10) : null;
     const isSuperAdmin = roleUser === 'admin' || roleUser === 'admin_sistem';
     
@@ -1090,7 +1096,7 @@ router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: error instanceof LaporanDitolak ? error.message : 'Permintaan tidak bisa diproses' });
   }
 });
 
@@ -1377,7 +1383,7 @@ router.get('/:id', authenticate, muatLaporan, async (req, res) => {
       }))
     });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: error instanceof LaporanDitolak ? error.message : 'Permintaan tidak bisa diproses' });
   }
 });
 
@@ -1421,7 +1427,7 @@ router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_U
     
     res.json(reportData);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: error instanceof LaporanDitolak ? error.message : 'Permintaan tidak bisa diproses' });
   }
 });
 
@@ -1435,6 +1441,10 @@ router.post('/:id/cancel', authenticate, muatLaporan, async (req, res) => {
       return res.status(403).json({ error: 'Anda tidak memiliki izin untuk membatalkan laporan ini' });
     }
     
+    if (reason != null && (typeof reason !== 'string' || reason.length > 1000)) {
+      return res.status(400).json({ error: 'Alasan pembatalan maksimal 1000 huruf' });
+    }
+
     // Hanya bisa cancel jika status masih pending
     if (laporan.status !== 'pending') {
       return res.status(400).json({ 
@@ -1460,7 +1470,7 @@ router.post('/:id/cancel', authenticate, muatLaporan, async (req, res) => {
     });
   } catch (error) {
     console.error('Error cancelling report:', error);
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: error instanceof LaporanDitolak ? error.message : 'Permintaan tidak bisa diproses' });
   }
 });
 

@@ -20,15 +20,15 @@ function canCreateRole(creatorRole, targetRole) {
     return allowedRoles.includes(targetRole);
   }
   
-  // Ketua RT bisa buat: sekretaris_rt, pengurus, warga
+  // Ketua RT bisa buat: sekretaris_rt, warga. Akun pengurus boleh mengubah status laporan, jadi hanya RW dan admin yang membuatnya.
   if (creatorRole === 'ketua_rt') {
-    const allowedRoles = ['sekretaris_rt', 'sekretaris', 'pengurus', 'warga'];
+    const allowedRoles = ['sekretaris_rt', 'sekretaris', 'warga'];
     return allowedRoles.includes(targetRole);
   }
   
-  // Sekretaris RT bisa buat: pengurus, warga
+  // Sekretaris RT bisa buat: warga
   if (creatorRole === 'sekretaris_rt' || creatorRole === 'sekretaris') {
-    const allowedRoles = ['pengurus', 'warga'];
+    const allowedRoles = ['warga'];
     return allowedRoles.includes(targetRole);
   }
   

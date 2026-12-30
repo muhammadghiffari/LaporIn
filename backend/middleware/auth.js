@@ -18,7 +18,7 @@ async function userFromToken(token) {
     where: { id: decoded.userId }, select: { id: true, role: true, rtRw: true, isVerified: true, passwordHash: true },
   });
   if (!user || decoded.sandi !== sidikSandi(user)) return null;
-  return { userId: user.id, role: user.role, rtRw: user.rtRw, isVerified: user.isVerified, sandi: decoded.sandi };
+  return { userId: user.id, role: user.role, rtRw: user.rtRw, isVerified: user.isVerified, sandi: decoded.sandi, exp: decoded.exp };
 }
 
 const belumDiverifikasi = (user) => user.role === 'warga' && !user.isVerified;

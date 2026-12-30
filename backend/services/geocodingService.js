@@ -1,12 +1,21 @@
 const axios = require('axios');
 
+/** Hanya angka dalam rentang bumi yang boleh masuk ke alamat layanan peta. */
+const koordinat = (latitude, longitude) => {
+  const [lat, lng] = [Number(latitude), Number(longitude)];
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
+};
+
 /**
  * Reverse geocoding: Convert latitude/longitude to address
  * @param {number} latitude - GPS latitude
  * @param {number} longitude - GPS longitude
  * @returns {Promise<string|null>} Formatted address string or null if failed
  */
-async function reverseGeocode(latitude, longitude) {
+async function reverseGeocode(lintang, bujur) {
+  const titik = koordinat(lintang, bujur);
+  if (!titik) return null;
+  const [latitude, longitude] = titik;
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   
   if (!apiKey) {
@@ -156,7 +165,10 @@ async function tanyaPosisi(address) {
  * @param {number} longitude - GPS longitude
  * @returns {Promise<string|null>} Formatted address string or null if failed
  */
-async function reverseGeocodeOSM(latitude, longitude) {
+async function reverseGeocodeOSM(lintang, bujur) {
+  const titik = koordinat(lintang, bujur);
+  if (!titik) return null;
+  const [latitude, longitude] = titik;
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`;
     

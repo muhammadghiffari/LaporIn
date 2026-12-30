@@ -48,6 +48,10 @@ Boleh memakai endpoint tidak berarti melihat semua isinya. Aturan isinya ada di 
 Tanpa masuk (jumlah percobaan dibatasi, kecuali `/health`): `POST /auth/register`, `POST /auth/login`,
 `POST /auth/send-verification-code`, `POST /auth/verify-code`, `POST /auth/face/login/start`, `POST /auth/face/login`, `GET /health`.
 
+## Akun pengurus
+
+Akun `pengurus` boleh mengubah status laporan, jadi hanya admin RW dan admin yang membuat atau menghapusnya. Ketua dan sekretaris RT tidak bisa.
+
 ## Akun admin
 
 Akun `admin` dan `admin_sistem` tidak bisa dihapus lewat aplikasi, dan perannya tidak bisa diubah, juga oleh `admin_sistem`.

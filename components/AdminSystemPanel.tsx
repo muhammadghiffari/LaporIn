@@ -91,10 +91,10 @@ export default function AdminSystemPanel() {
       return ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt'];
     }
     if (currentRole === 'ketua_rt') {
-      return ['warga', 'pengurus', 'sekretaris_rt'];
+      return ['warga', 'sekretaris_rt'];
     }
     if (currentRole === 'sekretaris_rt' || currentRole === 'sekretaris') {
-      return ['warga', 'pengurus'];
+      return ['warga'];
     }
     return []; // Pengurus dan warga tidak bisa buat user
   };

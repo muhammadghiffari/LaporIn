@@ -97,7 +97,7 @@ async function detectIntentWithAI(teksAsli, konteksAsli = '') {
   }
   
   // Check cache dulu
-  const cacheKey = `${text.toLowerCase().trim()}_${context.slice(0, 50)}`;
+  const cacheKey = JSON.stringify([text.toLowerCase().trim(), context]); // semua yang dibaca model
   const cached = intentCache.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
     return cached.result;
@@ -328,8 +328,16 @@ function classifyReport(title = '', description = '') {
   return { category, urgency, confidence: 0.6 };
 }
 
+const MAKS_TEKS = 4000;
+/** Hanya tulisan yang pendek yang diolah: yang lain bisa menjatuhkan atau membekukan server. */
+const teksWajar = (...isian) => (req, res, next) => {
+  const wajar = (v) => v === undefined || (typeof v === 'string' && v.length <= MAKS_TEKS);
+  if (isian.every((nama) => wajar(req.body?.[nama]))) return next();
+  res.status(400).json({ error: `Teks harus berupa tulisan, maksimal ${MAKS_TEKS} huruf` });
+};
+
 // Enhanced intent detection dengan AI + keyword fallback
-router.post('/intent', batasiAI, async (req, res) => {
+router.post('/intent', batasiAI, teksWajar('text', 'context'), async (req, res) => {
   try {
     const { text = '', context = '' } = req.body || {};
     
@@ -364,7 +372,7 @@ router.post('/intent', batasiAI, async (req, res) => {
   }
 });
 
-router.post('/classify', (req, res) => {
+router.post('/classify', teksWajar('title', 'description'), (req, res) => {
   try {
     const { title = '', description = '' } = req.body || {};
     const out = classifyReport(title, description);
@@ -374,7 +382,7 @@ router.post('/classify', (req, res) => {
   }
 });
 
-router.post('/redact', (req, res) => {
+router.post('/redact', teksWajar('text'), (req, res) => {
   try {
     const { text = '' } = req.body || {};
     res.json({ text: redactPII(text) });

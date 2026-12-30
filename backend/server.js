@@ -10,7 +10,7 @@ const faceRoutes = require('./routes/face.routes');
 const reportsRoutes = require('./routes/reports.routes');
 const chatRoutes = require('./routes/chat.routes');
 const { router: nlpRoutes } = require('./routes/nlp.routes');
-const { userFromToken, belumDiverifikasi } = require('./middleware/auth');
+const { authenticate, userFromToken, belumDiverifikasi } = require('./middleware/auth');
 const { bersihkanData } = require('./services/bersihkan');
 
 const app = express();
@@ -42,8 +42,9 @@ app.use(cors({
 app.use('/api/auth/face', express.json({ limit: '1610kb' }), (err, req, res, next) => {
   res.status(err.status ?? 400).json({ error: 'Permintaan terlalu besar atau tidak bisa dibaca' });
 });
-// Foto dikirim sebagai base64 (maksimal 5 MB, lihat photoService), jadi batasnya sedikit lebih besar
-app.use(express.json({ limit: '10mb' }));
+// Foto dikirim sebagai base64 (maksimal 5 MB, lihat photoService). Hanya dua alamat ini yang menerimanya, dan baru sesudah masuk.
+app.post(['/api/reports', '/api/chat'], authenticate, express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '100kb' }));
 
 // Socket hanya untuk akun aktif. Perubahan laporan dikirim lewat emitReport (services/reportAccess.js),
 // yang memeriksa hak lihat setiap soket.

@@ -24,8 +24,9 @@ try {
 function calculateTextSimilarity(text1, text2) {
   if (!text1 || !text2) return 0;
   
-  const str1 = text1.toLowerCase().trim();
-  const str2 = text2.toLowerCase().trim();
+  // Dipotong: includes() di bawah bisa berjalan sangat lama pada dua teks panjang.
+  const str1 = text1.slice(0, 5000).toLowerCase().trim();
+  const str2 = text2.slice(0, 5000).toLowerCase().trim();
   
   if (str1 === str2) return 1.0;
   if (str1.length === 0 || str2.length === 0) return 0;

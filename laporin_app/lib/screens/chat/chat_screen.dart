@@ -155,7 +155,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         // Set pending draft jika ada reportData (SELALU set untuk memastikan tombol CTA muncul)
         if (response.data['reportData'] != null) {
           _pendingReportDraft = response.data['reportData'];
-          debugPrint('✅ Draft set dengan reportData (image): ${response.data['reportData']}');
+          debugPrint('✅ Draft set dengan reportData (image)');
         } else {
           _pendingReportDraft = null;
         }
@@ -235,7 +235,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         // Set pending draft jika ada reportData (SELALU set untuk memastikan tombol CTA muncul)
         if (response.data['reportData'] != null) {
           _pendingReportDraft = response.data['reportData'];
-          debugPrint('✅ Draft set dengan reportData: ${response.data['reportData']}');
+          debugPrint('✅ Draft set dengan reportData');
         } else {
           // Clear draft jika tidak ada reportData
           _pendingReportDraft = null;

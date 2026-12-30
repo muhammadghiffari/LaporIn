@@ -51,6 +51,10 @@ async function emitReport(io, event, report, payload) {
   });
   const viewers = new Map(users.filter((u) => !belumDiverifikasi(u)).map((u) => [u.id, { userId: u.id, role: u.role, rtRw: u.rtRw, sandi: sidikSandi(u) }]));
   for (const socket of sockets) {
+    if (socket.data.viewer.exp * 1000 <= Date.now()) {
+      socket.disconnect(true);
+      continue;
+    }
     const viewer = viewers.get(socket.data.viewer.userId);
     if (viewer?.sandi === socket.data.viewer.sandi && canViewReport(viewer, report)) socket.emit(event, payload);
   }

@@ -1,0 +1,293 @@
+/** Temuan audit keamanan: setiap test di sini gagal sebelum celahnya ditutup. */
+const transport = [];
+jest.mock('nodemailer', () => ({ createTransport: (opsi) => { transport.push(opsi); return { sendMail: async () => ({}) }; } }));
+Object.assign(process.env, { EMAIL_HOST: 'localhost', EMAIL_PORT: '587', EMAIL_USER: 'pengirim@example.com', EMAIL_PASS: 'x' });
+const fs = require('fs');
+const path = require('path');
+const axios = require('axios');
+const request = require('supertest');
+const { startFakeGroq } = require('./helpers/fakeGroq');
+const { prisma, buatUser, buatLaporan } = require('./helpers/factory');
+const { ambilDraft, simpanDraft } = require('../services/draftLaporan');
+const { userFromToken } = require('../middleware/auth');
+const { redactPII } = require('../utils/redactPII');
+
+let groq, app;
+
+beforeAll(async () => {
+  groq = await startFakeGroq();
+  process.env.GROQ_API_KEY = 'kunci-tiruan';
+  process.env.GROQ_BASE_URL = groq.url;
+  ({ app } = require('../server')); // sesudah alamat model tiruan dipasang
+});
+afterAll(async () => {
+  for (const k of ['EMAIL_HOST', 'EMAIL_PORT', 'EMAIL_USER', 'EMAIL_PASS']) process.env[k] = '';
+  await groq.stop();
+  await prisma.$disconnect();
+});
+
+const kirim = (u, alamat, isi) => request(app).post(`/api${alamat}`).set('Authorization', u.auth).send(isi);
+const lama = (kerja) => { const mulai = Date.now(); kerja(); return Date.now() - mulai; };
+
+describe('teks panjang tidak membekukan server', () => {
+  test.each([
+    ['alamat dengan ribuan spasi', `jalan${' '.repeat(4000)}x`],
+    ['mirip email yang tidak selesai', 'a.'.repeat(32000)],
+  ])('redactPII: %s', (_, teks) => {
+    expect(lama(() => redactPII(teks))).toBeLessThan(500);
+  });
+
+  test('redactPII tetap menyamarkan email, telepon, dan alamat bernomor', () => {
+    expect(redactPII('budi.s+rt@example.com')).toBe('[email]');
+    expect(redactPII('hubungi 021-5550-1234 ya')).toBe('hubungi [telp] ya');
+    expect(redactPII('di Jl. Mawar Indah No. 5')).toBe('di [alamat]');
+    expect(redactPII('Jalan Melati, No 12A')).toBe('[alamat]');
+    expect(redactPII('jalan rusak di depan balai')).toBe('jalan rusak di depan balai');
+  });
+
+  test.each(['/nlp/intent', '/nlp/classify', '/nlp/redact'])('%s menolak teks yang terlalu panjang', async (alamat) => {
+    const u = await buatUser();
+    const isi = 'a'.repeat(5000);
+    const r = await kirim(u, alamat, { text: isi, title: isi });
+    expect(r.status).toBe(400);
+  });
+
+  test('chat: alamat dengan ribuan spasi dijawab cepat', async () => {
+    const u = await buatUser();
+    const mulai = Date.now();
+    await kirim(u, '/chat', { messages: [{ role: 'user', content: `tolong buatkan laporan lampu mati di jl${' '.repeat(3900)}x` }] });
+    expect(Date.now() - mulai).toBeLessThan(3000);
+  }, 120000);
+});
+
+describe('masukan yang bukan teks', () => {
+  test.each([1, { a: 1 }, ['x']])('/nlp/intent dengan text %p ditolak, server tidak mati', async (text) => {
+    const u = await buatUser();
+    const r = await kirim(u, '/nlp/intent', { text }).timeout(5000);
+    expect(r.status).toBe(400);
+  });
+
+  test('chat: isi pesan berupa objek tidak membawa teks panjang ke model', async () => {
+    const u = await buatUser();
+    groq.state.diterima.length = 0;
+    const r = await kirim(u, '/chat', {
+      messages: [{ imageUrl: 'x', content: { toString: 1, valueOf: 1 } }, { role: 'user', content: `halo ${'x'.repeat(50000)}` }],
+    });
+    expect(r.status).toBe(200);
+    for (const badan of groq.state.diterima) {
+      for (const pesan of JSON.parse(badan).messages.filter((m) => m.role === 'user')) expect(pesan.content.length).toBeLessThan(20000);
+    }
+  });
+});
+
+describe('persetujuan dan kerahasiaan di chat', () => {
+  const PESAN = 'tolong buatkan laporan lampu jalan mati di gang melati contoh';
+  const DRAF_UJI = { title: 'Got mampet', description: 'Got di depan balai warga mampet', location: 'Balai warga', category: 'infrastruktur', urgency: 'low' };
+  const chat = (u, content) => kirim(u, '/chat', { messages: [{ role: 'user', content: 'halo' }, { role: 'user', content }] });
+
+  test.each(['jangan kirim laporan', 'jangan kirim laporan itu dulu', 'batal, jangan lanjutkan kirim'])('"%s" tidak mengirim draf', async (kata) => {
+    const u = await buatUser();
+    await simpanDraft(u.id, DRAF_UJI);
+    await chat(u, kata);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  test('"jangan langsung kirim" hanya membuat draf', async () => {
+    const u = await buatUser();
+    const { body } = await chat(u, `jangan langsung kirim, ${PESAN}`);
+    expect(body.reportCreated).toBeUndefined();
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  test('cerita rahasia di pesan sebelumnya membuat draf ditandai rahasia', async () => {
+    const u = await buatUser();
+    const { body } = await kirim(u, '/chat', { messages: [
+      { role: 'user', content: 'ada kekerasan di rumah tetangga, lampu jalan di gang melati contoh juga mati' },
+      { role: 'assistant', content: 'Baik, ada lagi?' },
+      { role: 'user', content: PESAN },
+    ] });
+    expect(body.reportData.isSensitive).toBe(true);
+    expect((await ambilDraft(u.id)).reportData.isSensitive).toBe(true);
+  });
+
+  test('nama pengguna tidak ikut ke model penebak maksud', async () => {
+    const u = await buatUser({ name: 'Zulaikha Permatasari' });
+    groq.state.diterima.length = 0;
+    await chat(u, 'halo, saya Zulaikha Permatasari, apa kabar?');
+    const intent = groq.state.diterima.filter((b) => b.includes('INTENTS yang tersedia'));
+    expect(intent.length).toBeGreaterThan(0);
+    for (const b of intent) expect(b).not.toContain('Zulaikha Permatasari');
+  });
+
+  test('hasil tebakan maksud tidak dipakai ulang untuk konteks yang berbeda', async () => {
+    const [a, b] = [await buatUser(), await buatUser()];
+    const awal = 'x'.repeat(60);
+    groq.state.diterima.length = 0;
+    await kirim(a, '/nlp/intent', { text: 'cek konteks berbeda', context: `${awal} satu` });
+    await kirim(b, '/nlp/intent', { text: 'cek konteks berbeda', context: `${awal} dua` });
+    expect(groq.state.diterima).toHaveLength(2);
+  });
+});
+
+describe('batas masukan', () => {
+  const besar = { email: 'a@example.com', password: 'x'.repeat(500000) };
+
+  test('badan permintaan besar tanpa masuk ditolak sebelum diproses', async () => {
+    expect((await request(app).post('/api/auth/login').send(besar)).status).toBe(413);
+    expect((await request(app).post('/api/reports').send(besar)).status).toBe(401);
+    expect((await request(app).post('/api/chat').send(besar)).status).toBe(401);
+    expect((await request(app).post('/api/reports').set('Authorization', 'Bearer palsu').send(besar)).status).toBe(401);
+  });
+
+  test('deskripsi laporan dibatasi', async () => {
+    const u = await buatUser();
+    const r = await kirim(u, '/reports', { title: 'Got', description: 'a'.repeat(6000), location: 'Balai warga' });
+    expect(r.status).toBe(400);
+  });
+
+  test.each(['x'.repeat(5000), { a: 1 }])('alasan pembatalan %# yang tidak wajar ditolak', async (reason) => {
+    const u = await buatUser();
+    const laporan = await buatLaporan(u);
+    expect((await kirim(u, `/reports/${laporan.id}/cancel`, { reason })).status).toBe(400);
+    expect((await prisma.report.findUnique({ where: { id: laporan.id } })).status).toBe('pending');
+  });
+
+  test('batas wilayah harus berupa titik yang wajar', async () => {
+    const u = await buatUser({ role: 'ketua_rt', rtRw: 'RT001/RW611' });
+    const set = (polygon) => kirim(u, '/reports/admin/rt-rw/set-location', { latitude: -6.2, longitude: 106.8, radius: 500, polygon });
+    const titik = { lat: -6.2, lng: 106.8 };
+    expect((await set([1, 2, 3])).status).toBe(400);
+    expect((await set(Array(600).fill(titik))).status).toBe(400);
+    expect((await set([titik, { lat: 'a', lng: 1 }, titik])).status).toBe(400);
+    expect((await set([titik, { lat: -6.21, lng: 106.8 }, { lat: -6.2, lng: 106.81 }])).status).toBe(200);
+    expect((await set(null)).status).toBe(200);
+  });
+
+  test('koordinat yang bukan angka tidak dikirim ke layanan peta', async () => {
+    const { reverseGeocode, reverseGeocodeOSM } = require('../services/geocodingService');
+    const get = jest.spyOn(axios, 'get').mockResolvedValue({ data: {} });
+    process.env.GOOGLE_MAPS_API_KEY = 'kunci-tiruan';
+    try {
+      expect(await reverseGeocode('1&result_type=x', '2')).toBeNull();
+      expect(await reverseGeocodeOSM('1&zoom=3', '2')).toBeNull();
+      expect(get).not.toHaveBeenCalled();
+    } finally {
+      process.env.GOOGLE_MAPS_API_KEY = '';
+      get.mockRestore();
+    }
+  });
+});
+
+describe('hak akses dan kebocoran data', () => {
+  test('saringan peran tidak bisa memperluas daftar akun ketua RT', async () => {
+    const rtRw = 'RT001/RW612';
+    const ketua = await buatUser({ role: 'ketua_rt', rtRw });
+    await buatUser({ role: 'admin', rtRw });
+    await buatUser({ rtRw });
+    const daftar = (q) => request(app).get(`/api/auth/users?${q}`).set('Authorization', ketua.auth);
+    expect((await daftar('role=admin')).body.data).toEqual([]);
+    expect((await daftar('role[not]=warga')).status).toBe(400);
+    expect((await daftar('role=warga')).body.data.map((x) => x.role)).toEqual(['warga']);
+  });
+
+  test('penolakan verifikasi tidak menyebut RT/RW warga di luar wilayah', async () => {
+    const ketua = await buatUser({ role: 'ketua_rt', rtRw: 'RT001/RW613' });
+    const warga = await buatUser({ rtRw: 'RT002/RW613', isVerified: false });
+    const r = await kirim(ketua, `/auth/warga/${warga.id}/verify`, { approved: false });
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.body)).not.toContain('RT002/RW613');
+  });
+
+  test('rwFilter di peta hanya berlaku untuk admin', async () => {
+    const titik = { rtRwLatitude: -6.2, rtRwLongitude: 106.8, rtRwRadius: 500 };
+    await buatUser({ role: 'ketua_rt', rtRw: 'RT001/RW614', ...titik });
+    await buatUser({ role: 'admin_rw', rtRw: 'RT000/RW615', ...titik });
+    const warga = await buatUser({ rtRw: 'RT001/RW614' });
+    const { body } = await request(app).get('/api/reports/map?rwFilter=RW615').set('Authorization', warga.auth);
+    expect(JSON.stringify(body)).not.toContain('RW615');
+  });
+
+  test.each([
+    ['daftar laporan', (u) => request(app).get('/api/reports?status[ngawur]=1').set('Authorization', u.auth)],
+    ['ubah profil', (u) => request(app).patch('/api/auth/profile').set('Authorization', u.auth).send({ name: 'Uji', jenis_kelamin: { ngawur: 1 } })],
+  ])('%s: pesan galat database tidak dikirim ke pengguna', async (_, panggil) => {
+    const r = await panggil(await buatUser());
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(r.body.error).not.toMatch(/prisma|invocation|\/routes\//i);
+  });
+
+  test('soket dengan token kedaluwarsa tidak lagi menerima perubahan', async () => {
+    const { emitReport } = require('../services/reportAccess');
+    const u = await buatUser();
+    const viewer = await userFromToken(u.auth.split(' ')[1]);
+    const laporan = await buatLaporan(u);
+    const soket = (exp) => ({ data: { viewer: { ...viewer, exp } }, emit: jest.fn(), disconnect: jest.fn() });
+    const [hidup, mati] = [soket(viewer.exp), soket(Math.floor(Date.now() / 1000) - 1)];
+    await emitReport({ fetchSockets: async () => [hidup, mati] }, 'report:updated', { ...laporan, user: u }, {});
+    expect(hidup.emit).toHaveBeenCalled();
+    expect(mati.emit).not.toHaveBeenCalled();
+    expect(mati.disconnect).toHaveBeenCalled();
+  });
+});
+
+describe('pendaftaran, kode email, dan konfigurasi', () => {
+  test('pendaftaran yang berhasil juga dibatasi', async () => {
+    const daftar = (i) => request(app).post('/api/auth/register')
+      .send({ email: `banyak${Date.now()}-${i}@example.com`, password: 'uji-coba-123', name: 'Banyak' });
+    const status = [];
+    for (let i = 0; i < 31; i += 1) status.push((await daftar(i)).status);
+    expect(status[0]).toBe(200);
+    expect(status[30]).toBe(429);
+  }, 60000);
+
+  test.each([
+    [{ email: 'baru@example.com', type: 'change_email' }],
+    [{ email: 'a<korban@example.com>', type: 'registration' }],
+    [{ email: 'a,korban@example.com', type: 'registration' }],
+  ])('kode email tidak dikirim untuk %p', async (isi) => {
+    expect((await request(app).post('/api/auth/send-verification-code').send(isi)).status).toBe(400);
+  });
+
+  test('variasi huruf besar tidak melewati jeda pengiriman kode', async () => {
+    const minta = (email) => request(app).post('/api/auth/send-verification-code').send({ email });
+    expect((await minta('jeda@example.com')).status).toBe(200);
+    expect((await minta('JEDA@example.com')).status).toBe(400);
+  });
+
+  test.each([
+    [{ email: { contains: '' }, code: '123456' }],
+    [{ email: 'a@example.com', code: 123456 }],
+    [{ email: 'a@example.com', code: '123456', type: { not: 'x' } }],
+  ])('verify-code menolak %p', async (isi) => {
+    const r = await request(app).post('/api/auth/verify-code').send(isi);
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe('Email atau kode verifikasi tidak valid');
+  });
+
+  test('SMTP wajib memakai TLS', () => {
+    require('../services/emailService');
+    expect(transport.at(-1)).toMatchObject({ requireTLS: true });
+  });
+
+  test('konfigurasi: proxy di Render dan task affinity Android', () => {
+    const baca = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+    expect(baca('render.yaml')).toMatch(/key: TRUST_PROXY\s+value: 1/);
+    expect(baca('../laporin_app/android/app/src/main/AndroidManifest.xml')).toContain('android:taskAffinity=""');
+  });
+});
+
+describe('akun pengurus', () => {
+  const buatPengurus = (pembuat, rtRw) => kirim(pembuat, '/auth/users', {
+    email: `petugas${Date.now()}-${Math.random()}@example.com`, password: 'uji-coba-123', name: 'Petugas', role: 'pengurus', rt_rw: rtRw,
+  });
+
+  test.each(['ketua_rt', 'sekretaris_rt', 'sekretaris'])('%s tidak bisa membuat akun yang boleh mengubah status', async (role) => {
+    const rtRw = 'RT001/RW616';
+    expect((await buatPengurus(await buatUser({ role, rtRw }), rtRw)).status).toBe(403);
+  });
+
+  test('admin RW tetap bisa membuat akun pengurus di RW-nya', async () => {
+    const rw = await buatUser({ role: 'admin_rw', rtRw: 'RT000/RW616' });
+    expect((await buatPengurus(rw, 'RT001/RW616')).status).toBe(200);
+  });
+});
