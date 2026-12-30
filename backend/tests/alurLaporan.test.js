@@ -163,6 +163,39 @@ describe('revisi dan balapan', () => {
     expect(await prisma.report.findUnique({ where: { id: laporan.id } })).toMatchObject({ status: 'in_progress' });
   });
 
+  test('detail memakai id riwayat tertinggi walaupun waktunya lebih lama', async () => {
+    const warga = await buatUser({ rtRw: RT1 });
+    const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
+    const laporan = await lapor(warga);
+    const terima = await aksi(ketua, laporan.id, 'accept');
+    await prisma.reportStatusHistory.update({
+      where: { id: terima.revision }, data: { createdAt: new Date(0) },
+    });
+
+    const detail = await api(ketua).get(`/reports/${laporan.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.history[0].id).toBe(terima.revision);
+    expect(detail.body.revision).toBe(terima.revision);
+  });
+
+  test.each(['', '/completion-photo'])('GET /reports/:id%s memeriksa wilayah dalam snapshot', async (akhiran) => {
+    const { warga, laporan } = await siap('awaiting_verification');
+    const tetangga = await buatUser({ rtRw: RT1 });
+    await prisma.report.update({ where: { id: laporan.id }, data: { completionPhoto: FOTO } });
+    const transaksi = prisma.$transaction.bind(prisma);
+    const spy = jest.spyOn(prisma, '$transaction').mockImplementationOnce(async (baca, opsi) => {
+      await prisma.user.update({ where: { id: warga.id }, data: { rtRw: RT2 } });
+      return transaksi(baca, opsi);
+    });
+    try {
+      const hasil = await api(tetangga).get(`/reports/${laporan.id}${akhiran}`);
+      expect(hasil.status).toBe(403);
+      expect(spy).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('dua verifikasi bersamaan: tepat satu berhasil', async () => {
     const warga = await buatUser({ rtRw: RT1 });
     const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
@@ -290,13 +323,26 @@ describe('foto bukti dan kebocoran', () => {
     const lain = await buatUser({ rtRw: 'RT009/RW009' });
     const boleh = await api(tetangga).get(`/reports/${laporan.id}/completion-photo`);
     expect(boleh.status).toBe(200);
-    expect(boleh.body).toEqual({ photo: stored });
+    expect(boleh.body).toEqual({ photo: stored, revision: await revisi(laporan.id) });
     expect((await api(lain).get(`/reports/${laporan.id}/completion-photo`)).status).toBe(403);
 
     const belum = await lapor(warga);
     expect((await api(warga).get(`/reports/${belum.id}/completion-photo`)).status).toBe(404);
     expect((await api(warga).get(`/reports/${belum.id}`)).body.has_completion_photo).toBe(false);
     expect(adminRw.rtRw).toBe('RT003/RW003');
+  });
+
+  test('foto bukti mengembalikan foto dan revisi yang sama atau menolak revisi lama', async () => {
+    const { warga, laporan, stored } = await laporanSelesaiDenganFoto();
+    const revision = await revisi(laporan.id);
+    const url = `/reports/${laporan.id}/completion-photo`;
+    const cocok = await api(warga).get(`${url}?revision=${revision}`);
+    expect(cocok.status).toBe(200);
+    expect(cocok.body).toEqual({ photo: stored, revision });
+    const basi = await api(warga).get(`${url}?revision=0`);
+    expect(basi.status).toBe(409);
+    expect(basi.body).not.toHaveProperty('photo');
+    expect((await api(warga).get(`${url}?revision=abc`)).status).toBe(400);
   });
 
   test('saringan ?escalated=1 hanya mengembalikan laporan yang diteruskan', async () => {
