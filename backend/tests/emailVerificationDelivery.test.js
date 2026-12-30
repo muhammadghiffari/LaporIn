@@ -105,3 +105,19 @@ test('rotasi IPv6 dalam satu prefix /64 memakai satu jatah pasangan email', asyn
     app.set('trust proxy', sebelumnya);
   }
 });
+
+test('email kirim ulang menunjukkan waktu kedaluwarsa kode yang sama', async () => {
+  const email = 'kedaluwarsa-kode@example.com';
+  const mulai = Date.UTC(2027, 5, 15, 0, 0, 0);
+  const jam = jest.spyOn(Date, 'now').mockReturnValue(mulai);
+  const pertama = await sendVerificationCode(email);
+  expect(pertama.success).toBe(true);
+
+  jam.mockReturnValue(mulai + 9 * MENIT);
+  expect(await sendVerificationCode(email)).toMatchObject({ success: true, codeId: pertama.codeId });
+  expect(kirimEmail).toHaveBeenCalledTimes(2);
+  for (const [{ text, html }] of kirimEmail.mock.calls) {
+    expect(text).toMatch(/15 Juni 2027.*07[.:]10[.:]00 WIB/);
+    expect(html).toMatch(/15 Juni 2027.*07[.:]10[.:]00 WIB/);
+  }
+});
