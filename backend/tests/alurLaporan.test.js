@@ -328,6 +328,41 @@ describe('foto bukti dan kebocoran', () => {
     return { warga, ketua, pengurus, adminRw, admin, laporan, stored: stored.completionPhoto };
   }
 
+  test.each(['accept', 'cancel'])('mutasi %s tidak membaca kolom completionPhoto', async (action) => {
+    const warga = await buatUser({ rtRw: RT1 });
+    const admin = await buatUser({ role: 'admin' });
+    const laporan = await lapor(warga);
+    const transaksi = prisma.$transaction.bind(prisma);
+    const baris = [];
+    const spy = jest.spyOn(prisma, '$transaction').mockImplementationOnce((kerja, opsi) => transaksi(
+      (tx) => kerja(new Proxy(tx, {
+        get(target, nama) {
+          if (nama !== 'report') return Reflect.get(target, nama);
+          return {
+            findUnique: async (args) => {
+              const hasil = await target.report.findUnique(args);
+              baris.push(hasil);
+              return hasil;
+            },
+            update: async (args) => {
+              const hasil = await target.report.update(args);
+              baris.push(hasil);
+              return hasil;
+            },
+          };
+        },
+      })), opsi,
+    ));
+    try {
+      if (action === 'cancel') await batalkanLaporan({ actorId: admin.id, reportId: laporan.id });
+      else await aksi(admin, laporan.id, action);
+      expect(baris).toHaveLength(3);
+      for (const row of baris) expect(row).not.toHaveProperty('completionPhoto');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('foto tidak bocor di daftar, peta, feed, detail, statistik, dan mutasi', async () => {
     const { warga, ketua, pengurus, admin, laporan, stored } = await laporanSelesaiDenganFoto();
     expect(stored).toMatch(/^data:image\/png;base64,/);
