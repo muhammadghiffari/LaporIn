@@ -46,11 +46,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       pesan = 'Kode verifikasi telah dikirim ke email Anda.';
       warna = Colors.green;
     } catch (e) {
-      final error = pesanServer(e, 'Gagal mengirim kode verifikasi.');
-      if (error.contains('Gagal mengirim email')) {
+      if (emailTidakAktif(e)) {
         pesan = 'Layanan email sedang tidak aktif. Anda tetap bisa mendaftar tanpa kode.';
       } else {
-        pesan = error;
+        pesan = pesanServer(e, 'Gagal mengirim kode verifikasi.');
       }
       warna = Colors.red;
     }
