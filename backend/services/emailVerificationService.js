@@ -22,17 +22,7 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
       return { success: false, error: 'Invalid verification type' };
     }
 
-    // Check if email already exists (for registration only)
-    if (type === 'registration') {
-      const existingUser = await prisma.user.findUnique({
-        where: { email },
-        select: { id: true }
-      });
-      if (existingUser) {
-        return { success: false, error: 'Email sudah terdaftar' };
-      }
-    }
-
+    // Email yang sudah terdaftar tetap diberi kode dan jawaban yang sama, supaya keberadaan akun tidak bocor.
     // Check for existing unverified code (within 1 minute) - prevent spam
     const oneMinuteAgo = new Date(Date.now() - 60 * 1000);
     const existingCode = await prisma.emailVerificationCode.findFirst({

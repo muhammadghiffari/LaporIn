@@ -82,9 +82,11 @@ describe('RT/RW ditulis dengan cara lain', () => {
   };
   beforeAll(async () => {
     admin = await buatUser({ role: 'admin', rtRw: null });
-    const { body } = await request(app).post('/api/auth/register')
-      .send({ email: `cara${Math.random()}@example.com`, password: 'uji-coba-123', name: 'Pendaftar', rt_rw: 'rt1/rw79' });
-    warga = body.user;
+    const email = `cara${Math.random()}@example.com`;
+    expect((await request(app).post('/api/auth/register')
+      .send({ email, password: 'uji-coba-123', name: 'Pendaftar', rt_rw: 'rt1/rw79' })).status).toBe(200);
+    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    warga = { ...user, rt_rw: user.rtRw };
   });
 
   test('mendaftar, dibuat, dan diubah: selalu disimpan sebagai RT001/RW079', async () => {
@@ -175,12 +177,12 @@ describe('pendaftaran gagal karena server', () => {
   afterEach(() => jest.restoreAllMocks());
 
   test.each([
-    ['database bermasalah', Object.assign(new Error('rahasia internal'), { code: 'P1001' }), 500, 'Pendaftaran gagal karena masalah di server. Isian Anda sudah benar, coba lagi beberapa saat lagi.'],
-    ['email keduluan dipakai', Object.assign(new Error('unik'), { code: 'P2002' }), 400, 'Email sudah terdaftar'],
-  ])('%s: alasannya jelas tanpa rincian internal', async (_, galat, status, pesan) => {
+    ['database bermasalah', Object.assign(new Error('rahasia internal'), { code: 'P1001' }), 500, { error: 'Pendaftaran gagal karena masalah di server. Isian Anda sudah benar, coba lagi beberapa saat lagi.' }],
+    ['email keduluan dipakai', Object.assign(new Error('unik'), { code: 'P2002' }), 200, { message: 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.' }],
+  ])('%s: alasannya jelas tanpa rincian internal', async (_, galat, status, badan) => {
     jest.spyOn(prisma.user, 'create').mockRejectedValue(galat);
     jest.spyOn(console, 'error').mockImplementation(() => {});
     const r = await request(app).post('/api/auth/register').send(data());
-    expect([r.status, r.body]).toEqual([status, { error: pesan }]);
+    expect([r.status, r.body]).toEqual([status, badan]);
   });
 });

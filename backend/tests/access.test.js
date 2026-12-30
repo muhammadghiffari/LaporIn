@@ -113,9 +113,10 @@ describe('akun', () => {
   const daftar = (b) => request(app).post('/api/auth/register')
     .send({ email: `d${Math.random()}@example.com`, password: 'rahasia-uji', name: 'Pendaftar', rt_rw: RT1, ...b });
   test('mendaftar sendiri selalu menjadi warga yang belum diverifikasi', async () => {
-    const res = await daftar({ role: 'admin' });
+    const email = `d${Math.random()}@example.com`;
+    const res = await daftar({ email, role: 'admin' });
     expect(res.status).toBe(200);
-    const user = await prisma.user.findUnique({ where: { id: res.body.user.id } });
+    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
     expect(user).toMatchObject({ role: 'warga', isVerified: false });
   });
   describe('huruf besar dan kecil di email', () => {
@@ -126,7 +127,8 @@ describe('akun', () => {
       const email = baru();
       const admin = await buatUser({ role: 'admin' });
       expect((await daftar({ email, password })).status).toBe(200);
-      expect((await daftar({ email: email.toLowerCase() })).status).toBe(400);
+      expect((await daftar({ email: email.toLowerCase() })).status).toBe(200);
+      expect(await prisma.user.count({ where: { email: { equals: email, mode: 'insensitive' } } })).toBe(1);
       expect((await api(admin).post('/auth/users', { email: email.toUpperCase(), password, name: 'x', role: 'warga', rt_rw: RT1 })).status).toBe(400);
       const { id } = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
       await prisma.user.update({ where: { id }, data: { isVerified: true } });
@@ -143,7 +145,8 @@ describe('akun', () => {
       const [a, b] = [await buatUser({ email }), await buatUser({ email: email.toLowerCase() })];
       expect([(await masuk(a.email)).body.user.id, (await masuk(b.email)).body.user.id]).toEqual([a.id, b.id]);
       expect((await masuk(email.toUpperCase())).status).toBe(401); // tidak menebak akun yang mana
-      expect((await daftar({ email: email.toUpperCase() })).status).toBe(400);
+      expect((await daftar({ email: email.toUpperCase() })).status).toBe(200);
+      expect(await prisma.user.count({ where: { email: { equals: email, mode: 'insensitive' } } })).toBe(2);
       const admin = await buatUser({ role: 'admin' });
       const simpan = await request(app).put(`/api/auth/users/${a.id}`).set('Authorization', admin.auth).send({ name: 'Nama baru', email, role: 'warga', rt_rw: RT1 });
       expect([simpan.status, simpan.body.user?.email]).toEqual([200, email]);

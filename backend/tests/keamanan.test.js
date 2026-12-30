@@ -319,6 +319,41 @@ describe('batas login password per email', () => {
   }, 60000);
 });
 
+describe('email tidak bisa ditebak dari jawaban', () => {
+  test('login email yang tidak ada tetap membandingkan hash palsu', async () => {
+    const bcrypt = require('bcryptjs');
+    const banding = jest.spyOn(bcrypt, 'compare');
+    try {
+      const r = await request(app).post('/api/auth/login').set('X-Forwarded-For', ipBaru())
+        .send({ email: `tidak-ada-${Date.now()}@example.com`, password: 'salah-sekali' });
+      expect(r.status).toBe(401);
+      expect(banding).toHaveBeenCalled();
+    } finally {
+      banding.mockRestore();
+    }
+  });
+
+  test('jawaban pendaftaran sama untuk email baru dan yang sudah terdaftar', async () => {
+    const lama = await buatUser();
+    const daftar = (email) => request(app).post('/api/auth/register').set('X-Forwarded-For', ipBaru())
+      .send({ email, password: 'uji-coba-123', name: 'Pendaftar', rt_rw: 'RT001/RW001' });
+    const baru = await daftar(`baru-${Date.now()}@example.com`);
+    const ulang = await daftar(lama.email);
+    expect([baru.status, ulang.status]).toEqual([200, 200]);
+    expect(baru.body).toEqual(ulang.body);
+    expect(await prisma.user.findUnique({ where: { id: lama.id } })).toMatchObject({ email: lama.email });
+  });
+
+  test('jawaban kirim kode sama untuk email baru dan yang sudah terdaftar', async () => {
+    const lama = await buatUser();
+    const minta = (email) => request(app).post('/api/auth/send-verification-code').set('X-Forwarded-For', ipBaru()).send({ email });
+    const baru = await minta(`kode-baru-${Date.now()}@example.com`);
+    const ulang = await minta(lama.email);
+    expect([baru.status, ulang.status]).toEqual([200, 200]);
+    expect({ ...baru.body, codeId: undefined }).toEqual({ ...ulang.body, codeId: undefined });
+  });
+});
+
 describe('akun pengurus', () => {
   const buatPengurus = (pembuat, rtRw) => kirim(pembuat, '/auth/users', {
     email: `petugas${Date.now()}-${Math.random()}@example.com`, password: 'uji-coba-123', name: 'Petugas', role: 'pengurus', rt_rw: rtRw,

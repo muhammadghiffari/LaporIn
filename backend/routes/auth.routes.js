@@ -13,6 +13,9 @@ const { deretWaktu } = require('../utils/deretWaktu');
 const router = express.Router();
 const AKUN_BERUBAH = { error: 'Akun ini baru saja diubah orang lain. Tutup formulir ini, lalu buka lagi.' };
 const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
+const PESAN_DAFTAR = 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.';
+// Dibandingkan bila email tidak ada, supaya lama jawaban login tidak membedakan email terdaftar dan tidak.
+const HASH_PALSU = '$2a$10$ooHvlsw6Pnc5LK3rouABK.5tjMzXQGWVokjDWCQWiEhO/vJo2EiGm';
 const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true, store: simpanan('masuk') });
 const batasiGantiSandi = batasiAkun(30, { skipSuccessfulRequests: true, store: simpanan('ganti-sandi') });
 const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10, store: simpanan('kode') }); // setiap permintaan bisa mengirim email
@@ -235,24 +238,21 @@ router.post('/register', batasiPercobaan, batasiDaftar, async (req, res) => {
     }
     const rtRw = rt_rw ? rapikanRtRw(rt_rw) : null;
     if (rt_rw && !rtRw) return res.status(400).json(SALAH_RT_RW);
-    if ((await akunBeremail(email)).length) {
-      return res.status(400).json({ error: 'Email sudah terdaftar' });
-    }
+    // Jawaban sama untuk email baru dan yang sudah ada. Password tetap dihitung hash-nya supaya lamanya juga sama.
+    const [passwordHash, akun] = await Promise.all([bcrypt.hash(password, 10), akunBeremail(email)]);
+    if (akun.length) return res.json({ message: PESAN_DAFTAR });
 
     // Mendaftar sendiri selalu menjadi warga. Peran lain dibuat petugas lewat POST /users.
-    const user = await prisma.user.create({
+    await prisma.user.create({
       data: {
-        email: email.toLowerCase(), name, role: 'warga', passwordHash: await bcrypt.hash(password, 10),
+        email: email.toLowerCase(), name, role: 'warga', passwordHash,
         rtRw, jenisKelamin: jenis_kelamin || null, isVerified: false,
       },
     });
     // Tanpa token: akun baru bisa dipakai setelah diverifikasi pengurus RT/RW.
-    res.json({
-      user: { id: user.id, email: user.email, name: user.name, role: user.role, rt_rw: user.rtRw, is_verified: false },
-      message: 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.',
-    });
+    res.json({ message: PESAN_DAFTAR });
   } catch (error) {
-    if (error.code === 'P2002') return res.status(400).json({ error: 'Email sudah terdaftar' });
+    if (error.code === 'P2002') return res.json({ message: PESAN_DAFTAR });
     console.error('[Registration] Error:', error.code ?? error.name);
     res.status(500).json({ error: 'Pendaftaran gagal karena masalah di server. Isian Anda sudah benar, coba lagi beberapa saat lagi.' });
   }
@@ -265,7 +265,8 @@ router.post('/login', batasiPercobaan, batasiMasukEmail, batasiMasukEmailSehari,
       return res.status(400).json({ error: 'Email dan password wajib diisi' });
     }
     const user = await cariAkun(email);
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    const cocok = await bcrypt.compare(password, user?.passwordHash ?? HASH_PALSU);
+    if (!user || !cocok) {
       return res.status(401).json({ error: 'Email atau password salah.' });
     }
     if (belumDiverifikasi(user)) {
