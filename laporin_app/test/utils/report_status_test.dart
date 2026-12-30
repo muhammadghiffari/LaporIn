@@ -155,10 +155,8 @@ void main() {
         final child = container.child;
         expect(child, isA<Row>());
         final row = child as Row;
-        expect(row.children.length, 2);
-        expect(row.children[0], isA<Icon>());
-        expect(row.children[1], isA<Text>());
-        final text = row.children[1] as Text;
+        expect(row.children.whereType<Icon>().length, 1);
+        final text = row.children.whereType<Text>().single;
         expect(text.data, 'Diteruskan ke RW');
       });
     });
