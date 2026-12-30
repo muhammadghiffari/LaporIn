@@ -42,7 +42,7 @@ describe('teks panjang tidak membekukan server', () => {
 
   test('redactPII tetap menyamarkan email, telepon, dan alamat bernomor', () => {
     expect(redactPII('budi.s+rt@example.com')).toBe('[email]');
-    expect(redactPII('nama%x@mail.com')).toBe('[email]');
+    expect(redactPII('nama%x@example.com')).toBe('[email]');
     expect(redactPII('hubungi 021-5550-1234 ya')).toBe('hubungi [telp] ya');
     expect(redactPII('0812.3456.7890')).toBe('[telp]');
     expect(redactPII('(0812) 3456-7890')).toBe('[telp]');
@@ -440,8 +440,13 @@ describe('email tidak bisa ditebak dari jawaban', () => {
 
   test('jawaban pendaftaran sama untuk email baru dan yang sudah terdaftar', async () => {
     const lama = await buatUser();
-    const daftar = (email) => request(app).post('/api/auth/register').set('X-Forwarded-For', ipBaru())
-      .send({ email, password: 'uji-coba-123', name: 'Pendaftar', rt_rw: 'RT001/RW001' });
+    const daftar = async (email) => {
+      await prisma.emailVerificationCode.create({
+        data: { email, code: '111222', type: 'registration', expiresAt: new Date(Date.now() + 600000) },
+      });
+      return request(app).post('/api/auth/register').set('X-Forwarded-For', ipBaru())
+        .send({ email, password: 'uji-coba-123', name: 'Pendaftar', rt_rw: 'RT001/RW001', code: '111222' });
+    };
     const baru = await daftar(`baru-${Date.now()}@example.com`);
     const ulang = await daftar(lama.email);
     expect([baru.status, ulang.status]).toEqual([200, 200]);
