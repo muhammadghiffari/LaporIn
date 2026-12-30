@@ -4,7 +4,7 @@ Tabel ini diperiksa oleh `backend/tests/endpoints.test.js`: setiap baris dipangg
 yang belum ditulis di sini membuat test gagal. `ya` = boleh, `-` = ditolak (403), `sendiri` = hanya untuk laporan sendiri.
 
 Berlaku untuk semua baris: peran dibaca dari database, bukan dari token. Warga yang belum diverifikasi selalu ditolak.
-Boleh memakai endpoint tidak berarti melihat semua isinya. Aturan isinya ada di bawah tabel.
+Hak memakai endpoint tetap mengikuti cakupan data dan status yang dijelaskan di bawah tabel. `sekretaris` mengikuti aturan `sekretaris_rt`, dan `admin_sistem` mengikuti aturan `admin`.
 
 | Endpoint | warga | pengurus | sekretaris_rt | ketua_rt | admin_rw | admin | Untuk apa |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -55,20 +55,24 @@ Tanpa masuk (jumlah percobaan dibatasi, kecuali `/health`): `POST /auth/register
 
 Bila layanan email aktif (`EMAIL_HOST`, `EMAIL_USER`, dan `EMAIL_PASS` diisi), `POST /auth/register` wajib menyertakan `code`
 6 digit yang dikirim lewat `POST /auth/send-verification-code` untuk email itu. Kode hanya bisa dipakai sekali dan berlaku
-10 menit. Bila layanan email tidak dikonfigurasi, pendaftaran tetap bisa tanpa kode, dan akun tetap menunggu verifikasi pengurus.
+10 menit sejak kode dibuat. Akun baru tetap menunggu verifikasi petugas.
+
 Pengiriman ulang memakai kode dan tenggat yang sama selama kode masih berlaku dan belum dipakai. Email menampilkan waktu
 kedaluwarsa dalam WIB. Setelah pengiriman berhasil, tunggu satu menit sebelum meminta lagi untuk email yang sama. Jatah per
 24 jam adalah 5 pengiriman sukses per pasangan IP dan email serta 20 pengiriman sukses per email. Untuk kuota pasangan,
-IPv6 dikelompokkan per prefiks /64. Batas 10 permintaan per 15 menit per alamat jaringan berlaku untuk kirim dan verifikasi kode, dihitung bersama.
+IPv6 dikelompokkan per prefiks /64. Batas alamat jaringan 10 permintaan per 15 menit menjumlahkan kirim dan verifikasi kode.
+
+Saat layanan email nonaktif, permintaan kode yang valid dijawab 503 dengan `email_disabled: true` dan pendaftaran dapat dilanjutkan
+tanpa kode. SMTP aktif yang gagal mengirim juga menjawab 503 dan pendaftaran tetap memerlukan kode. Web dan Android
+menawarkan pendaftaran tanpa kode hanya saat menerima penanda itu.
 
 Jawaban `POST /auth/register` dan `POST /auth/send-verification-code` sama untuk email yang sudah terdaftar maupun belum.
 
 ## Masuk dengan password
 
 Percobaan yang gagal dihitung per email di database: 10 kali dalam 15 menit dan 50 kali dalam 24 jam. Yang berhasil tidak
-dihitung. Batas 30 percobaan gagal dalam 15 menit per alamat jaringan juga tetap berlaku. Karena batas per email ini, orang
-lain yang tahu email Anda bisa menutup sementara masuk dengan password sebuah akun; batas ini melindungi dari tebakan dari
-banyak alamat. Sesudah batas, server menjawab 429.
+dihitung. Batas 30 percobaan gagal per 15 menit per alamat jaringan juga berlaku. Setelah salah satu batas tercapai, server
+menjawab 429 sampai jendela batas berakhir.
 
 ## Akun pengurus
 
@@ -78,14 +82,12 @@ Akun `pengurus` dan `ketua_rt` dibuat oleh admin RW di RW-nya atau admin. Ketua 
 ## Akun admin
 
 Akun `admin` dan `admin_sistem` tidak bisa dihapus lewat aplikasi, dan perannya tidak bisa diubah, juga oleh `admin_sistem`.
-Tanpa aturan kedua, admin bisa dijadikan warga dulu lalu dihapus. Email admin lain juga tidak bisa diubah, karena itu mengunci
-akunnya. Email sendiri boleh diubah. `admin_sistem` tetap boleh mengubah nama dan data lain sebuah akun admin.
+Admin dapat mengubah emailnya sendiri. Admin lain tetap bisa mengubah nama dan data akun yang diizinkan.
 
 ## Masuk dengan wajah
 
-Hanya untuk warga yang sudah diverifikasi, dan mati sampai warga menyetujuinya. Setelah 12 bulan, data wajah kedaluwarsa ditolak saat
-login dan oleh `GET /auth/face`. Pembersihan dilakukan saat server mulai dan setiap 24 jam selama server berjalan, dan bisa tertunda
-bila server mati atau database gagal. Data wajah juga terhapus bila warga mematikannya, mengganti password, menjadi petugas,
+Hanya di web untuk warga terverifikasi yang menyatakan sudah berumur 18 tahun dan memberikan persetujuan. Setelah 12 bulan, data wajah kedaluwarsa ditolak saat
+login dan oleh `GET /auth/face`. Pembersihan dilakukan oleh Vercel Cron, atau saat server biasa mulai dan setiap 24 jam selama berjalan. Data wajah juga terhapus bila warga mematikannya, mengganti password, menjadi petugas,
 verifikasinya dicabut, atau akunnya dihapus. Batas jatah per email adalah 5 percobaan gagal dalam 15 menit dan 20 dalam 24 jam,
 dan baru dikurangi setelah tantangannya sah dan wajahnya terbaca (pencocokan benar-benar dicoba); tantangan palsu atau gambar
 tak terbaca tidak menghabiskan jatah email. Batas 30 percobaan dalam 15 menit per alamat jaringan dan 10 kali mulai mendaftarkan
@@ -94,7 +96,7 @@ wajah dalam 15 menit per akun tetap berlaku. Batas login wajah dan password terp
 ## Keluar
 
 Keluar mematikan semua token akun itu di server, jadi perangkat lain ikut keluar. Bila server tidak terjangkau saat keluar, token hanya
-dihapus dari perangkat dan tetap berlaku sampai habis masanya (7 hari).
+dihapus dari perangkat. Token memiliki masa berlaku paling lama tujuh hari.
 
 ## Ganti password
 
@@ -115,17 +117,20 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 | `GET /reports/:id/completion-photo` | 60 | - |
 
 Semua hitungan di tabel ini disimpan di database (tabel `rate_limits`), jadi berlaku sama di semua salinan server.
-`GET /reports` memberi paling banyak 1000 laporan per permintaan; `total` menyebut jumlah semuanya, dan `offset` meminta sisanya.
+`GET /reports` memberi paling banyak 1.000 laporan per permintaan. Gunakan `total` dan `offset` untuk mengambil halaman berikut.
+Ulangi `status` untuk meminta beberapa status, misalnya `?status=pending&status=in_progress`. Filter `resolved` juga mencakup
+laporan lama berstatus `completed`. `category` dan `urgency` masing-masing menerima satu nilai teks.
 
 ## Batas ukuran masukan
 
 | Masukan | Batas |
 | --- | --- |
-| Parser JSON Express | 10 MB untuk `POST /reports`, `POST /chat`, dan `PATCH /reports/:id/status` sesudah masuk. Rute lain 100 KB, dengan pengecualian rute wajah 1610 KB |
+| Parser JSON Express | 10 MiB (`10mb`) untuk `POST /reports`, `POST /chat`, dan `PATCH /reports/:id/status` sesudah masuk. Parser umum 100 KiB dan rute wajah 1.610 KiB |
 | Badan permintaan di Vercel | 4,5 MB secara bawaan, termasuk Base64 dan seluruh JSON. Untuk unggahan bukti, targetkan badan permintaan di bawah 4 MB |
+| Berkas gambar masuk | Maksimal 5 MiB setelah Base64 didekode, dengan format JPEG, PNG, atau WebP |
 | Foto bukti selesai | 3 MiB (3 × 1.024 × 1.024 byte) diukur dari byte gambar bersih, tanpa tambahan ukuran Base64. Server menolak foto bersih yang lebih besar dengan 413 |
 | Deskripsi laporan | 5.000 huruf |
-| Alasan pembatalan | 1.000 huruf |
+| Catatan aksi dan alasan pembatalan | 1.000 huruf |
 | Teks untuk `/nlp/*` | 4.000 huruf |
 | Batas wilayah | 3 sampai 500 titik |
 
@@ -134,19 +139,24 @@ Vercel dapat menolak permintaan sebelum mencapai parser Express. [Batas badan pe
 
 ## Mode ketat lokasi dan foto
 
-Bila `LOCATION_STRICT_MODE=true`, laporan wajib membawa koordinat yang sah (angka hingga, latitude -90 sampai 90, longitude
--180 sampai 180; 0 dianggap angka sah) dan lokasi harus di dalam batas wilayah RT/RW; koordinat kosong atau tidak sah ditolak 400.
-Bila `PHOTO_STRICT_MODE=true`, koordinat yang sah juga wajib ada, dan foto harus memiliki waktu pengambilan yang tidak lebih tua
-dari batas usia serta tidak lebih dari 5 menit di masa depan; foto tanpa waktu pengambilan ditolak 400. Bila kedua mode mati
-(bawaan), pelanggaran hanya menjadi peringatan. Catatan anti-ubah memakai format hash berversi: catatan lama (versi 0) tetap
-lolos pemeriksaan, baris biasa memakai versi 1 (mengikat ringkasan AI dan waktu laporan dibuat), dan baris aksi memakai versi 2
-(menambah aksi, hash foto bukti, dan waktu kejadian). Pemeriksaan juga mencocokkan `escalated_at` dan `completion_photo` dengan
-baris riwayat eskalasi/bukti selesai yang sesuai.
+Kedua mode ketat mewajibkan koordinat yang sah. Latitude harus di antara −90 dan 90, dan longitude di antara −180 dan 180.
+Koordinat nol sah. Jika dikirim sebagai string, seluruhnya harus berupa angka. Masukan tidak sah ditolak dengan 400.
+
+`LOCATION_STRICT_MODE=true` menolak lokasi yang berada di luar batas RT yang disetel. `PHOTO_STRICT_MODE=true` memeriksa waktu
+pengambilan bila foto dilampirkan. Foto tanpa waktu, lebih tua dari batas usia, atau lebih dari lima menit di masa depan ditolak.
+Pelanggaran lokasi dan metadata menjadi peringatan bila mode masing-masing nonaktif.
+
+## Chat dan laporan rahasia
+
+Chat dapat menyusun draf laporan biasa. Warga meninjau draf sebelum menyetujui pengiriman. Chat yang mengenali isi rahasia atau
+menerima draf bertanda rahasia mengarahkan warga ke formulir dan tidak menawarkan konfirmasi pengiriman di chat. Gunakan formulir
+sejak awal untuk materi rahasia. Pastikan **Rahasia** tercentang sebelum mengirim. Isi laporan bertanda rahasia tidak dikirim ke Groq
+atau OpenAI. [Keamanan dan privasi](../README.md#keamanan-dan-privasi)
 
 ## Sambungan realtime
 
-Satu akun boleh memiliki paling banyak 5 sambungan Socket.io sekaligus; sambungan ke-6 ditolak. Di Vercel (tanpa WebSocket)
-batas ini tidak terpakai.
+Satu akun memperoleh lima slot Socket.io simultan per proses yang melayani koneksi. Sambungan berikutnya ditolak sampai slot
+dilepas. Dalam konfigurasi Vercel proyek ini, web memakai pembaruan berkala jika soket tidak tersambung.
 
 ## Mengubah akun
 
@@ -168,25 +178,37 @@ Penolakan berakhir di `rejected`; pembatalan berakhir di `cancelled`. Eskalasi k
 | `verify_done` | `awaiting_verification` | `resolved` | - | ya | hanya jika sudah diteruskan | ya |
 | `verify_not_done` (wajib catatan) | `awaiting_verification` | `in_progress` | - | ya | hanya jika sudah diteruskan | ya |
 
-Aksi dengan `action` dan eskalasi wajib mengirim `revision` dari `GET /reports/:id`. Bila revisi sudah berubah, server menjawab 409
-"Laporan sudah berubah, muat ulang". `admin` dan `admin_sistem` boleh bertindak meskipun akunnya tidak memiliki RT/RW. Eskalasi mengikuti
-RT/RW pelapor saat ini (tidak menyimpan RW tujuan). `GET /reports/:id` mengirim `revision`, `allowed_actions`, `escalated`,
-`escalated_at`, `has_completion_photo`, dan riwayat dengan `action` + `notes` (tanpa `photoHash`). Foto bukti terakhir diambil
-lewat `GET /reports/:id/completion-photo` dan tidak pernah ada di respons daftar, peta, feed, statistik, chat, socket, atau mutasi.
-`POST /reports/:id/cancel` tidak mewajibkan `revision`. Pembatalan hanya boleh saat laporan masih `pending`, oleh warga pemilik
-laporan, pengurus di RT pelapor, atau admin.
+Bentuk baru `PATCH /reports/:id/status` menerima `{ action, revision, notes?, photo? }`. `POST /reports/:id/escalate` menerima
+`{ notes, revision }`. Revisi adalah ID riwayat tertinggi dari `GET /reports/:id` (0 bila riwayat kosong). Jika berbeda dari
+revisi terkini, server menjawab 409. Muat ulang detail sebelum mengonfirmasi kembali. `admin` dan `admin_sistem` boleh bertindak
+tanpa RT/RW terisi. Eskalasi mengikuti RT/RW pelapor saat ini. `GET /reports?escalated=1` menyaring laporan yang sudah diteruskan.
 
-Bentuk lama `PATCH /reports/:id/status` dengan `{status}` tidak mewajibkan `revision`. Adaptor menerima `in_progress` dari
-`pending` sebagai `accept` dan `rejected` sebagai `reject`. Nilai `status` lain ditolak 400 "Muat ulang halaman; pakai tombol baru". `GET /reports?escalated=1`
-menyaring laporan yang sudah diteruskan ke RW.
+`GET /reports/:id` mengirim `revision`, `allowed_actions`, `escalated`, `escalated_at`, `has_completion_photo`, dan riwayat
+dengan `action` serta `notes`. Server membaca izin, status, riwayat, dan penanda foto dari snapshot yang sama. Foto terakhir
+diambil lewat `GET /reports/:id/completion-photo`, dengan respons `{ photo, revision }`. Parameter opsional `?revision=`
+mengembalikan 409 jika revisi sudah berubah. Bila belum ada bukti, server menjawab 404. Isi foto bukti tersedia hanya di endpoint
+ini untuk akun yang berhak melihat laporan. Hash foto tidak ikut dikirim.
+
+`POST /reports/:id/cancel` menerima alasan opsional. Pembatalan tanpa revisi ini hanya berlaku saat masih `pending`, bagi warga
+pemilik laporan, pengurus di RT pelapor, dan admin.
+
+Bentuk lama `{ status, notes? }` memetakan `in_progress` dari `pending` ke `accept` dan `rejected` ke `reject`, dengan
+aturan peran, wilayah, dan status yang sama seperti aksi baru. Bentuk lama memakai `status` tanpa `action` atau `revision`.
+Gabungan field, aksi kosong, dan status lain seperti `resolved` ditolak 400.
+
+## Catatan anti-ubah
+
+Pembaca memeriksa hash v0, v1, dan v2. Versi 0 mempertahankan format lama. Versi 1 juga mengikat ringkasan AI dan waktu laporan
+dibuat. Versi 2 menambahkan jenis aksi, hash foto saat tersedia, dan waktu aksi. Pemeriksa mencocokkan rantai dengan riwayat,
+status, waktu eskalasi, dan foto bukti terakhir. [Deployment dan kompatibilitas](DEPLOYMENT.md#mengubah-skema-database)
 
 ## Laporan mana yang terlihat
 
 | Peran | Laporan yang terlihat |
 | --- | --- |
 | warga | miliknya, dan laporan biasa dari RT yang sama. Laporan rahasia orang lain tidak |
-| pengurus, sekretaris_rt, ketua_rt | semua laporan di RT-nya, termasuk yang rahasia |
-| admin_rw | semua laporan di RW-nya |
+| pengurus, sekretaris_rt, ketua_rt | miliknya dan laporan di RT-nya, termasuk yang rahasia |
+| admin_rw | miliknya dan laporan di RW-nya. Tindakan alur baru tersedia setelah eskalasi |
 | admin | semua laporan |
 
 Aturan ini ada di satu tempat, `backend/services/reportAccess.js`, dan dipakai untuk daftar, peta, satu laporan, dan perubahan langsung.
