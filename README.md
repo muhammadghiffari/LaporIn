@@ -17,7 +17,7 @@ Warga melaporkan masalah lingkungan ke pengurus RT/RW, pengurus menindaklanjuti,
 
 </div>
 
-> Prototipe dari hackathon IT FAIR XIV (November 2025). Belum pernah dipakai RT/RW sungguhan dan belum diaudit oleh pihak independen.
+> Prototipe dari hackathon IT FAIR XIV (November 2025). Belum dipakai sebagai layanan RT/RW untuk warga sungguhan.
 
 | Warga melapor lewat chat | Pengurus menindaklanjuti | Catatan diperiksa |
 | --- | --- | --- |
@@ -44,14 +44,20 @@ Semua nama, alamat, dan laporan di gambar adalah karangan.
 
 | Peran | Yang bisa dilakukan |
 | --- | --- |
-| Warga | Melapor lewat chat atau formulir (dengan foto), memantau status, menandai laporan rahasia, masuk dengan wajah (opsional, hanya di web) |
-| Pengurus RT | Melihat laporan RT-nya, memproses, menyelesaikan, atau menolak |
-| Ketua RT, sekretaris, admin RW | Memverifikasi warga baru dan melihat statistik wilayah |
-| Admin | Membuat akun petugas, memverifikasi warga, mengelola seluruh wilayah |
+| Warga | Memantau laporan, membuat draf laporan biasa lewat chat, dan mengirim laporan termasuk laporan rahasia lewat formulir. Masuk dengan wajah tersedia di web jika diaktifkan |
+| Pengurus RT | Melihat laporan RT-nya, mengerjakan laporan dengan foto bukti, menandai siap diverifikasi |
+| Ketua RT, sekretaris | Menerima/menolak laporan, meneruskan ke RW, memverifikasi hasil dengan foto bukti, dan memverifikasi warga baru |
+| Admin RW | Melihat statistik wilayah dan menindaklanjuti laporan yang sudah diteruskan dari RT (terima, tolak, atau verifikasi) |
+| Admin | Membuat akun petugas, memverifikasi warga, dan menjalankan aksi laporan di seluruh wilayah |
 
-Pengurus dan admin juga punya peta laporan (OpenStreetMap) untuk melihat sebaran laporan; ketua RT, sekretaris, admin RW, dan admin bisa menyetel titik pusat dan radius wilayah.
+Peta OpenStreetMap memperlihatkan sebaran laporan dalam cakupan masing-masing akun. Ketua RT, admin RW, dan admin dapat menyetel batas wilayah.
 
-Setiap orang yang boleh membuka laporan bisa memeriksa apakah isi dan statusnya masih sama dengan catatan. Hak akses lengkap ada di [docs/AKSES.md](docs/AKSES.md), dan setiap barisnya diuji.
+Laporan mulai dari **Menunggu**. Setelah diterima, statusnya **Diproses**. Pengurus melampirkan foto bukti dan menandai
+pekerjaan selesai, sehingga laporan **Menunggu verifikasi**. Jika hasilnya disetujui, laporan menjadi **Selesai**. Jika belum
+beres, laporan kembali **Diproses**. Penerusan ke RW bisa dilakukan sekali saat laporan masih menunggu atau diproses, tanpa
+mengubah status. Admin RW dapat bertindak pada laporan wilayahnya setelah penerusan.
+
+Setiap orang yang boleh membuka laporan juga bisa memeriksa catatan dan melihat foto bukti jika sudah ada. Hak akses lengkap ada di [docs/AKSES.md](docs/AKSES.md), dan setiap barisnya diuji.
 
 ## Arsitektur
 
@@ -76,7 +82,11 @@ flowchart LR
 
 ### Catatan anti-ubah
 
-Setiap laporan baru dan perubahan status menambah satu baris berisi hash (HMAC-SHA256) atas isi laporan, catatan petugas, dan baris sebelumnya. Bila isinya diubah langsung di database, pemeriksaan gagal. Kuncinya tidak disimpan di database. Blockchain tidak wajib: bila diisi, hash juga dititipkan ke jaringan uji, dan jaringan utama ditolak. Lihat [blockchain/README.md](blockchain/README.md).
+Pembuatan laporan dan setiap aksi alur, termasuk eskalasi tanpa perubahan status, menambah satu baris catatan.
+Rantai HMAC-SHA256 mengikat hash isi laporan dan hubungan antarbaris. Pembaca mendukung tiga format. Versi 0 memakai isi dasar.
+Versi 1 menambahkan ringkasan AI dan waktu pembuatan laporan. Versi 2 juga mengikat jenis aksi, hash foto bukti bila ada, dan waktu aksi.
+Pemeriksaan mencocokkan status, riwayat, eskalasi, dan foto bukti terakhir dengan catatan. Kunci HMAC disimpan di server.
+Titipan hash ke jaringan uji blockchain tersedia sebagai opsi. Lihat [blockchain/README.md](blockchain/README.md).
 
 ## Mulai cepat
 
@@ -117,11 +127,13 @@ API (`backend/.env`, contoh di [backend/.env.example](backend/.env.example)):
 | `JWT_SECRET`, `LEDGER_SECRET` | ya | token sesi dan catatan anti-ubah; minimal 32 karakter |
 | `FACE_SECRET` | tidak | mengaktifkan masuk dengan wajah |
 | `CRON_SECRET` | di Vercel | melindungi pembersihan terjadwal |
-| `GROQ_API_KEY` | tidak | asisten chat; tanpa kunci, warga diarahkan ke formulir |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` | tidak | notifikasi email; server SMTP wajib mendukung TLS |
-| `GOOGLE_MAPS_API_KEY` | tidak | nama tempat dari koordinat; tanpa kunci memakai OpenStreetMap |
+| `GROQ_API_KEY` | tidak | asisten chat dan pemeriksaan spam pada laporan biasa; tanpa kunci, warga diarahkan ke formulir |
+| `OPENAI_API_KEY` | tidak | ringkasan dan pengelompokan laporan biasa |
+| `EMAIL_HOST`, `EMAIL_USER`, `EMAIL_PASS` | tidak | Mengaktifkan notifikasi dan mewajibkan kode email saat pendaftaran. SMTP harus mendukung TLS |
+| `EMAIL_PORT` | tidak | Port SMTP. Bawaan 587, port 465 memakai TLS langsung |
+| `GOOGLE_MAPS_API_KEY` | tidak | nama tempat dari koordinat; bila kunci kosong atau tidak ada hasil, memakai Nominatim |
 | `FRONTEND_URL` | tidak | tautan di email |
-| `TRUST_PROXY` | di hosting | `1` di belakang proxy |
+| `TRUST_PROXY` | di hosting | Jumlah proxy tepercaya. Isi `1` untuk konfigurasi Vercel pada panduan deploy |
 
 Web (`.env.local`, contoh di [.env.example](.env.example)). Peta di halaman admin memakai OpenStreetMap, jadi tidak perlu kunci:
 
@@ -139,31 +151,45 @@ Web (`.env.local`, contoh di [.env.example](.env.example)). Peta di halaman admi
 | `npm run check:secrets` | tidak ada kunci atau data pribadi di berkas |
 | `cd laporin_app && flutter analyze && flutter test` | aplikasi Android |
 
-CI menjalankan semuanya kecuali Flutter pada setiap push.
+CI menjalankan pemeriksaan web, backend, kompilasi kontrak, dan tes browser pada push ke `main` serta pull request. Pemeriksaan Flutter dijalankan terpisah.
 
 ## Deployment
 
-Web dan API berjalan sebagai dua proyek Vercel dengan database Neon. Setiap push ke `main` dipasang otomatis. Langkah lengkap, pilihan server biasa, dan cara membuat admin pertama ada di [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Web dan API berjalan sebagai dua proyek Vercel dengan database Neon. Push ke `main` memicu deploy otomatis. Untuk memperbarui instalasi lama, pasang
+[perubahan SQL](docs/DEPLOYMENT.md#mengubah-skema-database) sebelum deploy API. Siapkan API yang mendukung ledger versi 2
+sebelum menyebarkan web dan APK baru. Cara membuat admin pertama dan pilihan server biasa ada di [panduan deploy](docs/DEPLOYMENT.md).
 
 ## Keamanan dan privasi
 
-- Kata sandi disimpan sebagai hash bcrypt. Mengganti password atau keluar mengakhiri semua sesi akun itu, di semua perangkat.
+- Kata sandi disimpan sebagai hash bcrypt. Mengganti password atau berhasil keluar lewat server mengakhiri semua sesi akun itu, di semua perangkat.
 - Foto laporan ditulis ulang di server, sehingga lokasi GPS dan data kamera di dalamnya terbuang.
-- **Masuk dengan wajah** mati sampai warga setuju. Yang disimpan hanya 128 angka terenkripsi, bukan foto. Data berlaku 12 bulan dan bisa dihapus kapan saja. Fitur ini **tidak menghentikan semua penipuan**: foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos.
-- Bila `GROQ_API_KEY` diisi, teks chat serta judul dan deskripsi laporan biasa dikirim ke Groq setelah nama akun, email, nomor telepon, dan alamat bernomor disamarkan. Penyamaran memakai pola, jadi tidak sempurna. Laporan yang ditandai rahasia di formulir tidak dikirim.
-- Peta memuat gambar dari server OpenStreetMap, dan pencarian tempat mengirim kata kunci ke [Nominatim](https://nominatim.org). Nama tempat dari koordinat memakai Google Maps bila `GOOGLE_MAPS_API_KEY` diisi, atau OpenStreetMap bila tidak. Layanan gratis OpenStreetMap punya [batas pemakaian](https://operations.osmfoundation.org/policies/tiles/); pakai penyedia lain bila pengunjungnya banyak.
+- **Masuk dengan wajah** mati sampai warga setuju. Yang disimpan hanya 128 angka terenkripsi, bukan foto. Data berlaku 12 bulan dan bisa dihapus kapan saja. Kata sandi tetap tersedia sebagai cara masuk.
+- Chat biasa dapat diproses oleh Groq jika diaktifkan. Teks disamarkan, dan sebagian konteks dapat memuat RT/RW serta statistik sesuai hak akun.
+  Penyamaran berbasis pola dapat melewatkan informasi pribadi. Jika chat mengenali cerita rahasia atau draf sudah bertanda rahasia,
+  chat mengarahkan warga ke formulir. Untuk materi rahasia, buka formulir sejak awal dan centang **Rahasia**.
+- Groq dapat memeriksa spam laporan biasa. OpenAI dapat merangkum dan mengelompokkan laporan biasa jika diaktifkan. Untuk laporan
+  bertanda **Rahasia** dari formulir, server memprosesnya tanpa panggilan model. Laporan biasa dapat dilihat warga lain di RT pelapor,
+  sedangkan laporan rahasia dapat dibuka oleh pelapor dan petugas yang berwenang.
+- Browser memuat gambar peta langsung dari OpenStreetMap dan mengirim kata kunci pencarian tempat ke [Nominatim](https://nominatim.org). Aplikasi Android mengirim koordinat GPS yang tersedia ke server saat chat dan saat memakai lokasi saat ini di formulir laporan. Untuk mencari nama tempat, server mengirim koordinat ke Google Maps bila `GOOGLE_MAPS_API_KEY` diisi, lalu memakai Nominatim bila kunci kosong atau Google Maps tidak memberi hasil. Layanan gratis OpenStreetMap punya [batas pemakaian](https://operations.osmfoundation.org/policies/tiles/); pakai penyedia lain bila pengunjungnya banyak.
 
-Rincian dan cara melaporkan celah: [SECURITY.md](SECURITY.md).
+Di Android, buka **Pengaturan → Kebijakan Privasi** untuk membaca penggunaan data akun dan laporan, lokasi, layanan pihak ketiga,
+dan cara meminta penghapusan akun. Aplikasi Android melayani warga. Petugas menggunakan portal web. [Kebijakan privasi dalam APK](laporin_app/lib/screens/settings/privacy_policy_screen.dart)
+
+Cara melaporkan masalah keamanan ada di [SECURITY.md](SECURITY.md).
 
 ## Batasan
 
-- Di Vercel tidak ada koneksi realtime. Halaman laporan memeriksa status setiap 15 detik; daftar di dashboard perlu dimuat ulang.
-- Batas percobaan masuk dan wajah dihitung di database. Batas pembuatan laporan dan chat dihitung per salinan server.
-- Foto di atas 3 MB dikecilkan di web sebelum dikirim.
-- Catatan membuktikan perubahan pada data, bukan kebenaran laporan. Pemegang kunci server **dan** database bisa menulis ulang semuanya. Pemegang database saja masih bisa menghapus kejadian paling akhir tanpa ketahuan.
-- Ketepatan asisten chat dan batas kecocokan wajah belum diukur dengan orang sungguhan.
-- Belum dicoba di Safari, Firefox, atau dengan pembaca layar. APK belum diuji di perangkat fisik.
-- Paket Vercel Hobby hanya untuk pemakaian non-komersial.
+- Deploy Vercel proyek ini memakai Express lewat Functions. Tanpa koneksi Socket.io, detail web yang terbuka memeriksa laporan
+  tiap 15 detik, sedangkan daftar web dan antrean memeriksa tiap 10 detik.
+- Batas pemakaian API dihitung di database. Pada proses yang melayani Socket.io, satu akun mendapat paling banyak lima sambungan
+  serentak. [Batas API dan sambungan](docs/AKSES.md#batas-pemakaian-per-akun)
+- Parser JSON menerima sampai 10 MiB (konfigurasi `10mb`) pada rute unggah laporan, chat, dan perubahan status. Vercel Functions menerapkan batas badan
+  permintaan bawaan 4,5 MB termasuk Base64 dan JSON. Foto bukti selesai dibatasi 3 MiB setelah dibersihkan. Dengan hosting ini,
+  targetkan seluruh badan unggah di bawah 4 MB. [Batas Vercel Functions](https://vercel.com/docs/functions/limitations#request-body-size)
+- Mode ketat lokasi atau foto mewajibkan koordinat sah. Jika mode ketat foto aktif, foto yang dilampirkan juga diperiksa waktu
+  pengambilannya. [Aturan mode ketat](docs/AKSES.md#mode-ketat-lokasi-dan-foto)
+- Catatan dipakai untuk memeriksa konsistensi data yang tersimpan. Penilaian kebenaran isi laporan tetap dilakukan oleh petugas.
+- Perangkat dan skenario yang perlu diperiksa sebelum rilis ada di [daftar tugas pemilik](docs/HUMAN.md).
 
 ## Struktur repo
 

@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Page, type APIRequestContext } from '@playwright/test';
+import { bukaAksi, statusLaporan, unggahBukti } from './aksi-laporan';
 import { pantau, tanpaGalat } from './galat';
+
+const API = 'http://127.0.0.1:3011/api';
+const SANDI = process.env.E2E_PASSWORD!;
 
 const PESAN = 'tolong buatkan laporan lampu jalan mati di gang melati contoh';
 const JUDUL = 'Lampu Jalan Mati di Gang Melati Contoh'; // jawaban tetap model tiruan
@@ -8,6 +12,13 @@ const JUDUL = 'Lampu Jalan Mati di Gang Melati Contoh'; // jawaban tetap model t
 const model = (keadaan: 'mati' | 'hidup') => fetch(`http://127.0.0.1:3012/${keadaan}`);
 test.beforeEach(() => model('hidup'));
 test.afterEach(tanpaGalat);
+
+/** Login lewat API, kembalikan header Authorization. */
+async function masukApi(request: APIRequestContext, akun: string) {
+  const r = await request.post(`${API}/auth/login`, { data: { email: `${akun}@example.com`, password: SANDI } });
+  expect(r.ok()).toBe(true);
+  return { Authorization: `Bearer ${(await r.json()).token}` };
+}
 
 async function masuk(browser: Browser, akun: string): Promise<Page> {
   const page = pantau(await (await browser.newContext()).newPage());
@@ -45,24 +56,41 @@ test('lapor lewat chat, petugas menindaklanjuti, warga melihat hasilnya, catatan
     }).map((b) => b.innerText || b.title);
   })).toEqual([]);
   await gambar(warga, 'chat');
+  const dibuat = warga.waitForResponse((r) => r.url().endsWith('/api/reports') && r.request().method() === 'POST');
   await warga.getByTitle('Kirim laporan', { exact: true }).click();
+  const jawaban = await dibuat;
+  expect(jawaban.ok()).toBe(true);
+  const { id } = await jawaban.json();
+  const detail = `/reports/${id}`;
   await expect(warga.getByText('berhasil dikirim')).toBeVisible();
   await warga.getByRole('button', { name: 'Tutup chat' }).click();
-  await warga.getByRole('link', { name: JUDUL }).first().click();
-  await warga.waitForURL('**/reports/*');
-  await expect(warga.getByText('Cocok dengan catatan')).toBeVisible();
-  await expect(warga.getByRole('button', { name: 'Mulai proses' })).toHaveCount(0);
+  await warga.locator(`a[href="${detail}"]`).filter({ has: warga.getByRole('heading', { name: JUDUL, exact: true }) }).click();
+  await expect(statusLaporan(warga)).toHaveText('Menunggu');
+  await expect(warga.getByRole('heading', { name: 'Cocok dengan catatan', exact: true })).toBeVisible();
+  for (const aksi of ['Terima', 'Sudah dikerjakan', 'Sudah beres']) {
+    await expect(warga.getByRole('button', { name: aksi, exact: true })).toHaveCount(0);
+  }
 
-  const petugas = await masuk(browser, 'pengurus1');
-  await petugas.getByRole('link', { name: JUDUL }).first().click();
-  await expect(petugas.getByText('Cocok dengan catatan')).toBeVisible();
-  await gambar(petugas, 'pengurus');
-  await petugas.getByRole('button', { name: 'Mulai proses' }).click();
-  // Halaman warga ikut berubah tanpa dimuat ulang.
-  await expect(warga.getByText('Sedang diproses', { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await petugas.getByRole('button', { name: 'Tandai selesai' }).click();
-  await expect(warga.getByText('Selesai', { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(warga.getByText('sama dengan 3 catatan')).toBeVisible();
+  const ketua = await masuk(browser, 'ketua1');
+  await ketua.goto(detail);
+  const terima = await bukaAksi(ketua, 'Terima');
+  await terima.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(statusLaporan(warga)).toHaveText('Diproses', { timeout: 25_000 });
+
+  const pengurus = await masuk(browser, 'pengurus1');
+  await pengurus.goto(detail);
+  await expect(pengurus.getByRole('heading', { name: 'Cocok dengan catatan', exact: true })).toBeVisible();
+  await gambar(pengurus, 'pengurus');
+  await unggahBukti(pengurus);
+  await expect(statusLaporan(warga)).toHaveText('Menunggu verifikasi', { timeout: 25_000 });
+
+  await ketua.reload();
+  const verifikasi = await bukaAksi(ketua, 'Sudah beres');
+  await verifikasi.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(statusLaporan(warga)).toHaveText('Selesai', { timeout: 25_000 });
+  const catatan = warga.getByRole('region', { name: 'Catatan anti-ubah' });
+  await expect(catatan.getByRole('heading', { name: 'Cocok dengan catatan', exact: true })).toBeVisible();
+  await expect(catatan).toContainText('sama dengan 4 catatan');
   await gambar(warga, 'catatan');
 
   // Petugas RT lain membuka alamat laporan itu: ditolak.
@@ -117,7 +145,6 @@ test('ponsel 390 px dan papan ketik: masuk dan melapor tanpa tetikus, tidak ada 
   }
 });
 
-const API = 'http://127.0.0.1:3011/api';
 const tokenDi = (page: Page) => page.evaluate(() => localStorage.getItem('token')!);
 
 test('chat dengan empat foto besar tetap berjalan, dan pesan batas dari server terlihat', async ({ browser }) => {
@@ -216,25 +243,76 @@ test('daftar laporan mengambil halaman berikutnya sampai semua laporan ada', asy
   }
 });
 
-test('tombol ubah status di dashboard hanya untuk peran yang boleh memakainya', async ({ browser }) => {
-  const pengurus = await masuk(browser, 'pengurus1');
-  await expect(pengurus.getByLabel('Mulai Proses').first()).toBeVisible();
+test('antrean membuka detail laporan dan aksi mengikuti peran', async ({ browser, request }) => {
+  const judul = 'Test antrean tombol';
+  const r = await request.post(`${API}/reports`, {
+    headers: await masukApi(request, 'warga1'),
+    data: {
+      title: judul,
+      description: 'Test tombol aksi di antrean vs detail',
+      location: 'Gang Test',
+      category: 'infrastruktur',
+      urgency: 'low',
+    },
+  });
+  expect(r.ok()).toBe(true);
+  const { id } = await r.json();
+  const detail = `/reports/${id}`;
+
+  const bukaDariAntrean = async (page: Page, alamat: string, label: string, status: string) => {
+    await page.goto(alamat);
+    const tautan = page.getByRole('link', { name: judul, exact: true });
+    const baris = page.getByRole('row').filter({ has: tautan });
+    await expect(tautan).toHaveAttribute('href', detail);
+    await expect(baris.getByText(status, { exact: true })).toBeVisible();
+    for (const aksi of ['Terima', 'Tolak', 'Teruskan ke RW', 'Sudah dikerjakan', 'Sudah beres', 'Belum beres']) {
+      await expect(baris.getByRole('button', { name: aksi, exact: true })).toHaveCount(0);
+    }
+    // Tombol di sel aksi DataGrid MUI berperan menuitem.
+    await baris.getByRole('menuitem', { name: label, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${detail}$`));
+    await expect(statusLaporan(page)).toHaveText(status);
+  };
+
+  // Lebarkan viewport agar kolom aksi tidak tervirtualisasi di luar layar.
   const ketua = await masuk(browser, 'ketua1');
-  // Keterangan ini baru tampil sesudah daftarnya dimuat, jadi hitungan nol di bawah tidak terlalu cepat.
-  await expect(ketua.getByText('Hanya pengurus RT yang dapat mengubah status laporan')).toBeVisible();
-  await expect(ketua.getByLabel('Mulai Proses')).toHaveCount(0);
+  await ketua.setViewportSize({ width: 1600, height: 900 });
+  await bukaDariAntrean(ketua, '/dashboard', 'Buka', 'Menunggu');
+  await expect(ketua.getByRole('button', { name: 'Teruskan ke RW', exact: true })).toBeVisible();
+  const terima = await bukaAksi(ketua, 'Terima');
+  await terima.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(statusLaporan(ketua)).toHaveText('Diproses');
+  await expect(ketua.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
+
+  const pengurus = await masuk(browser, 'pengurus1');
+  await pengurus.setViewportSize({ width: 1600, height: 900 });
+  await bukaDariAntrean(pengurus, '/dashboard', 'Buka', 'Diproses');
+  await bukaDariAntrean(pengurus, '/laporan', 'Lihat Detail', 'Diproses');
+  await expect(pengurus.getByRole('button', { name: 'Sudah dikerjakan', exact: true })).toBeVisible();
+  await expect(pengurus.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
+  await expect(pengurus.getByRole('button', { name: 'Sudah beres', exact: true })).toHaveCount(0);
 });
 
 test('draf rahasia dari chat tetap rahasia di formulir dan sesudah diedit', async ({ browser }) => {
   const page = await masuk(browser, 'warga4');
-  const reportData = { title: 'Masalah keluarga contoh', description: 'Isi karangan untuk test', location: 'Gang Contoh', isSensitive: true };
-  await page.route('**/api/chat', (r) => r.fulfill({ json: { reply: 'Ini drafnya', reportData } }));
-  await chat(page, 'tolong buatkan laporan');
-  await page.getByTitle('Edit draft laporan').click();
-  await page.getByRole('button', { name: 'Simpan Perubahan' }).click();
-  const terkirim = page.waitForRequest((r) => r.url().endsWith('/api/reports') && r.method() === 'POST');
-  await page.getByTitle('Kirim laporan', { exact: true }).click();
-  expect((await terkirim).postDataJSON()).toMatchObject({ title: reportData.title, isSensitive: true });
-  await expect(page.getByLabel('Judul Laporan')).toHaveValue(reportData.title); // draf yang sama juga mengisi formulir
+  await chat(page, PESAN);
+  const kirimDraf = page.getByTitle('Kirim laporan', { exact: true });
+  await expect(kirimDraf).toBeVisible();
+
+  await page.getByLabel('Ketik pesan').fill('Jadikan draf ini rahasia.');
+  await page.getByRole('button', { name: 'Kirim', exact: true }).click();
+  const bukaFormulir = page.getByRole('link', { name: 'Buka formulir' });
+  await expect(bukaFormulir).toBeVisible();
+  await expect(kirimDraf).toHaveCount(0);
+  await bukaFormulir.click();
+
+  await expect(page.getByLabel('Judul Laporan')).toHaveValue(JUDUL);
   await expect(page.locator('#isSensitive')).toBeChecked();
+  const judul = 'Lampu gang perlu diperbaiki';
+  await page.getByLabel('Judul Laporan').fill(judul);
+  const terkirim = page.waitForResponse((r) => r.url().endsWith('/api/reports') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Kirim Laporan', exact: true }).click();
+  const jawaban = await terkirim;
+  expect(jawaban.ok()).toBe(true);
+  expect(jawaban.request().postDataJSON()).toMatchObject({ title: judul, isSensitive: true });
 });

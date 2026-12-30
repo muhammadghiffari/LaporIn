@@ -100,11 +100,13 @@ model Report {
   description        String   @db.Text
   category           String?  @db.VarChar(100) // 'infrastruktur', 'sosial', 'administrasi', 'bantuan'
   urgency            String?  @db.VarChar(50) // 'high', 'medium', 'low'
-  status             String   @default("pending") @db.VarChar(50) // 'pending', 'in_progress', 'resolved', 'rejected', 'cancelled'
+  status             String   @default("pending") @db.VarChar(50) // 'pending', 'in_progress', 'awaiting_verification', 'resolved', 'rejected', 'cancelled'
   location           String?  @db.VarChar(255)
   latitude           Float?   // Koordinat latitude GPS laporan (required untuk validasi)
   longitude          Float?   // Koordinat longitude GPS laporan (required untuk validasi)
   imageUrl           String?  @map("image_url") @db.Text // URL atau path ke gambar (bisa base64)
+  escalatedAt        DateTime? @map("escalated_at")
+  completionPhoto    String?  @map("completion_photo") @db.Text // salinan foto bukti terakhir; hanya lewat GET /:id/completion-photo
   blockchainTxHash   String?  @map("blockchain_tx_hash") @db.VarChar(255)
   aiSummary          String?  @map("ai_summary") @db.Text
   cancellationReason String?  @map("cancellation_reason") @db.Text
@@ -141,7 +143,9 @@ model ReportStatusHistory {
   id               Int      @id @default(autoincrement())
   reportId         Int      @map("report_id")
   status           String   @db.VarChar(50)
+  action           String?  @db.VarChar(30)
   notes            String?  @db.Text
+  photoHash        String?  @map("photo_hash") @db.Char(64)
   updatedBy        Int      @map("updated_by")
   blockchainTxHash String?  @map("blockchain_tx_hash") @db.VarChar(255)
   createdAt        DateTime @default(now()) @map("created_at")
@@ -264,6 +268,7 @@ model LedgerEntry {
   prevHash  String   @map("prev_hash") @db.Char(64)
   hash      String   @unique @db.Char(64)
   createdAt DateTime @map("created_at")
+  hashVersion Int    @default(0) @map("hash_version")
 
   @@index([reportId])
   @@map("ledger_entries")

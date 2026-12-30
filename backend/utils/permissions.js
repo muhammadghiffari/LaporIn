@@ -12,6 +12,7 @@ const PERMISSIONS = {
   REPORT_VIEW_RT_RW: 'report:view:rt_rw',
   REPORT_VIEW_ALL: 'report:view:all',
   REPORT_UPDATE_STATUS: 'report:update:status',
+  REPORT_ESCALATE: 'report:escalate',
   REPORT_DELETE: 'report:delete',
   REPORT_CANCEL: 'report:cancel',
   
@@ -61,6 +62,7 @@ const ROLE_PERMISSIONS = {
   admin: [
     PERMISSIONS.REPORT_VIEW_ALL,
     PERMISSIONS.REPORT_UPDATE_STATUS,
+    PERMISSIONS.REPORT_ESCALATE,
     PERMISSIONS.USER_CREATE,
     PERMISSIONS.USER_VIEW_ALL,
     PERMISSIONS.USER_UPDATE,
@@ -84,6 +86,7 @@ const ROLE_PERMISSIONS = {
   admin_sistem: [
     PERMISSIONS.REPORT_VIEW_ALL,
     PERMISSIONS.REPORT_UPDATE_STATUS,
+    PERMISSIONS.REPORT_ESCALATE,
     PERMISSIONS.USER_CREATE,
     PERMISSIONS.USER_VIEW_ALL,
     PERMISSIONS.USER_UPDATE,
@@ -106,7 +109,7 @@ const ROLE_PERMISSIONS = {
   // Admin RW - Manage RT/RW mereka (tidak bisa approve laporan, hanya monitor)
   admin_rw: [
     PERMISSIONS.REPORT_VIEW_RT_RW,
-    // PERMISSIONS.REPORT_UPDATE_STATUS, // Hanya pengurus yang bisa approve
+    PERMISSIONS.REPORT_UPDATE_STATUS,
     PERMISSIONS.USER_CREATE,
     PERMISSIONS.USER_VIEW_RT_RW,
     PERMISSIONS.USER_VERIFY,
@@ -125,7 +128,8 @@ const ROLE_PERMISSIONS = {
   // Ketua RT - Manage RT mereka (tidak bisa approve laporan, hanya monitor)
   ketua_rt: [
     PERMISSIONS.REPORT_VIEW_RT_RW,
-    // PERMISSIONS.REPORT_UPDATE_STATUS, // Hanya pengurus yang bisa approve
+    PERMISSIONS.REPORT_UPDATE_STATUS,
+    PERMISSIONS.REPORT_ESCALATE,
     PERMISSIONS.USER_CREATE,
     PERMISSIONS.USER_VIEW_RT_RW,
     PERMISSIONS.USER_VERIFY,
@@ -143,7 +147,8 @@ const ROLE_PERMISSIONS = {
   // Sekretaris RT - Manage RT mereka (tidak bisa approve laporan, hanya monitor)
   sekretaris_rt: [
     PERMISSIONS.REPORT_VIEW_RT_RW,
-    // PERMISSIONS.REPORT_UPDATE_STATUS, // Hanya pengurus yang bisa approve
+    PERMISSIONS.REPORT_UPDATE_STATUS,
+    PERMISSIONS.REPORT_ESCALATE,
     PERMISSIONS.USER_CREATE,
     PERMISSIONS.USER_VIEW_RT_RW,
     PERMISSIONS.USER_VERIFY,
@@ -159,7 +164,8 @@ const ROLE_PERMISSIONS = {
   // Sekretaris (alias) - sama seperti Sekretaris RT namun nama role general (tidak bisa approve laporan, hanya monitor)
   sekretaris: [
     PERMISSIONS.REPORT_VIEW_RT_RW,
-    // PERMISSIONS.REPORT_UPDATE_STATUS, // Hanya pengurus yang bisa approve
+    PERMISSIONS.REPORT_UPDATE_STATUS,
+    PERMISSIONS.REPORT_ESCALATE,
     PERMISSIONS.USER_CREATE,
     PERMISSIONS.USER_VIEW_RT_RW,
     PERMISSIONS.USER_VERIFY,

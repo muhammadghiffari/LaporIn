@@ -64,4 +64,22 @@ describe('umur foto', () => {
     expect((await cek(5, WIT)).isTimestampValid).toBe(true);
     expect((await cek(90, WIT)).isTimestampValid).toBe(false);
   });
+  test('mode ketat: foto tanpa waktu pengambilan ditolak', async () => {
+    const foto = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#888' } }).withExif({
+      IFD3: { GPSLatitudeRef: 'S', GPSLatitude: '6/1 12/1 0/1', GPSLongitudeRef: 'E', GPSLongitude: '106/1 48/1 0/1' },
+    }).jpeg().toBuffer();
+    expect(await validatePhotoLocation(foto, -6.2, 106.8, { maxAgeMinutes: 60, strictMode: true }))
+      .toMatchObject({ isValid: false, isTimestampValid: false, shouldBlock: true });
+    process.env.PHOTO_STRICT_MODE = 'true';
+    try {
+      const { res } = await kirim(dataUrl(foto), { latitude: -6.2, longitude: 106.8 });
+      expect(res.status).toBe(400);
+    } finally {
+      delete process.env.PHOTO_STRICT_MODE;
+    }
+  });
+  test('mode ketat: waktu pengambilan di masa depan melewati skew kecil ditolak, skew kecil diterima', async () => {
+    expect(await cek(-1, { zona: '+07:00', geser: WIB })).toMatchObject({ isTimestampValid: true, shouldBlock: false });
+    expect(await cek(-30, { zona: '+07:00', geser: WIB })).toMatchObject({ isTimestampValid: false, shouldBlock: true });
+  });
 });

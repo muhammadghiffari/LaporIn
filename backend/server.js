@@ -44,13 +44,36 @@ app.use('/api/auth/face', express.json({ limit: '1610kb' }), (err, req, res, nex
 });
 // Foto dikirim sebagai base64 (maksimal 5 MB, lihat photoService). Hanya dua alamat ini yang menerimanya, dan baru sesudah masuk.
 app.post(['/api/reports', '/api/chat'], authenticate, express.json({ limit: '10mb' }));
+app.patch('/api/reports/:id/status', authenticate, express.json({ limit: '10mb' })); // foto bukti selesai
 app.use(express.json({ limit: '100kb' }));
 
 // Socket hanya untuk akun aktif. Perubahan laporan dikirim lewat emitReport (services/reportAccess.js),
 // yang memeriksa hak lihat setiap soket.
+const MAKS_SOKET_PER_AKUN = 5;
+const slotSoket = new Map();
 io.use(async (socket, next) => {
   const user = await userFromToken(socket.handshake.auth.token).catch(() => null);
   if (!user || belumDiverifikasi(user)) return next(new Error('Authentication error'));
+  // Transport bisa sudah tutup saat pemeriksaan akun selesai.
+  if (socket.conn.readyState !== 'open') return next(new Error('Sambungan sudah ditutup'));
+  const id = user.userId;
+  const terpakai = slotSoket.get(id) ?? 0;
+  if (terpakai >= MAKS_SOKET_PER_AKUN) return next(new Error('Terlalu banyak sambungan untuk akun ini'));
+
+  slotSoket.set(id, terpakai + 1);
+  let dilepas = false;
+  const lepas = () => {
+    // Tutup transport juga memicu disconnect Socket.IO.
+    if (dilepas) return;
+    dilepas = true;
+    socket.off('disconnect', lepas);
+    socket.conn.off('close', lepas);
+    const sisa = slotSoket.get(id) - 1;
+    if (sisa === 0) slotSoket.delete(id);
+    else slotSoket.set(id, sisa);
+  };
+  socket.once('disconnect', lepas);
+  socket.conn.once('close', lepas);
   socket.data.viewer = user;
   next();
 });

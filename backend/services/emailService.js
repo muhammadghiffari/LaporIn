@@ -355,6 +355,17 @@ async function sendEmailLaporanBaru(report, reporter) {
   }
 }
 
+const LABEL_STATUS = {
+  pending: 'Menunggu',
+  in_progress: 'Sedang Diproses',
+  awaiting_verification: 'Menunggu Verifikasi',
+  resolved: 'Selesai',
+  completed: 'Selesai',
+  rejected: 'Ditolak',
+  cancelled: 'Dibatalkan',
+};
+const labelStatus = (status) => LABEL_STATUS[status] ?? status;
+
 /**
  * Kirim email status update ke warga
  */
@@ -386,10 +397,7 @@ async function sendEmailStatusUpdate(report, reporter, oldStatus, newStatus) {
       judulLaporan: report.title,
       deskripsi: report.description,
       lokasi: report.location,
-      status: newStatus === 'in_progress' ? 'Sedang Diproses' : 
-              newStatus === 'completed' ? 'Selesai' :
-              newStatus === 'resolved' ? 'Selesai' :
-              newStatus === 'rejected' ? 'Ditolak' : newStatus,
+      status: labelStatus(newStatus),
       tanggal: new Date().toLocaleDateString('id-ID', {
         weekday: 'long',
         year: 'numeric',
@@ -403,10 +411,7 @@ async function sendEmailStatusUpdate(report, reporter, oldStatus, newStatus) {
       reportId: report.id
     });
 
-    const statusLabel = newStatus === 'in_progress' ? 'Sedang Diproses' : 
-                        newStatus === 'completed' ? 'Selesai' :
-                        newStatus === 'resolved' ? 'Selesai' :
-                        newStatus === 'rejected' ? 'Ditolak' : newStatus;
+    const statusLabel = labelStatus(newStatus);
 
     await transporter.sendMail({
       from: `"LaporIn System" <${process.env.EMAIL_USER}>`,
@@ -503,7 +508,7 @@ async function broadcastEmailKeWarga(rtRw, subject, message) {
 /**
  * Send verification code email
  */
-async function sendVerificationCodeEmail(email, code, type = 'registration') {
+async function sendVerificationCodeEmail(email, code, type, expiresAt) {
   if (!isEmailEnabled || !transporter) {
     console.log('[Email] Service not enabled, skipping email notification');
     return { success: false, reason: 'Email service not configured' };
@@ -518,6 +523,10 @@ async function sendVerificationCodeEmail(email, code, type = 'registration') {
       ? 'mendaftarkan akun baru di LaporIn'
       : 'mengubah alamat email Anda di LaporIn';
 
+    const tenggat = new Intl.DateTimeFormat('id-ID', {
+      dateStyle: 'long', timeStyle: 'medium', timeZone: 'Asia/Jakarta',
+    }).format(expiresAt);
+
     await transporter.sendMail({
       from: `"LaporIn System" <${process.env.EMAIL_USER}>`,
       to: email,
@@ -527,7 +536,7 @@ Kode Verifikasi Email LaporIn
 
 Kode verifikasi Anda adalah: ${code}
 
-Kode ini berlaku selama 10 menit.
+Kode ini berlaku sampai ${tenggat} WIB.
 
 Gunakan kode ini untuk ${purpose}.
 
@@ -546,7 +555,7 @@ LaporIn - Sistem Pelaporan Warga
             <div style="background: white; padding: 20px; border-radius: 8px; display: inline-block; border: 2px dashed #3B82F6;">
               <p style="font-size: 32px; font-weight: bold; color: #3B82F6; letter-spacing: 8px; margin: 0;">${code}</p>
             </div>
-            <p style="font-size: 12px; color: #9CA3AF; margin-top: 20px;">Kode ini berlaku selama 10 menit</p>
+            <p style="font-size: 12px; color: #9CA3AF; margin-top: 20px;">Kode ini berlaku sampai ${aman(tenggat)} WIB.</p>
           </div>
           <div style="background: #FEF3C7; padding: 15px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #F59E0B;">
             <p style="margin: 0; font-size: 14px; color: #92400E;">

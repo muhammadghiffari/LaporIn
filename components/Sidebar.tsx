@@ -33,7 +33,7 @@ const navItems: NavItem[] = [
     name: 'Pengguna',
     href: '/pengguna',
     icon: Users,
-    roles: ['admin'],
+    roles: ['admin', 'admin_sistem'],
   },
   {
     name: 'Data Warga',
@@ -45,7 +45,7 @@ const navItems: NavItem[] = [
     name: 'Analytics',
     href: '/analytics',
     icon: BarChart3,
-    roles: ['admin', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'],
+    roles: ['admin', 'admin_sistem', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'],
   },
   {
     name: 'Peta Laporan',
@@ -127,7 +127,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
             <p className="text-xs text-gray-600 truncate">
               {user?.role === 'warga'
                 ? 'Warga'
-                : user?.role === 'admin'
+                : user?.role === 'admin' || user?.role === 'admin_sistem'
                 ? 'Superadmin'
                 : user?.role === 'admin_rw'
                 ? 'Admin RW'

@@ -26,6 +26,7 @@ import RTQueuePanel from '@/components/RTQueuePanel';
 import RealtimeFeed from '@/components/RealtimeFeed';
 import UserVerificationPanel from '@/components/UserVerificationPanel';
 import { BarChart3, Building2, Users, Info } from 'lucide-react';
+import { labelStatus } from '@/lib/status';
 
 // Lazy load ChatWidget untuk reduce initial bundle size
 const ChatWidget = dynamic(() => import('@/components/ChatWidget'), {
@@ -70,7 +71,7 @@ export default function DashboardPage() {
   const { toasts, error: showError, removeToast } = useToast();
   
   // Peran yang boleh melihat grafik/statistik - Memoize untuk prevent recalculation
-  const allowedRoles = useMemo(() => ['pengurus', 'admin', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw'], []);
+  const allowedRoles = useMemo(() => ['pengurus', 'admin', 'admin_sistem', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw'], []);
   const isPengurus = useMemo(() => allowedRoles.includes(user?.role || ''), [allowedRoles, user?.role]);
   const isWarga = useMemo(() => user?.role === 'warga', [user?.role]);
   const isSuperAdmin = useMemo(() => user?.role === 'admin' || user?.role === 'admin_sistem', [user?.role]);
@@ -565,15 +566,7 @@ export default function DashboardPage() {
   };
 
   const barChart = (title: string, items: Array<{ label: string; count: number }>, colors: string[]) => {
-    const getStatusLabel = (status: string) => {
-      const labels: Record<string, string> = {
-        pending: 'Menunggu',
-        in_progress: 'Sedang Diproses',
-        resolved: 'Selesai',
-        cancelled: 'Dibatalkan',
-      };
-      return labels[status] || status;
-    };
+    const getStatusLabel = (status: string) => labelStatus(status);
 
     const getCategoryLabel = (cat: string) => {
       const labels: Record<string, string> = {
@@ -988,6 +981,7 @@ export default function DashboardPage() {
               {kpiCard('Selesai', stats?.totals?.resolved_reports ?? 0)}
               {kpiCard('Sedang Diproses', stats?.totals?.in_progress_reports ?? 0)}
               {kpiCard('Menunggu', stats?.totals?.pending_reports ?? 0)}
+              {kpiCard('Menunggu Verifikasi', stats?.totals?.awaiting_verification_reports ?? 0)}
               {kpiCard('Total Warga', statsWarga?.total_warga ?? 0)}
             </div>
 
@@ -1011,7 +1005,7 @@ export default function DashboardPage() {
                   {barChart(
                     'Distribusi Status',
                     (stats?.byStatus || []).map((s: any) => ({ label: s.status, count: Number(s.count) })),
-                    ['#60a5fa', '#34d399', '#fbbf24', '#f87171', '#94a3b8']
+                    ['#60a5fa', '#34d399', '#a78bfa', '#fbbf24', '#f87171', '#94a3b8']
                   )}
                   {barChart(
                     'Distribusi Kategori',
@@ -1054,6 +1048,7 @@ export default function DashboardPage() {
                       {kpiCard('Total Laporan', statsWargaPersonal?.totals?.total_reports ?? 0)}
                       {kpiCard('Menunggu', statsWargaPersonal?.totals?.pending_reports ?? 0)}
                       {kpiCard('Diproses', statsWargaPersonal?.totals?.in_progress_reports ?? 0)}
+                      {kpiCard('Menunggu Verifikasi', statsWargaPersonal?.totals?.awaiting_verification_reports ?? 0)}
                       {kpiCard('Selesai', statsWargaPersonal?.totals?.resolved_reports ?? 0)}
                       {kpiCard('Ditolak', statsWargaPersonal?.totals?.rejected_reports ?? 0)}
                       {kpiCard('Dibatalkan', statsWargaPersonal?.totals?.cancelled_reports ?? 0)}

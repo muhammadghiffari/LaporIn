@@ -15,6 +15,23 @@ void main() {
     });
   });
 
+  group('emailTidakAktif', () {
+    DioException jawab(int status, Object isi) {
+      final minta = RequestOptions(path: '/x');
+      return DioException(
+        requestOptions: minta,
+        response: Response(requestOptions: minta, statusCode: status, data: isi),
+      );
+    }
+
+    test('hanya true bila server mengirim penanda email_disabled', () {
+      expect(emailTidakAktif(jawab(503, {'error': 'Layanan email sedang tidak aktif.', 'email_disabled': true})), isTrue);
+      expect(emailTidakAktif(jawab(503, {'error': 'Gagal mengirim email'})), isFalse);
+      expect(emailTidakAktif(jawab(503, {'email_disabled': false})), isFalse);
+      expect(emailTidakAktif(StateError('x')), isFalse);
+    });
+  });
+
   group('pesanServer', () {
     DioException galat(int? status, [Object? data]) {
       final minta = RequestOptions(path: '/x');

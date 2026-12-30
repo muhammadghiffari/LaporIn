@@ -1,7 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const prisma = require('../database/prisma');
-const { rateLimit } = require('express-rate-limit');
+const { ipKeyGenerator, rateLimit } = require('express-rate-limit');
 const { simpanan } = require('../utils/batasDatabase');
 const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, BATAS_COBA, SEHARI, batasiAkun } = require('../middleware/auth');
 const { canAccessRtRw, rapikanRtRw } = require('../utils/permissions');
@@ -9,18 +9,39 @@ const { ADMIN, PETUGAS, wilayahWhere } = require('../services/reportAccess');
 const { canCreateRole, validateRtRwBoundary } = require('../utils/userHierarchy');
 const { akunBeremail, cariAkun } = require('../utils/email');
 const { deretWaktu } = require('../utils/deretWaktu');
+const { isEmailEnabled } = require('../services/emailService');
+const { sendVerificationCode, verifyCode } = require('../services/emailVerificationService');
 
 const router = express.Router();
 const AKUN_BERUBAH = { error: 'Akun ini baru saja diubah orang lain. Tutup formulir ini, lalu buka lagi.' };
 const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
+const PESAN_DAFTAR = 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.';
+// Dibandingkan bila email tidak ada, supaya lama jawaban login tidak membedakan email terdaftar dan tidak.
+// Hash acak sekali per proses (biaya 10, sama dengan hash asli), bukan konstanta di kode.
+const HASH_PALSU = bcrypt.hashSync(require('crypto').randomBytes(18).toString('base64'), 10);
 const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true, store: simpanan('masuk') });
 const batasiGantiSandi = batasiAkun(30, { skipSuccessfulRequests: true, store: simpanan('ganti-sandi') });
 const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10, store: simpanan('kode') }); // setiap permintaan bisa mengirim email
 // batasiPercobaan tidak menghitung yang berhasil, padahal setiap pendaftaran berhasil menambah akun.
 const batasiDaftar = rateLimit({ ...BATAS_COBA, limit: 30, store: simpanan('daftar') });
+// Login password: hitung yang gagal saja per email, dari alamat mana pun. Email tidak disimpan apa adanya (lihat simpanan).
+const KUNCI_EMAIL = { keyGenerator: ({ body }) => (typeof body?.email === 'string' ? body.email.trim().toLowerCase().slice(0, 255) : 'bukan-teks') };
+const batasiMasukEmail = rateLimit({ ...BATAS_COBA, limit: 10, skipSuccessfulRequests: true, store: simpanan('masuk-email'), ...KUNCI_EMAIL });
+const batasiMasukEmailSehari = rateLimit({
+  ...BATAS_COBA, windowMs: SEHARI, limit: 50, skipSuccessfulRequests: true, store: simpanan('masuk-email-sehari'), ...KUNCI_EMAIL,
+  message: { error: 'Batas 50 percobaan masuk gagal untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
+});
+// Jatah harian dipisah: pasangan IP+email yang sempit, email saja yang lebih longgar.
+// Hanya kiriman yang berhasil dihitung, jadi permintaan yang ditolak tidak menghabiskan jatah.
+const alamatKode = (req) => (typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : 'bukan-teks');
 const batasiKodeAlamat = rateLimit({
-  ...BATAS_COBA, windowMs: SEHARI, limit: 5, store: simpanan('kode-alamat'),
-  keyGenerator: (req) => String(req.body?.email).trim().toLowerCase(),
+  ...BATAS_COBA, windowMs: SEHARI, limit: 5, store: simpanan('kode-alamat'), skipFailedRequests: true,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip || '', 64)}|${alamatKode(req)}`,
+  message: { error: 'Batas kode untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
+});
+const batasiKodeEmail = rateLimit({
+  ...BATAS_COBA, windowMs: SEHARI, limit: 20, store: simpanan('kode-email'), skipFailedRequests: true,
+  keyGenerator: alamatKode,
   message: { error: 'Batas kode untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
 });
 
@@ -219,7 +240,7 @@ router.post('/users', authenticate, async (req, res) => {
 // Registrasi user baru (tanpa OTP untuk demo)
 router.post('/register', batasiPercobaan, batasiDaftar, async (req, res) => {
   try {
-    const { email, password, name, rt_rw, jenis_kelamin } = req.body;
+    const { email, password, name, rt_rw, jenis_kelamin, code } = req.body;
     if (!email || !password || !name) {
       return res.status(400).json({ error: 'Email, password, dan name wajib diisi' });
     }
@@ -228,37 +249,43 @@ router.post('/register', batasiPercobaan, batasiDaftar, async (req, res) => {
     }
     const rtRw = rt_rw ? rapikanRtRw(rt_rw) : null;
     if (rt_rw && !rtRw) return res.status(400).json(SALAH_RT_RW);
-    if ((await akunBeremail(email)).length) {
-      return res.status(400).json({ error: 'Email sudah terdaftar' });
+    // Kode email hanya diwajibkan bila layanan email dikonfigurasi; tanpa itu pendaftaran tetap jalan.
+    if (isEmailEnabled) {
+      if (typeof code !== 'string' || !/^\d{6}$/.test(code)) {
+        return res.status(400).json({ error: 'Kode verifikasi email wajib diisi' });
+      }
+      const cek = await verifyCode(String(email).trim().toLowerCase(), code, 'registration');
+      if (!cek.success) return res.status(400).json({ error: cek.error || 'Kode verifikasi tidak valid' });
     }
+    // Jawaban sama untuk email baru dan yang sudah ada. Password tetap dihitung hash-nya supaya lamanya juga sama.
+    const [passwordHash, akun] = await Promise.all([bcrypt.hash(password, 10), akunBeremail(email)]);
+    if (akun.length) return res.json({ message: PESAN_DAFTAR });
 
     // Mendaftar sendiri selalu menjadi warga. Peran lain dibuat petugas lewat POST /users.
-    const user = await prisma.user.create({
+    await prisma.user.create({
       data: {
-        email: email.toLowerCase(), name, role: 'warga', passwordHash: await bcrypt.hash(password, 10),
+        email: email.toLowerCase(), name, role: 'warga', passwordHash,
         rtRw, jenisKelamin: jenis_kelamin || null, isVerified: false,
       },
     });
     // Tanpa token: akun baru bisa dipakai setelah diverifikasi pengurus RT/RW.
-    res.json({
-      user: { id: user.id, email: user.email, name: user.name, role: user.role, rt_rw: user.rtRw, is_verified: false },
-      message: 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.',
-    });
+    res.json({ message: PESAN_DAFTAR });
   } catch (error) {
-    if (error.code === 'P2002') return res.status(400).json({ error: 'Email sudah terdaftar' });
+    if (error.code === 'P2002') return res.json({ message: PESAN_DAFTAR });
     console.error('[Registration] Error:', error.code ?? error.name);
     res.status(500).json({ error: 'Pendaftaran gagal karena masalah di server. Isian Anda sudah benar, coba lagi beberapa saat lagi.' });
   }
 });
 
-router.post('/login', batasiPercobaan, async (req, res) => {
+router.post('/login', batasiPercobaan, batasiMasukEmail, batasiMasukEmailSehari, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
       return res.status(400).json({ error: 'Email dan password wajib diisi' });
     }
     const user = await cariAkun(email);
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    const cocok = await bcrypt.compare(password, user?.passwordHash ?? HASH_PALSU);
+    if (!user || !cocok) {
       return res.status(401).json({ error: 'Email atau password salah.' });
     }
     if (belumDiverifikasi(user)) {
@@ -429,14 +456,18 @@ router.put('/users/:id', authenticate, requireRole(['admin', 'admin_sistem']), a
 
 router.delete('/users/:id', authenticate, async (req, res) => {
   try {
-    const target = await prisma.user.findUnique({ where: { id: parseInt(req.params.id) }, select: { id: true, role: true, rtRw: true } });
-    if (!target) return res.status(404).json({ error: 'User tidak ditemukan' });
-    if (target.id === req.user.userId) return res.status(403).json({ error: 'Akun sendiri tidak dapat dihapus' });
-    if (ADMIN.includes(target.role)) return res.status(403).json({ error: 'Akun admin tidak dapat dihapus' });
-    // Aturan yang sama dengan membuat akun: hanya peran di bawahnya, di wilayahnya sendiri.
-    if (!canCreateRole(req.user.role, target.role) || !validateRtRwBoundary(req.user.role, req.user.rtRw, target.rtRw).valid) {
+    const id = parseInt(req.params.id);
+    if (id === req.user.userId) return res.status(403).json({ error: 'Akun sendiri tidak dapat dihapus' });
+
+    const target = await prisma.user.findUnique({ where: { id }, select: { id: true, role: true, rtRw: true } });
+    const admin = ADMIN.includes(req.user.role);
+    // Untuk petugas wilayah, sasaran di luar cakupan dan akun yang absen mendapat jawaban yang sama.
+    if (!admin && (!target || !canCreateRole(req.user.role, target.role)
+      || !validateRtRwBoundary(req.user.role, req.user.rtRw, target.rtRw).valid)) {
       return res.status(403).json({ error: 'Anda tidak punya izin untuk tindakan ini.' });
     }
+    if (!target) return res.status(404).json({ error: 'User tidak ditemukan' });
+    if (ADMIN.includes(target.role)) return res.status(403).json({ error: 'Akun admin tidak dapat dihapus' });
     // Peran dan wilayah yang sudah diperiksa ikut syarat hapus: akun yang berubah bersamaan tidak ikut terhapus.
     await prisma.user.delete({ where: { id: target.id, role: target.role, rtRw: target.rtRw } });
     res.json({ success: true });
@@ -690,34 +721,28 @@ router.post('/warga/:userId/verify', authenticate, async (req, res) => {
       }
     });
     
-    if (!warga) {
-      return res.status(404).json({ error: 'Warga tidak ditemukan' });
-    }
-    
-    if (warga.role !== 'warga') {
-      return res.status(400).json({ error: 'Hanya warga yang dapat diverifikasi' });
-    }
-    
-    // Cek apakah warga sudah diverifikasi
-    if (warga.isVerified && approved) {
-      return res.status(400).json({ error: 'Warga ini sudah diverifikasi sebelumnya' });
-    }
-    
-    // Get verifier RT/RW untuk validasi
-    const verifier = await prisma.user.findUnique({
-      where: { id: idUser },
-      select: { rtRw: true }
-    });
-    
-    // Validasi: Admin RT/RW hanya bisa verifikasi warga di RT/RW mereka (kecuali Super Admin)
-    if (roleUser !== 'admin' && roleUser !== 'admin_sistem') {
-      if (!canAccessRtRw(roleUser, verifier?.rtRw, warga.rtRw)) {
-        return res.status(403).json({ 
+    if (!ADMIN.includes(roleUser)) {
+      const verifier = warga && await prisma.user.findUnique({
+        where: { id: idUser },
+        select: { rtRw: true },
+      });
+      if (!warga || !canAccessRtRw(roleUser, verifier?.rtRw, warga.rtRw)) {
+        return res.status(403).json({
           error: 'Anda hanya dapat memverifikasi warga di RT/RW Anda sendiri'
         });
       }
     }
-    
+
+    if (!warga) {
+      return res.status(404).json({ error: 'Warga tidak ditemukan' });
+    }
+    if (warga.role !== 'warga') {
+      return res.status(400).json({ error: 'Hanya warga yang dapat diverifikasi' });
+    }
+    if (warga.isVerified && approved) {
+      return res.status(400).json({ error: 'Warga ini sudah diverifikasi sebelumnya' });
+    }
+
     // Update status verifikasi
     const [updatedWarga] = await prisma.$transaction([prisma.user.update({
       // Peran, wilayah, dan status yang sudah diperiksa ikut syarat update.
@@ -871,7 +896,7 @@ router.patch('/password', authenticate, batasiGantiSandi, async (req, res) => {
 });
 
 // Send email verification code (OTP)
-router.post('/send-verification-code', batasiKode, batasiKodeAlamat, async (req, res) => {
+router.post('/send-verification-code', batasiKode, batasiKodeAlamat, batasiKodeEmail, async (req, res) => {
   try {
     const { email, type = 'registration' } = req.body;
     
@@ -889,11 +914,12 @@ router.post('/send-verification-code', batasiKode, batasiKodeAlamat, async (req,
       return res.status(400).json({ error: type === 'change_email' ? 'Email hanya bisa diubah oleh admin.' : 'Jenis kode tidak valid' });
     }
     
-    const { sendVerificationCode } = require('../services/emailVerificationService');
     const result = await sendVerificationCode(alamat, type, null);
     
     if (!result.success) {
-      return res.status(400).json({ error: result.error || 'Gagal mengirim kode verifikasi' });
+      const jawaban = { error: result.error || 'Gagal mengirim kode verifikasi' };
+      if (result.email_disabled) jawaban.email_disabled = true;
+      return res.status(result.status || 400).json(jawaban);
     }
     
     res.json({
@@ -924,7 +950,6 @@ router.post('/verify-code', batasiKode, async (req, res) => {
       return res.status(400).json({ error: 'Kode verifikasi harus 6 digit angka' });
     }
     
-    const { verifyCode } = require('../services/emailVerificationService');
     const result = await verifyCode(email.trim().toLowerCase(), code, type);
     
     if (!result.success) {

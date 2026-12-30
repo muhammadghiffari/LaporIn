@@ -28,7 +28,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Terakhir diperbarui: ${DateTime.now().year}',
+              'Terakhir diperbarui: 31 Desember 2026',
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.grey[600],
@@ -39,51 +39,60 @@ class PrivacyPolicyScreen extends StatelessWidget {
               context,
               title: '1. Pengumpulan Data',
               content:
-                  'Kami mengumpulkan data yang Anda berikan saat mendaftar dan menggunakan aplikasi, termasuk:\n\n'
-                  '• Informasi profil (nama, email, RT/RW)\n'
-                  '• Laporan yang Anda buat beserta lokasi GPS\n'
-                  '• Data penggunaan aplikasi',
+                  'Kami menyimpan data akun seperti nama, email, RT/RW, dan jenis kelamin jika diisi. '
+                  'Kami menerima isi laporan, foto yang Anda lampirkan, dan pesan chat.\n\n'
+                  'Jika izin lokasi diberikan dan lokasi tersedia, aplikasi mengirim koordinat GPS ponsel '
+                  'ke server LaporIn saat Anda mengirim pesan chat. Saat membuat laporan lewat formulir, '
+                  'koordinat dikirim untuk mencari alamat ketika Anda memilih lokasi saat ini dan ikut dikirim '
+                  'saat laporan diserahkan.',
             ),
             const SizedBox(height: 24),
             _buildSection(
               context,
               title: '2. Penggunaan Data',
               content:
-                  'Data yang dikumpulkan digunakan untuk:\n\n'
-                  '• Memverifikasi identitas Anda\n'
-                  '• Memproses dan menindaklanjuti laporan\n'
-                  '• Meningkatkan kualitas layanan\n'
-                  '• Keamanan dan pencegahan penipuan',
+                  'Data akun digunakan untuk masuk dan memverifikasi pendaftaran warga. Isi laporan dan '
+                  'lokasi membantu petugas menindaklanjuti laporan. Warga lain di RT yang sama dapat melihat '
+                  'laporan biasa. Laporan rahasia dapat dilihat oleh pelapor dan petugas yang berwenang.',
             ),
             const SizedBox(height: 24),
             _buildSection(
               context,
               title: '3. Perlindungan Data',
               content:
-                  'Kami berkomitmen untuk melindungi data pribadi Anda:\n\n'
-                  '• Akses data dibatasi hanya untuk keperluan operasional\n'
-                  '• Sistem keamanan diperbarui secara berkala',
+                  'Kata sandi disimpan sebagai hash. Foto laporan diproses sebelum disimpan untuk '
+                  'membuang data kamera dan lokasi yang tertanam di dalam foto. Jika Anda mengaktifkan '
+                  'masuk dengan wajah di web, server menyimpan angka wajah dalam bentuk terenkripsi.',
             ),
             const SizedBox(height: 24),
             _buildSection(
               context,
               title: '4. Pembagian Data',
               content:
-                  'Data Anda tidak akan dibagikan kepada pihak ketiga kecuali:\n\n'
-                  '• Diperlukan oleh hukum\n'
-                  '• Dengan persetujuan Anda\n'
-                  '• Untuk keperluan pelayanan (Admin RT/RW yang berwenang)',
+                  'Jika kunci Groq diisi, teks chat dapat dikirim ke Groq, begitu pula judul dan deskripsi '
+                  'laporan biasa untuk memeriksa spam. Chat juga dapat menyertakan RT/RW dan statistik '
+                  'sebagai konteks untuk Groq. Jika kunci OpenAI diisi, OpenAI dapat menerima judul '
+                  'dan deskripsi laporan biasa untuk merangkum dan mengelompokkan laporan. Sebelum dikirim, '
+                  'server menyamarkan pola seperti email, nomor telepon, dan alamat bernomor. Penyamaran ini '
+                  'bisa melewatkan data pribadi. Laporan yang ditandai rahasia di formulir tidak dikirim ke model AI. '
+                  'Teks yang sudah Anda kirim lewat chat tetap dapat diproses sebagai pesan chat.\n\n'
+                  'Saat peta web dibuka, browser di ponsel atau komputer memuat gambar peta langsung dari '
+                  'OpenStreetMap. Pencarian tempat di peta web mengirim kata kunci ke Nominatim. Untuk mencari '
+                  'nama tempat dari koordinat GPS, server mengirim koordinat ke Google Maps jika kuncinya diisi. '
+                  'Server memakai Nominatim dari OpenStreetMap jika kunci kosong atau Google Maps tidak memberi hasil.\n\n'
+                  'Jika layanan email diaktifkan, penyedia email digunakan untuk mengirim notifikasi yang '
+                  'dapat memuat data laporan.',
             ),
             const SizedBox(height: 24),
             _buildSection(
               context,
               title: '5. Hak Anda',
               content:
-                  'Anda memiliki hak untuk:\n\n'
-                  '• Mengakses data pribadi Anda\n'
-                  '• Memperbarui atau menghapus data\n'
-                  '• Menarik persetujuan penggunaan data\n'
-                  '• Mengajukan keluhan terkait privasi',
+                  'Anda dapat melihat profil, mengubah nama dan jenis kelamin, serta mengganti kata sandi. '
+                  'Warga tidak bisa menghapus akun sendiri. Untuk meminta penghapusan akun, hubungi pengurus RT/RW. '
+                  'Server bisa menolak penghapusan akun yang masih memiliki laporan atau riwayat. '
+                  'Jika pernah mengaktifkan masuk dengan wajah, Anda dapat menghapus data wajah sendiri di '
+                  'Pengaturan versi web. Pilih Masuk dengan wajah, lalu Matikan dan hapus data wajah.',
             ),
             const SizedBox(height: 24),
             _buildSection(

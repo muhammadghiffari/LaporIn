@@ -1,5 +1,11 @@
 const prisma = require('../database/prisma');
-const { sendVerificationCodeEmail } = require('./emailService');
+const { isEmailEnabled, sendVerificationCodeEmail } = require('./emailService');
+const { simpanan } = require('../utils/batasDatabase');
+
+const JEDA_KIRIM = 60_000;
+const UMUR_KODE = 10 * JEDA_KIRIM;
+const UMUR_RESERVASI = 15 * JEDA_KIRIM;
+const simpananJeda = simpanan('kode-jeda');
 
 /**
  * Generate random 6-digit verification code
@@ -22,74 +28,60 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
       return { success: false, error: 'Invalid verification type' };
     }
 
-    // Check if email already exists (for registration only)
-    if (type === 'registration') {
-      const existingUser = await prisma.user.findUnique({
-        where: { email },
-        select: { id: true }
-      });
-      if (existingUser) {
-        return { success: false, error: 'Email sudah terdaftar' };
-      }
+    if (!isEmailEnabled) {
+      return { success: false, status: 503, email_disabled: true, error: 'Layanan email sedang tidak aktif. Anda tetap bisa mendaftar tanpa kode.' };
     }
 
-    // Check for existing unverified code (within 1 minute) - prevent spam
-    const oneMinuteAgo = new Date(Date.now() - 60 * 1000);
-    const existingCode = await prisma.emailVerificationCode.findFirst({
-      where: {
-        email,
-        type,
-        verified: false,
-        createdAt: { gte: oneMinuteAgo }
-      },
-      orderBy: { createdAt: 'desc' }
+    // Cadangkan satu giliran untuk alamat dan jenis kode di semua salinan server.
+    const key = simpananJeda.kunci(`${type}|${email}`);
+    const sekarang = new Date(Date.now());
+    const cadanganSampai = new Date(sekarang.getTime() + UMUR_RESERVASI);
+    const verificationCode = await prisma.$transaction(async (tx) => {
+      const [giliran] = await tx.$queryRaw`
+        INSERT INTO rate_limits AS r (key, hits, reset_at) VALUES (${key}, 1, ${cadanganSampai})
+        ON CONFLICT (key) DO UPDATE SET reset_at = EXCLUDED.reset_at
+        WHERE r.reset_at <= ${sekarang}
+        RETURNING key`;
+      if (!giliran) return null;
+
+      const kodeAktif = await tx.emailVerificationCode.findFirst({
+        where: { email, type, verified: false, expiresAt: { gt: sekarang } },
+        orderBy: { id: 'desc' },
+      });
+      return kodeAktif ?? tx.emailVerificationCode.create({
+        data: {
+          email, type, userId,
+          code: generateVerificationCode(),
+          createdAt: sekarang,
+          expiresAt: new Date(sekarang.getTime() + UMUR_KODE),
+        },
+      });
     });
 
-    if (existingCode) {
-      return { 
-        success: false, 
-        error: 'Kode verifikasi sudah dikirim. Silakan cek email Anda. Tunggu 1 menit sebelum meminta kode baru.' 
+    if (!verificationCode) {
+      return {
+        success: false,
+        error: 'Pengiriman kode sedang berlangsung atau baru selesai. Silakan cek email Anda atau coba lagi setelah 1 menit.',
       };
     }
 
-    // Generate code
-    const code = generateVerificationCode();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-    // Invalidate old codes for this email+type
-    await prisma.emailVerificationCode.updateMany({
-      where: {
-        email,
-        type,
-        verified: false
-      },
-      data: {
-        verified: true // Mark as used/invalid
+    // SMTP berjalan di luar transaksi. Syarat resetAt mencegah kiriman lama mengubah giliran baru.
+    const milikKirimanIni = { key, resetAt: cadanganSampai };
+    let emailSent;
+    try {
+      emailSent = await sendVerificationCodeEmail(email, verificationCode.code, type, verificationCode.expiresAt);
+    } finally {
+      if (emailSent?.success) {
+        await prisma.rateLimit.updateMany({
+          where: milikKirimanIni,
+          data: { resetAt: new Date(Date.now() + JEDA_KIRIM) },
+        });
+      } else {
+        // Pertahankan kode yang masih aktif, termasuk bila SMTP sempat menerima pesan sebelum melaporkan galat.
+        await prisma.rateLimit.deleteMany({ where: milikKirimanIni });
       }
-    });
-
-    // Create new verification code
-    const verificationCode = await prisma.emailVerificationCode.create({
-      data: {
-        email,
-        code,
-        type,
-        userId,
-        expiresAt,
-        verified: false
-      }
-    });
-
-    // Send email
-    const emailSent = await sendVerificationCodeEmail(email, code, type);
-
-    if (!emailSent.success) {
-      // Delete code if email failed
-      await prisma.emailVerificationCode.delete({
-        where: { id: verificationCode.id }
-      });
-      return { success: false, error: 'Gagal mengirim email' };
     }
+    if (!emailSent.success) return { success: false, status: 503, error: 'Gagal mengirim email' };
 
     console.log(`[Email Verification] Code sent (${type}) - Code ID: ${verificationCode.id}`);
 
@@ -114,6 +106,7 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
  */
 async function verifyCode(email, code, type = 'registration') {
   try {
+    const sekarang = new Date(Date.now());
     // Find valid code
     const verificationCode = await prisma.emailVerificationCode.findFirst({
       where: {
@@ -121,7 +114,7 @@ async function verifyCode(email, code, type = 'registration') {
         code,
         type,
         verified: false,
-        expiresAt: { gte: new Date() }
+        expiresAt: { gt: sekarang }
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -137,18 +130,21 @@ async function verifyCode(email, code, type = 'registration') {
         orderBy: { createdAt: 'desc' }
       });
 
-      if (expiredCode && expiredCode.expiresAt < new Date()) {
+      if (expiredCode && expiredCode.expiresAt <= sekarang) {
         return { success: false, error: 'Kode verifikasi sudah kedaluwarsa. Silakan minta kode baru.' };
       }
 
       return { success: false, error: 'Kode verifikasi tidak valid' };
     }
 
-    // Mark as verified
-    await prisma.emailVerificationCode.update({
-      where: { id: verificationCode.id },
+    // Tandai terpakai hanya bila belum dipakai orang lain; dua permintaan bersamaan tidak boleh sama-sama berhasil.
+    const pakai = await prisma.emailVerificationCode.updateMany({
+      where: { id: verificationCode.id, verified: false },
       data: { verified: true }
     });
+    if (pakai.count !== 1) {
+      return { success: false, error: 'Kode verifikasi tidak valid' };
+    }
 
     console.log(`[Email Verification] Code verified (${type}) - Code ID: ${verificationCode.id}`);
 

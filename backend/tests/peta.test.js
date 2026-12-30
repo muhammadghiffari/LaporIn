@@ -86,6 +86,13 @@ test('batas RT tidak diambil dari admin RW yang alamatnya di RT itu', async () =
   expect([peta.reports[0].locationMismatch, peta.rtRwBoundary.radius]).toEqual([true, 100]);
 });
 
+test('mode ketat: koordinat kosong atau tidak sah diblokir', () => {
+  const batas = { ...PUSAT, rtRwRadius: 100 };
+  for (const [lat, lng] of [[null, null], [NaN, 106.8], [Infinity, 106.8], [95, 106.8], [-6.2, 181]]) {
+    expect(validateLocationForRT(lat, lng, batas, { strictMode: true })).toMatchObject({ isValid: false, shouldBlock: true });
+  }
+});
+
 test('batas berbentuk garis: di luar dilaporkan di luar, toleransi dihitung dari tepinya', () => {
   const kotak = [[-6.2, 106.8], [-6.2, 106.801], [-6.201, 106.801], [-6.201, 106.8]].map(([lat, lng]) => ({ lat, lng }));
   const cek = (lng, lain) => validateLocationForRT(-6.2005, lng, { ...PUSAT, rtRwPolygon: kotak }, { toleranceMeters: 50, strictMode: true, ...lain });

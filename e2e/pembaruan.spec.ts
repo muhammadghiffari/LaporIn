@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { statusLaporan } from './aksi-laporan';
 import { pantau, tanpaGalat } from './galat';
 
 test.afterEach(tanpaGalat);
@@ -16,6 +17,7 @@ test('tanpa koneksi realtime, status laporan tetap diperbarui sendiri', async ({
   };
   const warga = await masuk('warga5');
   const dibuat = await page.request.post(`${api}/reports`, { headers: warga, data: { title: 'Uji pembaruan status', description: 'Laporan untuk menguji pembaruan.', location: 'Pos uji' } });
+  expect(dibuat.ok()).toBe(true);
   const { id } = await dibuat.json();
 
   await page.goto('/login');
@@ -25,9 +27,12 @@ test('tanpa koneksi realtime, status laporan tetap diperbarui sendiri', async ({
   await page.waitForURL('**/dashboard');
   await page.goto(`/reports/${id}`);
   await expect(page.getByRole('heading', { name: 'Uji pembaruan status' })).toBeVisible();
-  const diproses = page.getByText('Sedang diproses').filter({ visible: true });
-  await expect(diproses).toHaveCount(0);
-  const ubah = await page.request.patch(`${api}/reports/${id}/status`, { headers: await masuk('pengurus1'), data: { status: 'in_progress' } });
+  await expect(statusLaporan(page)).toHaveText('Menunggu');
+  const headers = await masuk('ketua1');
+  const detail = await page.request.get(`${api}/reports/${id}`, { headers });
+  expect(detail.ok()).toBe(true);
+  const { revision } = await detail.json();
+  const ubah = await page.request.patch(`${api}/reports/${id}/status`, { headers, data: { action: 'accept', revision } });
   expect(ubah.ok()).toBe(true);
-  await expect(diproses.first()).toBeVisible({ timeout: 25_000 });
+  await expect(statusLaporan(page)).toHaveText('Diproses', { timeout: 25_000 });
 });

@@ -26,6 +26,7 @@ import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar, GridRenderCellP
 import Link from 'next/link';
 import { CheckCircle2 } from 'lucide-react';
 import { exportToExcel, formatReportsForExcel } from '@/lib/exportToExcel';
+import { labelStatus, colorStatus, getAllStatuses, normalizeStatus } from '@/lib/status';
 
 interface Laporan {
   id: number;
@@ -38,14 +39,9 @@ interface Laporan {
   created_at: string;
   user_name?: string;
   user_email?: string;
+  // Normalized status for filtering (completed -> resolved)
+  statusFilter?: string;
 }
-
-const STATUS_COLORS: Record<string, { bg: string; text: string; label: string }> = {
-  pending: { bg: '#fef3c7', text: '#92400e', label: 'Menunggu' },
-  in_progress: { bg: '#dbeafe', text: '#1e40af', label: 'Sedang Diproses' },
-  resolved: { bg: '#d1fae5', text: '#065f46', label: 'Selesai' },
-  rejected: { bg: '#fee2e2', text: '#991b1b', label: 'Ditolak' },
-};
 
 const URGENCY_COLORS: Record<string, { bg: string; text: string; label: string }> = {
   high: { bg: '#fee2e2', text: '#991b1b', label: 'Tinggi' },
@@ -125,7 +121,9 @@ export default function LaporanPage() {
         params.append('search', search);
       }
       
-      setLaporan(await semuaLaporan<Laporan>(params)); // DataGrid membagi halamannya sendiri
+      const data = await semuaLaporan<Laporan>(params);
+      // Add normalized status for filtering (completed -> resolved) so "Selesai" filter matches both
+      setLaporan(data.map(r => ({ ...r, statusFilter: normalizeStatus(r.status) }))); // DataGrid membagi halamannya sendiri
     } catch (error) {
       console.error('Error fetching laporan:', error);
     } finally {
@@ -245,7 +243,7 @@ export default function LaporanPage() {
                     <Box sx={{ fontWeight: 600, color: 'text.primary' }}>
                       {params.row.user_name || 'Tidak diketahui'}
                     </Box>
-                    {params.row.user_email && (user?.role === 'admin' || user?.role === 'pengurus') && (
+                    {params.row.user_email && (user?.role === 'admin' || user?.role === 'admin_sistem' || user?.role === 'pengurus') && (
                       <Box sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
                         {params.row.user_email}
                       </Box>
@@ -289,24 +287,21 @@ export default function LaporanPage() {
                 },
               },
               {
-                field: 'status',
+                field: 'statusFilter',
                 headerName: 'Status',
                 width: 140,
                 type: 'singleSelect',
-                valueOptions: ['pending', 'in_progress', 'resolved', 'rejected', 'cancelled'],
+                valueOptions: getAllStatuses().map(s => ({ value: normalizeStatus(s), label: labelStatus(s) })),
                 filterable: true,
                 renderCell: (params: GridRenderCellParams<Laporan>) => {
-                  if (!params.value || !STATUS_COLORS[params.value as string]) return null;
-                  const color = STATUS_COLORS[params.value as string];
+                  if (!params.row.status) return null;
+                  const label = labelStatus(params.row.status);
+                  const { bg, text } = colorStatus(params.row.status);
                   return (
                     <Chip
-                      label={color.label}
+                      label={label}
                       size="small"
-                      sx={{
-                        bgcolor: color.bg,
-                        color: color.text,
-                        fontWeight: 600,
-                      }}
+                      sx={{ bgcolor: bg, color: text, fontWeight: 600 }}
                     />
                   );
                 },

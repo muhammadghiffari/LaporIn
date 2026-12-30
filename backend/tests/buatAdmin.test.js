@@ -12,8 +12,9 @@ test('admin pertama bisa masuk dan memverifikasi warga yang mendaftar', async ()
   const { body: admin } = await request(app).post('/api/auth/login').send({ email: data.email, password: data.password });
   expect(admin.user.role).toBe('admin');
   const warga = { email: `w${Date.now()}@example.com`, password: 'sandi-uji-123', name: 'Warga Baru', rt_rw: 'RT009/RW990' };
-  const { body: daftar } = await request(app).post('/api/auth/register').send(warga);
-  await request(app).post(`/api/auth/warga/${daftar.user.id}/verify`).set('Authorization', `Bearer ${admin.token}`).send({ approved: true }).expect(200);
+  await request(app).post('/api/auth/register').send(warga).expect(200);
+  const baru = await prisma.user.findUnique({ where: { email: warga.email.toLowerCase() } });
+  await request(app).post(`/api/auth/warga/${baru.id}/verify`).set('Authorization', `Bearer ${admin.token}`).send({ approved: true }).expect(200);
   await request(app).post('/api/auth/login').send(warga).expect(200);
 });
 

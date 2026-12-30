@@ -17,7 +17,7 @@ const batasiAlamat = rateLimit({ ...BATAS_GAGAL, limit: 30, store: simpanan('waj
 // Dihitung juga untuk email tanpa akun, supaya jawabannya tidak membedakan. Kolom email paling panjang 255.
 const PER_EMAIL = {
   ...BATAS_GAGAL, limit: 5,
-  keyGenerator: ({ body: { email } }) => (typeof email === 'string' ? email.toLowerCase().slice(0, 255) : 'bukan-teks'),
+  keyGenerator: ({ body }) => (typeof body?.email === 'string' ? body.email.trim().toLowerCase().slice(0, 255) : 'bukan-teks'),
 };
 const batasiEmail = rateLimit({ ...PER_EMAIL, store: simpanan('wajah-email') });
 // Tanpa ini 5 kali per 15 menit masih berarti 480 tebakan sehari.
@@ -25,6 +25,14 @@ const batasiEmailSehari = rateLimit({
   ...PER_EMAIL, limit: 20, windowMs: 24 * 60 * 60 * 1000, store: simpanan('wajah-email-sehari'),
   message: { error: 'Terlalu banyak percobaan dengan wajah. Gunakan password, atau coba lagi besok.' },
 });
+/** Jatah email baru dipakai setelah tantangannya sah dan wajahnya terbaca, saat pencocokan benar-benar dicoba. */
+async function lewatBatasEmail(req, res) {
+  for (const batas of [batasiEmail, batasiEmailSehari]) {
+    await batas(req, res, () => {});
+    if (res.headersSent) return true;
+  }
+  return false;
+}
 const batasiMulai = rateLimit({ ...BATAS_COBA, limit: 60, store: simpanan('wajah-mulai') });
 // Yang berhasil juga dihitung: satu akun tidak boleh memenuhi antrean atau menggusur tantangan orang lain.
 const batasiDaftar = batasiAkun(10, { store: simpanan('wajah-daftar') });
@@ -93,13 +101,14 @@ router.delete('/', hanyaWarga, jalankan(async (req, res) => {
 
 router.post('/login/start', perluKunci, batasiMulai, jalankan(async (req, res) => res.json(await buatTantangan())));
 
-router.post('/login', perluKunci, batasiAlamat, batasiEmail, batasiEmailSehari, jalankan(async (req, res) => {
+router.post('/login', perluKunci, batasiAlamat, jalankan(async (req, res) => {
   const { email, id, gambar } = req.body;
   if (typeof email !== 'string' || !email) return res.status(400).json({ error: 'Email wajib diisi' });
   const tantangan = await ambilTantangan(id);
   if (!tantangan) return res.status(400).json(HABIS);
   // Gambar dibaca sebelum akun dicari, supaya lamanya jawaban tidak menunjukkan apakah akun itu ada.
   const { angka } = await bacaWajah(gambar, tantangan.langkah);
+  if (await lewatBatasEmail(req, res)) return;
   const user = await cariPemilik(email, angka);
   if (!user) return res.status(401).json({ error: 'Wajah tidak cocok atau masuk dengan wajah belum aktif. Gunakan password.' });
   res.json(jawabanMasuk(user));

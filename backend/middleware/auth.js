@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { rateLimit } = require('express-rate-limit');
+const { simpanan } = require('../utils/batasDatabase');
 const jwt = require('jsonwebtoken');
 const prisma = require('../database/prisma');
 
@@ -41,7 +42,10 @@ const BATAS_COBA = {
 const batasiAkun = (limit, lain) => rateLimit({ ...BATAS_COBA, limit, keyGenerator: (req) => String(req.user.userId), ...lain });
 const SEHARI = 24 * 60 * 60 * 1000;
 /** Dihitung bersama untuk formulir dan chat: satu laporan bisa menyimpan foto 5 MB. */
-const batasiLaporan = [batasiAkun(20), batasiAkun(50, { windowMs: SEHARI, message: { error: 'Batas 50 laporan hari ini sudah tercapai. Coba lagi besok.' } })];
+const batasiLaporan = [
+  batasiAkun(20, { store: simpanan('laporan-15m') }),
+  batasiAkun(50, { windowMs: SEHARI, store: simpanan('laporan-hari'), message: { error: 'Batas 50 laporan hari ini sudah tercapai. Coba lagi besok.' } }),
+];
 
 const authenticate = async (req, res, next) => {
   try {

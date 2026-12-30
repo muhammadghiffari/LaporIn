@@ -52,7 +52,7 @@ async function extractPhotoMetadata(imageData) {
     let timestamp = null;
 
     // GPSLatitude dari EXIF adalah [derajat, menit, detik]; latitude sudah berupa angka
-    if (exifData.latitude && exifData.longitude) {
+    if (exifData.latitude != null && exifData.longitude != null) {
       lat = exifData.latitude;
       lng = exifData.longitude;
     }
@@ -69,7 +69,7 @@ async function extractPhotoMetadata(imageData) {
       lat,
       lng,
       timestamp,
-      hasGPS: !!(lat && lng),
+      hasGPS: lat != null && lng != null,
       hasTimestamp: !!timestamp,
       exifData: {
         make: exifData.Make || exifData.make,
@@ -124,6 +124,16 @@ async function validatePhotoLocation(imageData, reportedLat, reportedLng, option
     strictMode = process.env.PHOTO_STRICT_MODE === 'true' // Default: warning only
   } = options;
 
+  const koordinatSah = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
+    && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+  if (strictMode && !koordinatSah(reportedLat, reportedLng)) {
+    return {
+      isValid: false,
+      shouldBlock: true,
+      error: 'Koordinat laporan tidak tersedia atau tidak sah. Pastikan GPS aktif saat melaporkan.',
+    };
+  }
+
   // Extract metadata dari foto
   const metadata = await extractPhotoMetadata(imageData);
 
@@ -159,17 +169,26 @@ async function validatePhotoLocation(imageData, reportedLat, reportedLng, option
   // Check jika foto diambil di lokasi yang sama
   const isLocationMatch = distance <= maxDistanceMeters;
 
-  // Check timestamp (jika ada)
+  // Check timestamp
   let isTimestampValid = true;
   let timestampWarning = null;
-  
-  if (metadata.hasTimestamp) {
+  const SKEW_MASA_DEPAN_MENIT = 5; // selisih jam perangkat yang masih wajar
+
+  if (!metadata.hasTimestamp) {
+    if (strictMode) {
+      isTimestampValid = false;
+      timestampWarning = 'Foto tidak memiliki waktu pengambilan. Pastikan foto diambil langsung dari kamera, bukan dari galeri lama.';
+    }
+  } else {
     const now = new Date();
     const photoAge = (now - metadata.timestamp) / (1000 * 60); // Age in minutes
-    
+
     if (photoAge > maxAgeMinutes) {
       isTimestampValid = false;
       timestampWarning = `Foto diambil ${Math.round(photoAge)} menit yang lalu. Pastikan foto diambil di tempat kejadian, bukan foto lama.`;
+    } else if (strictMode && photoAge < -SKEW_MASA_DEPAN_MENIT) {
+      isTimestampValid = false;
+      timestampWarning = 'Waktu pengambilan foto berada di masa depan. Periksa pengaturan tanggal dan jam kamera.';
     }
   }
 

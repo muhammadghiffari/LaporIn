@@ -148,6 +148,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           'role': 'assistant',
           'content': _removeMarkdown(rawContent),
           'reportData': response.data['reportData'],
+          'drafFormulir': _ambilDrafFormulir(response.data),
           'awaitingConfirmation': response.data['awaitingConfirmation'] ?? response.data['previewMode'] ?? false,
           'timestamp': DateTime.now(),
         });
@@ -228,6 +229,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           'role': 'assistant',
           'content': _removeMarkdown(rawContent),
           'reportData': response.data['reportData'],
+          'drafFormulir': _ambilDrafFormulir(response.data),
           'awaitingConfirmation': response.data['awaitingConfirmation'] ?? response.data['previewMode'] ?? false,
           'timestamp': DateTime.now(),
         });
@@ -301,6 +303,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (timestamp is DateTime) 'timestamp': timestamp.toIso8601String(),
       };
     }).toList();
+  }
+
+  Map<String, dynamic>? _ambilDrafFormulir(dynamic data) {
+    if (data['keFormulir'] != true || data['drafFormulir'] is! Map<String, dynamic>) {
+      return null;
+    }
+    _pendingReportDraft = null;
+    for (final pesan in _messages) {
+      pesan.remove('reportData');
+      pesan.remove('awaitingConfirmation');
+    }
+    return data['drafFormulir'] as Map<String, dynamic>;
   }
 
   // Fungsi untuk menghilangkan markdown formatting (bintang, dll)
@@ -599,6 +613,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                           height: 1.4,
                                         ),
                                       ),
+                                      if (!isUser && message['drafFormulir'] is Map<String, dynamic>)
+                                        TextButton(
+                                          onPressed: () => Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => CreateReportScreen(
+                                                initialData: message['drafFormulir'] as Map<String, dynamic>,
+                                              ),
+                                            ),
+                                          ),
+                                          child: const Text('Buka formulir'),
+                                        ),
                                       // Tampilkan tombol CTA jika ada reportData (SELALU tampilkan tombol jika ada reportData)
                                       if (!isUser && message['reportData'] != null) ...[
                                         const SizedBox(height: 12),
@@ -744,6 +769,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                         _messages.add({
                                                           'role': 'assistant',
                                                           'content': _removeMarkdown(response.data['response'] ?? response.data['message'] ?? response.data['reply'] ?? 'Laporan berhasil dikirim!'),
+                                                          'drafFormulir': _ambilDrafFormulir(response.data),
                                                           'timestamp': DateTime.now(),
                                                         });
                                                         
@@ -1176,6 +1202,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           _messages.add({
                             'role': 'assistant',
                             'content': _removeMarkdown(response.data['response'] ?? response.data['message'] ?? response.data['reply'] ?? 'Laporan berhasil dikirim!'),
+                            'drafFormulir': _ambilDrafFormulir(response.data),
                             'timestamp': DateTime.now(),
                           });
                           
