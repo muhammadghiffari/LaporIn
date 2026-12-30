@@ -67,7 +67,8 @@ banyak alamat. Sesudah batas, server menjawab 429.
 
 ## Akun pengurus
 
-Akun `pengurus` boleh mengubah status laporan, jadi hanya admin RW dan admin yang membuat atau menghapusnya. Ketua dan sekretaris RT tidak bisa.
+Akun `pengurus` dan `ketua_rt` dibuat oleh admin RW di RW-nya atau admin. Ketua RT juga boleh membuat akun
+`sekretaris_rt` dan alias `sekretaris` di RT-nya sendiri. Hanya admin RW di RW-nya atau admin yang boleh menghapus akun pengurus.
 
 ## Akun admin
 
@@ -113,14 +114,16 @@ Semua hitungan di tabel ini disimpan di database (tabel `rate_limits`), jadi ber
 
 | Masukan | Batas |
 | --- | --- |
-| Badan permintaan | 10 MB untuk `POST /reports`, `POST /chat`, dan `PATCH /reports/:id/status` sesudah masuk, lainnya 100 KB (daftar wajah 1,6 MB) |
-| Foto bukti selesai | 3 MB sesudah dibersihkan (server menolak lebih besar dengan 413) |
+| Parser JSON Express | 10 MB untuk `POST /reports`, `POST /chat`, dan `PATCH /reports/:id/status` sesudah masuk. Rute lain 100 KB, dengan pengecualian rute wajah 1610 KB |
+| Badan permintaan di Vercel | 4,5 MB secara bawaan, termasuk Base64 dan seluruh JSON. Untuk unggahan bukti, targetkan badan permintaan di bawah 4 MB |
+| Foto bukti selesai | 3 MiB (3 × 1.024 × 1.024 byte) diukur dari byte gambar bersih, tanpa tambahan ukuran Base64. Server menolak foto bersih yang lebih besar dengan 413 |
 | Deskripsi laporan | 5.000 huruf |
 | Alasan pembatalan | 1.000 huruf |
 | Teks untuk `/nlp/*` | 4.000 huruf |
 | Batas wilayah | 3 sampai 500 titik |
 
 Formulir web dan aplikasi Android membatasi deskripsi laporan 5.000 huruf dan alasan pembatalan 1.000 huruf.
+Vercel dapat menolak permintaan sebelum mencapai parser Express. [Batas badan permintaan Vercel Functions](https://vercel.com/docs/functions/limitations#request-body-size).
 
 ## Mode ketat lokasi dan foto
 
@@ -158,15 +161,16 @@ Penolakan berakhir di `rejected`; pembatalan berakhir di `cancelled`. Eskalasi k
 | `verify_done` | `awaiting_verification` | `resolved` | - | ya | hanya jika sudah diteruskan | ya |
 | `verify_not_done` (wajib catatan) | `awaiting_verification` | `in_progress` | - | ya | hanya jika sudah diteruskan | ya |
 
-Semua aksi baru wajib mengirim `revision` dari `GET /reports/:id`; bila laporan sudah berubah, server menjawab 409
-"Laporan sudah berubah, muat ulang". Aksi dan aturan yang sama ada di `backend/services/reportWorkflow.js`. Eskalasi mengikuti
+Aksi dengan `action` dan eskalasi wajib mengirim `revision` dari `GET /reports/:id`. Bila revisi sudah berubah, server menjawab 409
+"Laporan sudah berubah, muat ulang". `admin` dan `admin_sistem` boleh bertindak meskipun akunnya tidak memiliki RT/RW. Eskalasi mengikuti
 RT/RW pelapor saat ini (tidak menyimpan RW tujuan). `GET /reports/:id` mengirim `revision`, `allowed_actions`, `escalated`,
 `escalated_at`, `has_completion_photo`, dan riwayat dengan `action` + `notes` (tanpa `photoHash`). Foto bukti terakhir diambil
 lewat `GET /reports/:id/completion-photo` dan tidak pernah ada di respons daftar, peta, feed, statistik, chat, socket, atau mutasi.
-`POST /reports/:id/cancel` tetap untuk pemilik (warga), pengurus di RT-nya, dan admin; RT/RW tidak melebar ikut membatalkan.
+`POST /reports/:id/cancel` tidak mewajibkan `revision`. Pembatalan hanya boleh saat laporan masih `pending`, oleh warga pemilik
+laporan, pengurus di RT pelapor, atau admin.
 
-Bentuk lama `PATCH /reports/:id/status` dengan `{status}` hanya menerima `in_progress` (dari `pending`, sama dengan `accept`) dan
-`rejected` (sama dengan `reject`); bentuk lain ditolak 400 "Muat ulang halaman; pakai tombol baru". `GET /reports?escalated=1`
+Bentuk lama `PATCH /reports/:id/status` dengan `{status}` tidak mewajibkan `revision`. Adaptor menerima `in_progress` dari
+`pending` sebagai `accept` dan `rejected` sebagai `reject`. Nilai `status` lain ditolak 400 "Muat ulang halaman; pakai tombol baru". `GET /reports?escalated=1`
 menyaring laporan yang sudah diteruskan ke RW.
 
 ## Laporan mana yang terlihat

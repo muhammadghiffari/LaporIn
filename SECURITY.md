@@ -18,9 +18,11 @@ Yang didukung hanya cabang `main`.
 - Password disimpan sebagai hash bcrypt, minimal 8 karakter. Admin pertama minimal 12.
 - Mengganti password mengakhiri semua sesi lama akun itu, juga yang dimulai dengan wajah.
 - Keluar mematikan semua token akun itu di server, di semua perangkat. Bila server tidak terjangkau saat keluar, token hanya dihapus dari perangkat.
-- Akun `pengurus` (mengerjakan laporan dan mengunggah foto bukti), `ketua_rt`, dan `sekretaris_rt` hanya dibuat oleh admin RW dan admin.
-  Hak bertindak mengikuti peran dan wilayah: RT hanya di RT-nya, admin RW hanya di RW-nya dan baru sesudah laporan diteruskan,
-  admin untuk semua. Pemilik laporan tidak mendapat pengecualian; pembatalan punya aturan sendiri (pemilik warga, pengurus di RT-nya, admin).
+- Akun `pengurus` dan `ketua_rt` hanya bisa dibuat oleh admin RW di RW-nya atau admin. Akun `sekretaris_rt` dan alias
+  `sekretaris` juga bisa dibuat oleh ketua RT di RT-nya sendiri.
+- Ketua RT, sekretaris, dan pengurus bertindak sesuai perannya di RT pelapor. Admin RW bertindak di RW pelapor setelah
+  laporan diteruskan. `admin` dan `admin_sistem` boleh bertindak tanpa wilayah yang terisi. Untuk pembatalan saat laporan
+  masih menunggu, yang boleh adalah warga pemilik laporan, pengurus di RT pelapor, dan admin.
 - Akun warga baru tidak bisa dipakai sebelum diverifikasi pengurus. Warga yang ingin menghapus akun harus menghubungi pengurus RT/RW yang berwenang.
 - Akun admin tidak bisa dihapus atau diturunkan lewat aplikasi, dan email admin lain tidak bisa diubah.
 - Bila layanan email dikonfigurasi (`EMAIL_HOST`, `EMAIL_USER`, `EMAIL_PASS`), pendaftaran wajib menyertakan kode 6 digit yang dikirim ke email dan kode hanya bisa dipakai sekali. Tanpa konfigurasi email, pendaftaran tetap jalan tanpa kode dan akun menunggu verifikasi pengurus.
@@ -44,7 +46,7 @@ Setiap baris menyimpan versi format hash. Versi 0 (catatan lama) tetap diperiksa
 
 ## Foto bukti selesai
 
-Foto bukti disimpan di `reports.completion_photo` dan hanya dikirim lewat `GET /reports/:id/completion-photo` kepada orang yang boleh melihat laporan itu (404 bila belum ada). Kolom itu tidak pernah ikut di daftar, peta, feed, statistik, chat, socket, maupun mutasi. Hanya pengurus/admin yang bisa mengunggahnya untuk aksi `work_done`; foto dibersihkan lebih dulu (GPS dan metadata kamera dibuang), maksimal 3 MB sesudah dibersihkan, dan hash-nya tercatat di riwayat dan catatan anti-ubah. Semua aksi wajib membawa `revision` dari detail agar keputusan tidak diambil atas bukti lama; transaksi memakai kunci antrean yang sama sehingga dua verifikasi bersamaan hanya menghasilkan satu keputusan.
+Foto bukti disimpan di `reports.completion_photo` dan hanya dikirim lewat `GET /reports/:id/completion-photo` kepada orang yang boleh melihat laporan itu (404 bila belum ada). Kolom itu tidak pernah ikut di daftar, peta, feed, statistik, chat, socket, maupun mutasi. Hanya pengurus/admin yang bisa mengunggahnya untuk aksi `work_done`; foto dibersihkan lebih dulu (GPS dan metadata kamera dibuang), maksimal 3 MiB sesudah dibersihkan, dan hash-nya tercatat di riwayat dan catatan anti-ubah. Aksi dengan `action` dan eskalasi wajib membawa `revision` dari detail. Adaptor lama `{status}` dan endpoint pembatalan tidak mewajibkannya. Transaksi memakai kunci antrean yang sama sehingga dua verifikasi dengan revisi yang sama hanya menghasilkan satu keputusan.
 
 ## Data wajah
 
