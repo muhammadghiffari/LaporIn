@@ -1453,6 +1453,7 @@ router.get('/:id', authenticate, async (req, res, next) => {
 
 // Foto bukti terakhir; hanya untuk yang boleh melihat laporan ini
 router.get('/:id/completion-photo', authenticate, async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const foto = await bacaSnapshotLaporan(req, async (tx, laporan) => {
       const diminta = req.query.revision;
