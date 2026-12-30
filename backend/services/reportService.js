@@ -1,6 +1,6 @@
 /** Satu-satunya tempat laporan dibuat dan statusnya diubah: data, riwayat, dan catatan ditulis bersama. */
 const prisma = require('../database/prisma');
-const { appendEntry } = require('./ledgerService');
+const { appendEntry, KUNCI_ANTREAN } = require('./ledgerService');
 const { canUseBlockchain, logReportToBlockchain } = require('./blockchainService');
 const { processReport } = require('./aiService');
 const { runFraudDetection, calculateDistance } = require('./fraudDetectionService');
@@ -54,6 +54,8 @@ async function tolakUlangan(tx, userId, baru) {
 
 async function createReport({ userId, data, sekaliSaja }) {
   const { report, entry } = await prisma.$transaction(async (tx) => {
+    // Penulis status juga mengunci antrean sebelum mengunci akun.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${KUNCI_ANTREAN})`;
     if (sekaliSaja) await tolakUlangan(tx, userId, data);
     const report = await tx.report.create({ data: { ...data, userId, status: 'pending' } });
     await tx.reportStatusHistory.create({ data: { reportId: report.id, status: 'pending', updatedBy: userId } });

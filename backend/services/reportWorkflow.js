@@ -88,6 +88,15 @@ function titipkanKeJaringanUji(entry, historyId) {
     .catch((e) => console.error('[Blockchain] Gagal menitipkan hash:', e.message));
 }
 
+async function kunciAkunLaporan(tx, actorId, reportId) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${KUNCI_ANTREAN})`;
+  const pemilik = await tx.report.findUnique({ where: { id: reportId }, select: { userId: true } });
+  if (!pemilik) throw galat('Laporan tidak ditemukan.', 404);
+  await tx.$queryRaw`
+    SELECT id FROM users WHERE id IN (${actorId}, ${pemilik.userId}) ORDER BY id FOR SHARE
+  `;
+}
+
 /**
  * Menjalankan satu aksi alur. `revision` = id riwayat terakhir yang dilihat klien (kecuali adaptor lama).
  * Foto diproses SEBELUM transaksi, sesudah pemeriksaan kasar (peran + aksi work_done) lulus.
@@ -117,7 +126,7 @@ async function jalankanAksi({ actorId, reportId, action, notes, photo, revision,
   }
 
   const hasil = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${KUNCI_ANTREAN})`;
+    await kunciAkunLaporan(tx, actorId, reportId);
     const aktor = await tx.user.findUnique({
       where: { id: actorId }, select: { id: true, role: true, rtRw: true, isVerified: true },
     });
@@ -172,7 +181,7 @@ async function batalkanLaporan({ actorId, reportId, reason }) {
   }
   const alasan = typeof reason === 'string' ? reason.trim() : '';
   const hasil = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${KUNCI_ANTREAN})`;
+    await kunciAkunLaporan(tx, actorId, reportId);
     const aktor = await tx.user.findUnique({
       where: { id: actorId }, select: { id: true, role: true, rtRw: true, isVerified: true },
     });
