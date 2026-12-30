@@ -150,6 +150,24 @@ test('pesan tanpa tempat: lokasi draf memakai RT/RW warga', async () => {
   expect(body.reportData?.location).toBe('RT004/RW779');
 });
 
+test('draf yang baru terdeteksi rahasia tidak memicu model lain saat penyimpanan gagal', async () => {
+  const u = await buatUser();
+  const gagal = jest.spyOn(prisma.chatDraft, 'upsert').mockRejectedValueOnce(new Error('simpan draf gagal'));
+  groq.state.balasanDraf = { ...DRAF, isSensitive: true };
+  groq.state.diterima.length = 0;
+  try {
+    const hasil = await chat(u, `${PESAN}, gang bagian timur`);
+    expect(hasil.body).toMatchObject({ keFormulir: true, drafFormulir: { isSensitive: true } });
+    const isiModel = groq.state.diterima.map((body) => JSON.parse(body).messages.map((m) => m.content).join(' '));
+    expect(isiModel.filter((isi) => isi.includes('struktur data laporan'))).toHaveLength(1);
+    expect(isiModel.every((isi) => isi.includes('struktur data laporan') || isi.includes('INTENTS yang tersedia'))).toBe(true);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  } finally {
+    delete groq.state.balasanDraf;
+    gagal.mockRestore();
+  }
+});
+
 test('galat membaca draf tidak meneruskan percakapan ke fallback Groq', async () => {
   const u = await buatUser();
   const baca = jest.spyOn(prisma.chatDraft, 'findFirst').mockRejectedValueOnce(new Error('baca draf gagal'));

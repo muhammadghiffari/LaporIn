@@ -7,13 +7,14 @@ const DRAF = {
   location: 'Gang Melati Contoh', category: 'infrastruktur', urgency: 'medium',
 };
 
-function jawab(messages) {
+function jawab(messages, balasanDraf) {
   const semua = messages.map((m) => m.content).join('\n');
   if (semua.includes('INTENTS yang tersedia')) {
     const laporan = /Pesan User:\*\* ".*lampu/i.test(semua);
     return JSON.stringify({ intent: laporan ? 'CREATE_REPORT' : 'GENERAL', confidence: 0.95, entities: {} });
   }
   if (semua.includes('struktur data laporan')) {
+    if (balasanDraf) return JSON.stringify(balasanDraf);
     // Tanpa tempat di pesannya, model memakai cadangan yang disebut di perintahnya.
     const cadangan = /Jika tidak ada lokasi spesifik di pesan, gunakan '([^']*)'/.exec(semua)?.[1];
     return JSON.stringify(/melati/i.test(semua) ? DRAF : { ...DRAF, location: cadangan });
@@ -31,7 +32,7 @@ async function startFakeGroq(port = 0) {
       state.permintaan += 1;
       state.diterima.push(body);
       if (state.mati) { res.writeHead(500).end('{}'); return; }
-      const content = jawab(JSON.parse(body).messages);
+      const content = jawab(JSON.parse(body).messages, state.balasanDraf);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ id: 'tiruan', object: 'chat.completion', model: 'tiruan', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content } }] }));
     });
