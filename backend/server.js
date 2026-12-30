@@ -60,7 +60,11 @@ io.use(async (socket, next) => {
   if (terpakai >= MAKS_SOKET_PER_AKUN) return next(new Error('Terlalu banyak sambungan untuk akun ini'));
 
   slotSoket.set(id, terpakai + 1);
+  let dilepas = false;
   const lepas = () => {
+    // Tutup transport juga memicu disconnect Socket.IO.
+    if (dilepas) return;
+    dilepas = true;
     socket.off('disconnect', lepas);
     socket.conn.off('close', lepas);
     const sisa = slotSoket.get(id) - 1;
