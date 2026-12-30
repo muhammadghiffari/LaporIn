@@ -74,6 +74,10 @@ Percobaan yang gagal dihitung per email di database: 10 kali dalam 15 menit dan 
 dihitung. Batas 30 percobaan gagal per 15 menit per alamat jaringan juga berlaku. Setelah salah satu batas tercapai, server
 menjawab 429 sampai jendela batas berakhir.
 
+## RT/RW akun
+
+Formulir web dan aplikasi memberi pilihan RT dan RW 001 sampai 050; server tetap menerima `RT000`–`RT999`. Admin RW memimpin seluruh RW, jadi di web ia hanya memilih RW dan tersimpan sebagai `RT000/RWxxx` (akun lama yang sudah punya RT tidak diubah).
+
 ## Akun pengurus
 
 Akun `pengurus` dan `ketua_rt` dibuat oleh admin RW di RW-nya atau admin. Ketua RT juga boleh membuat akun
