@@ -36,7 +36,7 @@
 - Menghapus data wajah tetap bisa tanpa `FACE_SECRET`, karena warga harus selalu bisa menghapusnya.
 - Tidak ada foto orang asli untuk menguji batas 0,5. Seberapa sering orang lain lolos belum diketahui; pemilik mengukurnya dengan `npm run wajah:ukur`.
 - Halaman, README, dan persetujuan mengatakan terus terang bahwa ini tidak menghentikan semua penipuan.
-- Tantangan dan hitungan percobaan ada di memori satu proses. Pindahkan ke database bila servernya lebih dari satu.
+- Tantangan dan hitungan percobaan awalnya di memori satu proses; sekarang disimpan di database (lihat Perbaikan audit lanjutan).
 - 20 percobaan gagal dalam 24 jam per email, di samping 5 dalam 15 menit yang saja masih berarti 480 sehari. Akibatnya orang lain bisa menutup masuk dengan wajah sebuah akun selama sehari; password tetap jalan.
 - Cache `sharp` dimatikan, supaya foto tidak tertinggal di memori sesudah diperiksa.
 
@@ -60,3 +60,16 @@
 - Yang ditolak hanya ulangan persis dalam 24 jam: judul, deskripsi, lokasi, dan tanda rahasia sama, jaraknya paling jauh 50 meter (atau keduanya tanpa GPS), dan laporan lamanya tidak dibatalkan. Yang hanya mirip diterima dan dicatat di log pemeriksaan. Log itu belum tampil di halaman petugas.
 - Posisi alamat untuk peta hanya disimpan di memori, tidak pernah ditulis ke laporan, karena isi laporan tercatat.
 - Email baru disimpan dengan huruf kecil. Dua akun lama yang hanya berbeda huruf besar tidak digabungkan; masing-masing masuk dengan ejaan persisnya.
+
+## Perbaikan audit lanjutan (31 Desember 2026)
+
+- Login password dibatasi per email di database: hanya percobaan gagal yang dihitung, 10 dalam 15 menit dan 50 dalam 24 jam. Konsekuensinya orang lain bisa menutup sementara login password sebuah email; password tetap dilindungi dari tebakan banyak alamat.
+- Jawaban pendaftaran dan kirim kode dibuat sama untuk email terdaftar maupun tidak; login tetap membandingkan hash bcrypt tiruan saat akun tidak ada.
+- Kode email 6 digit wajib saat `EMAIL_*` diisi, sekali pakai; tanpa layanan email pendaftaran tetap jalan seperti sebelumnya. Web dan aplikasi Android mendapat kolom kode.
+- Jatah login wajah per email baru dikurangi setelah tantangan sah dan wajah terbaca (pencocokan benar-benar dicoba); tantangan palsu atau gambar tak terbaca tidak memakai jatah.
+- Batas laporan, chat/AI, cari alamat, dan periksa catatan (30 per 15 menit per akun untuk `GET /reports/:id/verify`) disimpan di database, sama di semua salinan server.
+- Hash catatan memakai format berversi: versi 0 (catatan lama) tetap dihitung cara lama dan wajib lolos; versi 1 menambah ringkasan AI dan waktu laporan bila ada. Versi tidak bisa diturunkan untuk menutupi perubahan. Pemeriksaan tetap mensyaratkan jumlah riwayat = jumlah catatan dan status terakhir = status laporan.
+- Mode ketat (`LOCATION_STRICT_MODE`/`PHOTO_STRICT_MODE`) menolak koordinat kosong atau tidak sah (0 dianggap sah) dan, untuk foto, waktu pengambilan yang tidak ada atau lebih dari 5 menit di masa depan. Mode bawaan tetap hanya memberi peringatan.
+- Satu akun boleh memiliki paling banyak 5 sambungan Socket.io; sambungan ke-6 ditolak.
+- Penyamaran PII menerima nomor telepon bertitik/kurung, email dengan `+` atau `%`, dan alamat berkoma; koordinat desimal tidak ikut tersamar. Semua kuantifier regex dibatasi.
+- Formulir web dan Android membatasi deskripsi laporan 5.000 huruf dan alasan pembatalan 1.000 huruf.

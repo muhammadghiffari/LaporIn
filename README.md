@@ -76,7 +76,7 @@ flowchart LR
 
 ### Catatan anti-ubah
 
-Setiap laporan baru dan perubahan status menambah satu baris berisi hash (HMAC-SHA256) atas isi laporan, catatan petugas, dan baris sebelumnya. Bila isinya diubah langsung di database, pemeriksaan gagal. Kuncinya tidak disimpan di database. Blockchain tidak wajib: bila diisi, hash juga dititipkan ke jaringan uji, dan jaringan utama ditolak. Lihat [blockchain/README.md](blockchain/README.md).
+Setiap laporan baru dan perubahan status menambah satu baris berisi hash (HMAC-SHA256) atas isi laporan, catatan petugas, dan baris sebelumnya. Format hash berversi: baris baru juga mengikat ringkasan AI dan waktu laporan dibuat, sedangkan baris lama tetap diperiksa dengan format lama. Bila isinya diubah langsung di database, pemeriksaan gagal. Kuncinya tidak disimpan di database. Blockchain tidak wajib: bila diisi, hash juga dititipkan ke jaringan uji, dan jaringan utama ditolak. Lihat [blockchain/README.md](blockchain/README.md).
 
 ## Mulai cepat
 
@@ -118,7 +118,7 @@ API (`backend/.env`, contoh di [backend/.env.example](backend/.env.example)):
 | `FACE_SECRET` | tidak | mengaktifkan masuk dengan wajah |
 | `CRON_SECRET` | di Vercel | melindungi pembersihan terjadwal |
 | `GROQ_API_KEY` | tidak | asisten chat; tanpa kunci, warga diarahkan ke formulir |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` | tidak | notifikasi email; server SMTP wajib mendukung TLS |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` | tidak | notifikasi email; bila diisi, pendaftaran wajib kode email; server SMTP wajib mendukung TLS |
 | `GOOGLE_MAPS_API_KEY` | tidak | nama tempat dari koordinat; tanpa kunci memakai OpenStreetMap |
 | `FRONTEND_URL` | tidak | tautan di email |
 | `TRUST_PROXY` | di hosting | `1` di belakang proxy |
@@ -158,7 +158,8 @@ Rincian dan cara melaporkan celah: [SECURITY.md](SECURITY.md).
 ## Batasan
 
 - Di Vercel tidak ada koneksi realtime. Halaman laporan memeriksa status setiap 15 detik; daftar di dashboard perlu dimuat ulang.
-- Batas percobaan masuk dan wajah dihitung di database. Batas pembuatan laporan dan chat dihitung per salinan server.
+- Batas percobaan masuk dan wajah dihitung di database. Batas pembuatan laporan, chat, cari alamat, dan periksa catatan juga dihitung di database, jadi berlaku sama di semua salinan server. Satu akun dibatasi 5 sambungan realtime.
+- Login password dibatasi per email (hanya percobaan gagal: 10 per 15 menit dan 50 per hari), jadi orang lain bisa menutup sementara login password sebuah akun. Bila `LOCATION_STRICT_MODE` atau `PHOTO_STRICT_MODE` aktif, koordinat kosong/tidak sah dan foto tanpa waktu pengambilan ditolak.
 - Foto di atas 3 MB dikecilkan di web sebelum dikirim.
 - Catatan membuktikan perubahan pada data, bukan kebenaran laporan. Pemegang kunci server **dan** database bisa menulis ulang semuanya. Pemegang database saja masih bisa menghapus kejadian paling akhir tanpa ketahuan.
 - Ketepatan asisten chat dan batas kecocokan wajah belum diukur dengan orang sungguhan.

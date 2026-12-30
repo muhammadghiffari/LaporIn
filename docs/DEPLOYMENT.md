@@ -28,6 +28,10 @@ npx prisma db push
 
 Baca keluaran perintah pertama. Bila ada `DROP`, cadangkan database dan pastikan itu memang dimaksud.
 
+Perubahan skema juga disimpan sebagai migrasi tambahan di `backend/prisma/migrations/` (hanya menambah tabel/kolom, tanpa `DROP`).
+Untuk pembaruan ini, kolom `ledger_entries.hash_version` (integer, bawaan 0) harus ditambahkan sebelum kode baru dipasang;
+catatan lama bernilai 0 dan tetap lolos pemeriksaan.
+
 ## Memasang dari nol
 
 1. Buat database PostgreSQL, lalu pasang skemanya (lihat di atas).
