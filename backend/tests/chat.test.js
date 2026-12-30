@@ -150,6 +150,58 @@ test('pesan tanpa tempat: lokasi draf memakai RT/RW warga', async () => {
   expect(body.reportData?.location).toBe('RT004/RW779');
 });
 
+test('galat membaca draf tidak meneruskan percakapan ke fallback Groq', async () => {
+  const u = await buatUser();
+  const baca = jest.spyOn(prisma.chatDraft, 'findFirst').mockRejectedValueOnce(new Error('baca draf gagal'));
+  groq.state.diterima.length = 0;
+  try {
+    const hasil = await request(app).post('/api/chat').set('Authorization', u.auth).send({ messages: [
+      { role: 'assistant', content: 'Silakan jelaskan.' },
+      { role: 'user', content: 'Ini rahasia, ada masalah keluarga.' },
+    ] });
+    expect(hasil.status).toBe(200);
+    expect(hasil.body).toMatchObject({ modelMati: true });
+    expect(groq.state.diterima).toEqual([]);
+  } finally {
+    baca.mockRestore();
+  }
+});
+
+test.each([
+  ['pesan lama', [
+    { role: 'user', content: 'Tolong jaga rahasia cerita ini.' },
+    ...Array.from({ length: 12 }, () => ({ role: 'assistant', content: 'Baik.' })),
+    { role: 'user', content: 'Apa langkah berikutnya?' },
+  ]],
+  ['akhir pesan panjang', [
+    { role: 'user', content: `${'lanjutan cerita '.repeat(300)} Rahasiakan ini, ada masalah keluarga.` },
+  ]],
+])('penanda rahasia di %s diperiksa sebelum pemotongan konteks', async (_, messages) => {
+  const u = await buatUser();
+  groq.state.diterima.length = 0;
+  const hasil = await request(app).post('/api/chat').set('Authorization', u.auth).send({ messages });
+  expect(hasil.status).toBe(200);
+  expect(hasil.body.reply).toMatch(/formulir/i);
+  expect(groq.state.diterima).toEqual([]);
+});
+
+test('satu pesan tidak mereset draf rahasia tanpa newSession yang eksplisit', async () => {
+  const u = await buatUser();
+  await simpanDraft(u.id, { ...DRAF, isSensitive: true });
+  groq.state.diterima.length = 0;
+  const lanjutan = await chat(u, 'Bagaimana lanjutan cerita tadi?');
+  expect(lanjutan.body.reply).toMatch(/formulir/i);
+  expect(groq.state.diterima).toEqual([]);
+  expect((await ambilDraft(u.id)).reportData.isSensitive).toBe(true);
+
+  const baru = await request(app).post('/api/chat').set('Authorization', u.auth).send({
+    newSession: true, messages: [{ role: 'user', content: 'Halo, bagaimana kabar hari ini?' }],
+  });
+  expect(baru.status).toBe(200);
+  expect(groq.state.diterima.length).toBeGreaterThan(0);
+  expect(await ambilDraft(u.id)).toBeFalsy();
+});
+
 test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim lagi ke model', async () => {
   const u = await buatUser();
   const isi = 'Tetangga saya mengalami masalah di rumahnya';
