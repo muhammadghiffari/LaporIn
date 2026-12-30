@@ -19,6 +19,7 @@ beforeAll(async () => {
   process.env.GROQ_API_KEY = 'kunci-tiruan';
   process.env.GROQ_BASE_URL = groq.url;
   ({ app } = require('../server')); // sesudah alamat model tiruan dipasang
+  app.set('trust proxy', 1); // supaya tiap permintaan bisa datang dari alamat lain
 });
 afterAll(async () => {
   for (const k of ['EMAIL_HOST', 'EMAIL_PORT', 'EMAIL_USER', 'EMAIL_PASS']) process.env[k] = '';
@@ -27,6 +28,8 @@ afterAll(async () => {
 });
 
 const kirim = (u, alamat, isi) => request(app).post(`/api${alamat}`).set('Authorization', u.auth).send(isi);
+let nomorIp = 0;
+const ipBaru = () => { nomorIp += 1; return `10.90.${Math.floor(nomorIp / 250)}.${nomorIp % 250}`; };
 const lama = (kerja) => { const mulai = Date.now(); kerja(); return Date.now() - mulai; };
 
 describe('teks panjang tidak membekukan server', () => {
@@ -279,6 +282,41 @@ describe('pendaftaran, kode email, dan konfigurasi', () => {
     expect(baca('render.yaml')).toMatch(/key: TRUST_PROXY\s+value: 1/);
     expect(baca('../laporin_app/android/app/src/main/AndroidManifest.xml')).toContain('android:taskAffinity=""');
   });
+});
+
+describe('batas login password per email', () => {
+  const masuk = (email, password) => request(app).post('/api/auth/login').set('X-Forwarded-For', ipBaru()).send({ email, password });
+  const jeda = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+  test('10 gagal dalam 15 menit untuk satu email; yang berhasil tidak dihitung dan akun lain tidak terganggu', async () => {
+    const [u, lain] = [await buatUser(), await buatUser()];
+    for (let i = 0; i < 9; i += 1) expect((await masuk(u.email, 'salah-sekali')).status).toBe(401);
+    expect((await masuk(u.email, 'uji-coba-123')).status).toBe(200);
+    await jeda(100); // penurunan hitungan yang berhasil berjalan sesudah jawaban
+    expect((await masuk(u.email, 'salah-lagi')).status).toBe(401);
+    const r = await masuk(u.email, 'salah-sekali');
+    expect(r.status).toBe(429);
+    expect(r.body.error).toMatch(/15 menit/);
+    expect((await masuk(lain.email, 'salah-sekali')).status).toBe(401);
+  });
+
+  test('50 gagal dalam sehari untuk satu email, walaupun dibagi per 15 menit; akun lain tidak terganggu', async () => {
+    const [u, lain] = [await buatUser(), await buatUser()];
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    try {
+      for (let i = 0; i < 50; i += 1) {
+        jam.mockReturnValue(mulai + Math.floor(i / 10) * 16 * 60 * 1000);
+        expect((await masuk(u.email, 'salah-sekali')).status).toBe(401);
+      }
+      jam.mockReturnValue(mulai + 5 * 16 * 60 * 1000);
+      const r = await masuk(u.email, 'salah-sekali');
+      expect([r.status, r.body.error]).toEqual([429, expect.stringMatching(/besok/)]);
+      expect((await masuk(lain.email, 'salah-sekali')).status).toBe(401);
+    } finally {
+      jam.mockRestore();
+    }
+  }, 60000);
 });
 
 describe('akun pengurus', () => {

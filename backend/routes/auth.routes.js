@@ -18,6 +18,13 @@ const batasiGantiSandi = batasiAkun(30, { skipSuccessfulRequests: true, store: s
 const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10, store: simpanan('kode') }); // setiap permintaan bisa mengirim email
 // batasiPercobaan tidak menghitung yang berhasil, padahal setiap pendaftaran berhasil menambah akun.
 const batasiDaftar = rateLimit({ ...BATAS_COBA, limit: 30, store: simpanan('daftar') });
+// Login password: hitung yang gagal saja per email, dari alamat mana pun. Email tidak disimpan apa adanya (lihat simpanan).
+const KUNCI_EMAIL = { keyGenerator: ({ body }) => (typeof body?.email === 'string' ? body.email.trim().toLowerCase().slice(0, 255) : 'bukan-teks') };
+const batasiMasukEmail = rateLimit({ ...BATAS_COBA, limit: 10, skipSuccessfulRequests: true, store: simpanan('masuk-email'), ...KUNCI_EMAIL });
+const batasiMasukEmailSehari = rateLimit({
+  ...BATAS_COBA, windowMs: SEHARI, limit: 50, skipSuccessfulRequests: true, store: simpanan('masuk-email-sehari'), ...KUNCI_EMAIL,
+  message: { error: 'Batas 50 percobaan masuk gagal untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
+});
 const batasiKodeAlamat = rateLimit({
   ...BATAS_COBA, windowMs: SEHARI, limit: 5, store: simpanan('kode-alamat'),
   keyGenerator: (req) => String(req.body?.email).trim().toLowerCase(),
@@ -251,7 +258,7 @@ router.post('/register', batasiPercobaan, batasiDaftar, async (req, res) => {
   }
 });
 
-router.post('/login', batasiPercobaan, async (req, res) => {
+router.post('/login', batasiPercobaan, batasiMasukEmail, batasiMasukEmailSehari, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
