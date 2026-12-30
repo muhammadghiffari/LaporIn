@@ -104,9 +104,9 @@ export default function ReportDetailPage() {
   const [alasanBatal, setAlasanBatal] = useState('');
   const [membatalkan, setMembatalkan] = useState(false);
   // Action dialog states
-  const [actionDialog, setActionDialog] = useState<{ 
-    type: ActionType | null; 
-    loading: boolean; 
+  const [actionDialog, setActionDialog] = useState<{
+    type: ActionType | null;
+    loading: boolean;
     reportId: number | null;
     action: ActionType | null;
     revision: number;
@@ -238,12 +238,12 @@ export default function ReportDetailPage() {
   const handleActionClick = (type: ActionType) => {
     if (!report) return;
     // Store reportId, action, and revision at dialog open
-    setActionDialog({ 
-      type, 
-      loading: false, 
-      reportId: report.id, 
-      action: type, 
-      revision: report.revision ?? 0 
+    setActionDialog({
+      type,
+      loading: false,
+      reportId: report.id,
+      action: type,
+      revision: report.revision ?? 0
     });
     setActionNotes('');
     setActionPhoto(null);
@@ -697,9 +697,9 @@ export default function ReportDetailPage() {
                       <div className="absolute left-2 top-6 bottom-0 w-0.5 bg-gray-300"></div>
                     )}
                     {/* Timeline dot */}
-                    <div style={{ 
+                    <div style={{
                       backgroundColor: colorStatus(item.status).bg,
-                      borderColor: colorStatus(item.status).text 
+                      borderColor: colorStatus(item.status).text
                     }} className="absolute left-0 top-1.5 w-4 h-4 rounded-full border-2"></div>
                     <div className="bg-white rounded-lg p-3 border border-gray-200 shadow-sm">
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
