@@ -29,8 +29,18 @@ npx prisma db push
 Baca keluaran perintah pertama. Bila ada `DROP`, cadangkan database dan pastikan itu memang dimaksud.
 
 Perubahan skema juga disimpan sebagai migrasi tambahan di `backend/prisma/migrations/` (hanya menambah tabel/kolom, tanpa `DROP`).
-Untuk pembaruan ini, kolom `ledger_entries.hash_version` (integer, bawaan 0) harus ditambahkan sebelum kode baru dipasang;
-catatan lama bernilai 0 dan tetap lolos pemeriksaan.
+Untuk pembaruan ini, kolom berikut harus ditambahkan **sebelum** kode baru dipasang (migrasi `20261231000000_add_report_workflow`):
+
+```sql
+ALTER TABLE "reports" ADD COLUMN "escalated_at" TIMESTAMP(3);
+ALTER TABLE "reports" ADD COLUMN "completion_photo" TEXT;
+ALTER TABLE "report_status_history" ADD COLUMN "action" VARCHAR(30);
+ALTER TABLE "report_status_history" ADD COLUMN "photo_hash" CHAR(64);
+```
+
+Kolom `ledger_entries.hash_version` (integer, bawaan 0) juga harus sudah ada; catatan lama bernilai 0 dan tetap lolos
+pemeriksaan. Kode lama tidak membaca kolom baru, tetapi kode baru wajib membaca dan menulisnya, jadi pasang SQL di atas
+lebih dulu lalu baru deploy API.
 
 ## Memasang dari nol
 
@@ -45,7 +55,7 @@ catatan lama bernilai 0 dan tetap lolos pemeriksaan.
 3. API: proyek Vercel dengan Root Directory `backend`. Isi `DATABASE_URL` (alamat `-pooler`), `JWT_SECRET`, `LEDGER_SECRET`, `FACE_SECRET`, `CRON_SECRET`, `TRUST_PROXY=1`, dan `FRONTEND_URL`.
 4. Web: proyek Vercel dari folder utama. Isi `NEXT_PUBLIC_API_URL` dengan alamat API.
 5. Periksa `https://<api>/api/health`, lalu masuk sebagai admin dan ganti passwordnya.
-6. Sebagai admin atau admin RW, buka halaman **Pengguna** dan buat akun pengurus untuk tiap RT. Hanya pengurus dan admin yang bisa mengubah status laporan.
+6. Sebagai admin atau admin RW, buka halaman **Pengguna** dan buat akun pengurus serta ketua RT/sekretaris RT. Pengurus mengerjakan laporan dengan foto bukti; ketua/sekretaris RT menerima, menolak, meneruskan ke RW, dan memverifikasi; admin RW menindaklanjuti laporan yang sudah diteruskan.
 
 `LEDGER_SECRET` tidak boleh diganti: catatan lama tidak bisa diperiksa lagi. `FACE_SECRET` yang diganti membuat data wajah lama tidak terbaca.
 

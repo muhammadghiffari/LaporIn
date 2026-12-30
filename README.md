@@ -45,8 +45,9 @@ Semua nama, alamat, dan laporan di gambar adalah karangan.
 | Peran | Yang bisa dilakukan |
 | --- | --- |
 | Warga | Melapor lewat chat atau formulir (dengan foto), memantau status, menandai laporan rahasia, masuk dengan wajah (opsional, hanya di web) |
-| Pengurus RT | Melihat laporan RT-nya, memproses, menyelesaikan, atau menolak |
-| Ketua RT, sekretaris, admin RW | Memverifikasi warga baru dan melihat statistik wilayah |
+| Pengurus RT | Melihat laporan RT-nya, mengerjakan laporan dengan foto bukti, menandai siap diverifikasi |
+| Ketua RT, sekretaris | Menerima/menolak laporan, meneruskan ke RW, memverifikasi hasil dengan foto bukti, dan memverifikasi warga baru |
+| Admin RW | Melihat statistik wilayah; menindaklanjuti laporan yang sudah diteruskan dari RT (terima/tolak/verifikasi) |
 | Admin | Membuat akun petugas, memverifikasi warga, mengelola seluruh wilayah |
 
 Pengurus dan admin juga punya peta laporan (OpenStreetMap) untuk melihat sebaran laporan; ketua RT, sekretaris, admin RW, dan admin bisa menyetel titik pusat dan radius wilayah.
@@ -76,7 +77,7 @@ flowchart LR
 
 ### Catatan anti-ubah
 
-Setiap laporan baru dan perubahan status menambah satu baris berisi hash (HMAC-SHA256) atas isi laporan, catatan petugas, dan baris sebelumnya. Format hash berversi: baris baru juga mengikat ringkasan AI dan waktu laporan dibuat, sedangkan baris lama tetap diperiksa dengan format lama. Bila isinya diubah langsung di database, pemeriksaan gagal. Kuncinya tidak disimpan di database. Blockchain tidak wajib: bila diisi, hash juga dititipkan ke jaringan uji, dan jaringan utama ditolak. Lihat [blockchain/README.md](blockchain/README.md).
+Setiap laporan baru dan perubahan status menambah satu baris berisi hash (HMAC-SHA256) atas isi laporan, catatan petugas, dan baris sebelumnya. Format hash berversi: baris biasa mengikat ringkasan AI dan waktu laporan dibuat, baris aksi ikut mengikat aksi, hash foto bukti, dan waktunya, sedangkan baris lama tetap diperiksa dengan format lama. Pemeriksaan juga mencocokkan waktu eskalasi dan foto bukti dengan riwayatnya. Bila isinya diubah langsung di database, pemeriksaan gagal. Kuncinya tidak disimpan di database. Blockchain tidak wajib: bila diisi, hash juga dititipkan ke jaringan uji, dan jaringan utama ditolak. Lihat [blockchain/README.md](blockchain/README.md).
 
 ## Mulai cepat
 

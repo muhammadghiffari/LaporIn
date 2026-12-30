@@ -73,3 +73,13 @@
 - Satu akun boleh memiliki paling banyak 5 sambungan Socket.io; sambungan ke-6 ditolak.
 - Penyamaran PII menerima nomor telepon bertitik/kurung, email dengan `+` atau `%`, dan alamat berkoma; koordinat desimal tidak ikut tersamar. Semua kuantifier regex dibatasi.
 - Formulir web dan Android membatasi deskripsi laporan 5.000 huruf dan alasan pembatalan 1.000 huruf.
+
+## Alur eskalasi RW dan verifikasi selesai (31 Desember 2026)
+
+- Laporan mengikuti alur `pending` → `in_progress` → `awaiting_verification` → `resolved`; `rejected` dan `cancelled` tetap ada. Satu layanan, `backend/services/reportWorkflow.js`, memakai transaksi dan kunci antrean yang sama dengan penulis catatan anti-ubah.
+- Hak bertindak berbeda dari hak lihat: tidak ada jalan pintas pemilik. RT (`ketua_rt`, `sekretaris_rt`, `sekretaris`) dan `pengurus` hanya di RT pelapor saat ini; `admin_rw` hanya di RW-nya dan hanya setelah laporan diteruskan; `admin`/`admin_sistem` untuk semua. Aktor tanpa RT/RW tidak bisa bertindak.
+- Pengurus tidak lagi menerima, menolak, atau menyelesaikan laporan; pengurus hanya menandai pekerjaan selesai dengan foto bukti (`work_done`). Ketua/sekretaris RT (dan admin) menerima/menolak, meneruskan ke RW, serta memverifikasi hasil. Admin RW menindaklanjuti laporan yang sudah diteruskan. Pembatalan tidak ikut melebar: tetap pemilik warga, pengurus di RT-nya, dan admin.
+- Eskalasi tidak menyimpan RW tujuan: mengikuti RT/RW pelapor saat ini, sehingga perpindahan wilayah pelapor otomatis mengikuti data pelapor terbaru. Hanya boleh sekali per laporan dan tidak mengubah status.
+- Data per kejadian ada di kolom riwayat (`action`, `photo_hash`) dan ikut dikunci ledger versi 2 (hash isi versi 1 + `{ aksi, fotoHash, waktu }`). `reports.escalated_at` wajib sama persis dengan waktu baris `escalate`; `reports.completion_photo` wajib cocok dengan `photo_hash` baris `work_done` terakhir (dan null bila tidak ada). Kolom proyeksi itu diperiksa dua arah oleh `verifyReport`.
+- Semua aksi baru wajib membawa `revision` (id riwayat terakhir dari `GET /reports/:id`); revisi kedaluwarsa dijawab 409 agar keputusan tidak diambil atas bukti lama. Bentuk lama `{status}` hanya memetakan `in_progress` dari `pending` ke `accept` dan `rejected` ke `reject`, tanpa `revision`; `resolved` ditolak 400.
+- Foto bukti tidak pernah ada di respons umum. Hanya `GET /reports/:id/completion-photo` yang mengirimnya kepada yang boleh melihat laporan; batas 3 MB sesudah dibersihkan, parser 10 MB khusus `PATCH /reports/:id/status` sesudah masuk.
