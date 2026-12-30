@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/api_service.dart';
+import '../../utils/report_status.dart';
 import '../reports/report_detail_screen.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
@@ -57,15 +58,31 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           };
           
           // Update title berdasarkan status
-          if (reportData['status'] == 'in_progress') {
+          final status = reportData['status'] as String? ?? 'pending';
+          if (status == 'in_progress') {
             notificationData['type'] = 'status_update';
             notificationData['title'] = 'Status Diperbarui';
             notificationData['message'] = 'Laporan "${reportData['title'] ?? 'Laporan'}" sedang diproses';
             notificationData['timestamp'] = DateTime.parse(reportData['updated_at'] ?? reportData['created_at'] ?? DateTime.now().toIso8601String());
-          } else if (reportData['status'] == 'resolved') {
+          } else if (status == 'awaiting_verification') {
+            notificationData['type'] = 'status_update';
+            notificationData['title'] = 'Menunggu Verifikasi';
+            notificationData['message'] = 'Laporan "${reportData['title'] ?? 'Laporan'}" menunggu verifikasi';
+            notificationData['timestamp'] = DateTime.parse(reportData['updated_at'] ?? reportData['created_at'] ?? DateTime.now().toIso8601String());
+          } else if (status == 'resolved' || status == 'completed') {
             notificationData['type'] = 'status_update';
             notificationData['title'] = 'Laporan Selesai';
             notificationData['message'] = 'Laporan "${reportData['title'] ?? 'Laporan'}" telah diselesaikan';
+            notificationData['timestamp'] = DateTime.parse(reportData['updated_at'] ?? reportData['created_at'] ?? DateTime.now().toIso8601String());
+          } else if (status == 'rejected') {
+            notificationData['type'] = 'status_update';
+            notificationData['title'] = 'Laporan Ditolak';
+            notificationData['message'] = 'Laporan "${reportData['title'] ?? 'Laporan'}" ditolak';
+            notificationData['timestamp'] = DateTime.parse(reportData['updated_at'] ?? reportData['created_at'] ?? DateTime.now().toIso8601String());
+          } else if (status == 'cancelled') {
+            notificationData['type'] = 'status_update';
+            notificationData['title'] = 'Laporan Dibatalkan';
+            notificationData['message'] = 'Laporan "${reportData['title'] ?? 'Laporan'}" dibatalkan';
             notificationData['timestamp'] = DateTime.parse(reportData['updated_at'] ?? reportData['created_at'] ?? DateTime.now().toIso8601String());
           }
           
@@ -359,30 +376,22 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                                   Builder(
                                                     builder: (context) {
                                                       final status = reportData['status'] as String;
+                                                      final statusColor = ReportStatus.color(status);
                                                       return Container(
                                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                                         decoration: BoxDecoration(
-                                                          color: status == 'resolved'
-                                                              ? Colors.green[100]
-                                                              : status == 'in_progress'
-                                                                  ? Colors.blue[100]
-                                                                  : Colors.yellow[100],
+                                                          color: statusColor.withOpacity(0.1),
                                                           borderRadius: BorderRadius.circular(8),
+                                                          border: Border.all(
+                                                            color: statusColor.withOpacity(0.3),
+                                                          ),
                                                         ),
                                                         child: Text(
-                                                          status == 'resolved'
-                                                              ? 'Selesai'
-                                                              : status == 'in_progress'
-                                                                  ? 'Diproses'
-                                                                  : 'Menunggu',
+                                                          ReportStatus.label(status),
                                                           style: TextStyle(
                                                             fontSize: 11,
                                                             fontWeight: FontWeight.w600,
-                                                            color: status == 'resolved'
-                                                                ? Colors.green[800]
-                                                                : status == 'in_progress'
-                                                                    ? Colors.blue[800]
-                                                                    : Colors.yellow[800],
+                                                            color: statusColor,
                                                           ),
                                                         ),
                                                       );

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import '../../models/report.dart';
+import '../../utils/report_status.dart';
 import '../../widgets/responsive_dialog.dart';
 
 class ReportDetailScreen extends ConsumerStatefulWidget {
@@ -118,23 +119,28 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                       ],
                     ),
                   ),
+                if (_report!.escalated) ...[
+                  const SizedBox(width: 8),
+                  ReportStatus.escalationBadge(),
+                ],
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
                     color: Theme.of(context).brightness == Brightness.dark
-                        ? _getStatusColor(_report!.status).withOpacity(0.2)
-                        : _getStatusColor(_report!.status).withOpacity(0.1),
+                        ? ReportStatus.color(_report!.status).withOpacity(0.2)
+                        : ReportStatus.color(_report!.status).withOpacity(0.1),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: _getStatusColor(_report!.status).withOpacity(
+                      color: ReportStatus.color(_report!.status).withOpacity(
                         Theme.of(context).brightness == Brightness.dark ? 0.5 : 0.3,
                       ),
                     ),
                   ),
                   child: Text(
-                    _report!.status.toUpperCase(),
+                    ReportStatus.label(_report!.status),
                     style: TextStyle(
-                      color: _getStatusColor(_report!.status),
+                      color: ReportStatus.color(_report!.status),
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -306,6 +312,20 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
               const SizedBox(height: 24),
             ],
 
+            // History section
+            if (_report!.history != null && _report!.history!.isNotEmpty) ...[
+              const Text(
+                'Riwayat',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ..._buildHistoryList(_report!.history!),
+              const SizedBox(height: 24),
+            ],
+
             // Created date
             Text(
               'Dibuat: ${_formatDate(_report!.createdAt)}',
@@ -406,25 +426,92 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     }
   }
 
-  Color _getStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'pending':
-        return Colors.orange;
-      case 'in_progress':
-      case 'processing':
-        return Colors.blue;
-      case 'resolved':
-      case 'completed':
-        return Colors.green;
-      case 'cancelled':
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
-
   String _formatDate(DateTime date) {
     return '${date.day}/${date.month}/${date.year} ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
+  }
+
+  List<Widget> _buildHistoryList(List<ReportHistory> history) {
+    return history.map((entry) {
+      final actionLabel = ReportStatus.actionLabel(entry.action);
+      final statusLabel = ReportStatus.label(entry.status);
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Theme.of(context).brightness == Brightness.dark
+              ? Colors.grey[800]
+              : Colors.grey[50],
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Colors.grey[700]!
+                : Colors.grey[300]!,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: ReportStatus.color(entry.status).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: ReportStatus.color(entry.status).withOpacity(0.3),
+                    ),
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: ReportStatus.color(entry.status),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (entry.action != null) ...[
+                  Text(
+                    actionLabel,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.grey[200]
+                          : Colors.grey[800],
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                Text(
+                  _formatDate(entry.createdAt),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.grey[400]
+                        : Colors.grey[500],
+                  ),
+                ),
+              ],
+            ),
+            if (entry.notes != null && entry.notes!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                entry.notes!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? Colors.grey[300]
+                      : Colors.grey[700],
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }).toList();
   }
 
   Widget _buildImageWidget(String imageUrl) {

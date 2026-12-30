@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/report_provider.dart';
 import '../../models/report.dart';
+import '../../utils/report_status.dart';
 import 'report_detail_screen.dart';
 
 class ReportsListScreen extends ConsumerStatefulWidget {
@@ -61,22 +62,9 @@ class _ReportsListScreenState extends ConsumerState<ReportsListScreen> {
     ref.read(reportProvider.notifier).fetchReports(refresh: true);
   }
 
-  Color _getStatusColorWidget(String status) {
-    switch (status.toLowerCase()) {
-      case 'pending':
-        return Colors.orange;
-      case 'in_progress':
-      case 'processing':
-        return Colors.blue;
-      case 'resolved':
-      case 'completed':
-        return Colors.green;
-      case 'cancelled':
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
+  // Use ReportStatus utility for label and color
+  Color _getStatusColorWidget(String status) => ReportStatus.color(status);
+  String _getStatusLabel(String status) => ReportStatus.label(status);
 
   @override
   Widget build(BuildContext context) {
@@ -256,13 +244,7 @@ class _ReportsListScreenState extends ConsumerState<ReportsListScreen> {
               filled: true,
               fillColor: isDark ? Colors.grey[900] : Colors.white,
             ),
-            items: [
-              const DropdownMenuItem(value: null, child: Text('Semua Status')),
-              const DropdownMenuItem(value: 'pending', child: Text('Pending')),
-              const DropdownMenuItem(value: 'in_progress', child: Text('Sedang Diproses')),
-              const DropdownMenuItem(value: 'resolved', child: Text('Selesai')),
-              const DropdownMenuItem(value: 'cancelled', child: Text('Dibatalkan')),
-            ],
+            items: ReportStatus.filterItems(),
             onChanged: (value) {
               setState(() => _selectedStatus = value);
               _applyFilters();
@@ -388,6 +370,11 @@ class _ReportsListScreenState extends ConsumerState<ReportsListScreen> {
                         ],
                       ),
                     ),
+                  if (report.escalated) ...[
+                    const SizedBox(width: 8),
+                    ReportStatus.escalationBadge(),
+                  ],
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -404,7 +391,7 @@ class _ReportsListScreenState extends ConsumerState<ReportsListScreen> {
                       ),
                     ),
                     child: Text(
-                      report.status.toUpperCase(),
+                      _getStatusLabel(report.status),
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
