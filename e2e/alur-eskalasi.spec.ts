@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page, type APIRequestContext } from '@playwright/test';
+import { bukaAksi, statusLaporan, unggahBukti } from './aksi-laporan';
 import { pantau, tanpaGalat } from './galat';
 
 const API = 'http://127.0.0.1:3011/api';
@@ -39,9 +40,6 @@ async function masukUi(browser: Browser, akun: string): Promise<Page> {
   return page;
 }
 
-/** PNG 1x1 untuk foto bukti. */
-const FOTO_BUKTI = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-
 test.afterEach(tanpaGalat);
 
 /**
@@ -57,81 +55,59 @@ test('alur eskalasi penuh lewat UI detail laporan', async ({ browser, request })
   // 1. Warga membuat laporan lewat API
   const id = await buatLaporan(request, 'warga1');
 
-  // 2. Ketua RT membuka detail, klik "Terima"
+  // Admin RW dapat melihat laporan, tetapi belum dapat bertindak sebelum eskalasi.
+  const adminRw = await masukUi(browser, 'admin.rw');
+  await adminRw.goto(`/reports/${id}`);
+  await expect(statusLaporan(adminRw)).toHaveText('Menunggu');
+  await expect(adminRw.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
+  await expect(adminRw.getByRole('button', { name: 'Teruskan ke RW', exact: true })).toHaveCount(0);
+
   const ketua = await masukUi(browser, 'ketua1');
   await ketua.goto(`/reports/${id}`);
   await expect(ketua.getByRole('heading', { name: 'Lampu jalan mati di Gang Melati' })).toBeVisible();
-  await expect(ketua.getByRole('button', { name: 'Terima', exact: true })).toBeVisible();
-  await ketua.getByRole('button', { name: 'Terima', exact: true }).click();
-  await expect(ketua.getByText('Sedang Diproses', { exact: true })).toBeVisible();
+  const terima = await bukaAksi(ketua, 'Terima');
+  await terima.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(statusLaporan(ketua)).toHaveText('Diproses');
 
-  // 3. Ketua RT klik "Teruskan ke RW", isi catatan, kirim
-  await expect(ketua.getByRole('button', { name: 'Teruskan ke RW', exact: true })).toBeVisible();
-  await ketua.getByRole('button', { name: 'Teruskan ke RW', exact: true }).click();
-  await expect(ketua.getByRole('dialog').getByLabel('Catatan', { exact: true })).toBeVisible();
-  await ketua.getByRole('dialog').getByLabel('Catatan', { exact: true }).fill('Perlu bantuan RW untuk ganti lampu besar');
-  await ketua.getByRole('dialog').getByRole('button', { name: 'Teruskan ke RW', exact: true }).click();
-  await expect(ketua.getByText('Diteruskan ke RW')).toBeVisible(); // badge ungu
-  await expect(ketua.getByText('Menunggu Verifikasi', { exact: true })).toBeVisible();
+  const eskalasi = await bukaAksi(ketua, 'Teruskan ke RW');
+  await eskalasi.getByRole('textbox', { name: 'Catatan (wajib)', exact: true }).fill('Perlu bantuan RW untuk ganti lampu besar');
+  await eskalasi.getByRole('button', { name: 'Teruskan ke RW', exact: true }).click();
+  await expect(statusLaporan(ketua).locator('..').getByText('Diteruskan ke RW', { exact: true })).toBeVisible();
+  await expect(statusLaporan(ketua)).toHaveText('Diproses');
 
-  // 4. Admin RW seharusnya TIDAK melihat tombol aksi sebelum diteruskan (sudah diteruskan, jadi sekarang boleh)
-  // Cek sebelum escalate: admin RW tidak boleh melihat tombol escalate/accept
-  // (Kita sudah escalate, jadi lewati cek ini di sini. Cek di bawah pakah admin RW boleh verify_done)
-
-  // 5. Pengurus membuka detail, klik "Sudah dikerjakan", unggah foto, kirim
   const pengurus = await masukUi(browser, 'pengurus1');
   await pengurus.goto(`/reports/${id}`);
-  await expect(pengurus.getByRole('heading', { name: 'Lampu jalan mati di Gang Melati' })).toBeVisible();
-  await expect(pengurus.getByRole('button', { name: 'Sudah dikerjakan', exact: true })).toBeVisible();
-  // Pengurus TIDAK boleh melihat "Terima" dan "Sudah beres"
+  await expect(statusLaporan(pengurus)).toHaveText('Diproses');
   await expect(pengurus.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
   await expect(pengurus.getByRole('button', { name: 'Sudah beres', exact: true })).toHaveCount(0);
-  await pengurus.getByRole('button', { name: 'Sudah dikerjakan', exact: true }).click();
-  await expect(pengurus.getByRole('dialog').getByLabel('Foto bukti', { exact: true })).toBeVisible();
-  await pengurus.getByRole('dialog').getByLabel('Foto bukti', { exact: true }).setInputFiles({
-    name: 'bukti.png',
-    mimeType: 'image/png',
-    buffer: FOTO_BUKTI,
-  });
-  await pengurus.getByRole('dialog').getByRole('button', { name: 'Sudah dikerjakan', exact: true }).click();
-  await expect(pengurus.getByText('Menunggu Verifikasi', { exact: true })).toBeVisible();
-  await expect(pengurus.getByText('Foto bukti tersimpan')).toBeVisible();
+  await unggahBukti(pengurus);
+  await expect(statusLaporan(pengurus)).toHaveText('Menunggu verifikasi');
+  await pengurus.getByRole('button', { name: 'Lihat foto bukti', exact: true }).click();
+  const bukti = pengurus.getByRole('dialog');
+  await expect(bukti.getByRole('img', { name: 'Foto bukti penyelesaian' })).toBeVisible();
+  await bukti.getByRole('button', { name: 'Tutup foto bukti' }).click();
 
-  // 6. Ketua RT klik "Belum beres", isi alasan
   await ketua.reload();
-  await expect(ketua.getByRole('button', { name: 'Belum beres', exact: true })).toBeVisible();
-  await ketua.getByRole('button', { name: 'Belum beres', exact: true }).click();
-  await expect(ketua.getByRole('dialog').getByLabel('Catatan', { exact: true })).toBeVisible();
-  await ketua.getByRole('dialog').getByLabel('Catatan', { exact: true }).fill('Lampu belum nyala, kabel putus');
-  await ketua.getByRole('dialog').getByRole('button', { name: 'Kirim', exact: true }).click();
-  await expect(ketua.getByText('Sedang Diproses', { exact: true })).toBeVisible();
+  const belumBeres = await bukaAksi(ketua, 'Belum beres');
+  await belumBeres.getByRole('textbox', { name: 'Catatan (wajib)', exact: true }).fill('Lampu belum nyala, kabel putus');
+  await belumBeres.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(statusLaporan(ketua)).toHaveText('Diproses');
 
-  // 7. Pengurus "Sudah dikerjakan" lagi dengan foto
   await pengurus.reload();
-  await expect(pengurus.getByRole('button', { name: 'Sudah dikerjakan', exact: true })).toBeVisible();
-  await pengurus.getByRole('button', { name: 'Sudah dikerjakan', exact: true }).click();
-  await pengurus.getByRole('dialog').getByLabel('Foto bukti', { exact: true }).setInputFiles({
-    name: 'bukti2.png',
-    mimeType: 'image/png',
-    buffer: FOTO_BUKTI,
-  });
-  await pengurus.getByRole('dialog').getByRole('button', { name: 'Sudah dikerjakan', exact: true }).click();
-  await expect(pengurus.getByText('Menunggu Verifikasi', { exact: true })).toBeVisible();
+  await unggahBukti(pengurus);
+  await expect(statusLaporan(pengurus)).toHaveText('Menunggu verifikasi');
 
-  // 8. Admin RW membuka detail dan klik "Sudah beres"
-  const adminRw = await masukUi(browser, 'admin.rw');
-  await adminRw.goto(`/reports/${id}`);
-  await expect(adminRw.getByRole('heading', { name: 'Lampu jalan mati di Gang Melati' })).toBeVisible();
-  await expect(adminRw.getByRole('button', { name: 'Sudah beres', exact: true })).toBeVisible();
-  await adminRw.getByRole('button', { name: 'Sudah beres', exact: true }).click();
-  await expect(adminRw.getByText('Selesai', { exact: true })).toBeVisible();
+  await adminRw.reload();
+  const sudahBeres = await bukaAksi(adminRw, 'Sudah beres');
+  await sudahBeres.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(statusLaporan(adminRw)).toHaveText('Selesai');
 
   // 9. Warga melihat status "Selesai" dan penanda "Diteruskan ke RW", tanpa tombol aksi
   const warga = await masukUi(browser, 'warga1');
   await warga.goto(`/reports/${id}`);
   await expect(warga.getByRole('heading', { name: 'Lampu jalan mati di Gang Melati' })).toBeVisible();
-  await expect(warga.getByText('Selesai', { exact: true })).toBeVisible();
-  await expect(warga.getByText('Diteruskan ke RW')).toBeVisible();
+  await expect(statusLaporan(warga)).toHaveText('Selesai');
+  await expect(statusLaporan(warga).locator('..').getByText('Diteruskan ke RW', { exact: true })).toBeVisible();
   // Tidak ada tombol aksi apa pun
   await expect(warga.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
   await expect(warga.getByRole('button', { name: 'Tolak', exact: true })).toHaveCount(0);
@@ -147,18 +123,6 @@ test('alur eskalasi penuh lewat UI detail laporan', async ({ browser, request })
   expect(ver.ok()).toBe(true);
   const verJson = await ver.json();
   expect(verJson.valid).toBe(true);
-
-  // 11. Cek tambahan: admin RW TIDAK melihat tombol aksi SEBELUM laporan diteruskan
-  // Buat laporan baru, cek admin RW sebelum escalate
-  const id2 = await buatLaporan(request, 'warga2');
-  const adminRw2 = await masukUi(browser, 'admin.rw');
-  await adminRw2.goto(`/reports/${id2}`);
-  // Status pending, belum diteruskan: admin RW tidak boleh melihat tombol accept/verify
-  await expect(adminRw2.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
-  await expect(adminRw2.getByRole('button', { name: 'Sudah beres', exact: true })).toHaveCount(0);
-  await expect(adminRw2.getByRole('button', { name: 'Belum beres', exact: true })).toHaveCount(0);
-  // Hanya link "Kembali ke Daftar"
-  await expect(adminRw2.getByRole('link', { name: 'Kembali ke Daftar' })).toBeVisible();
 });
 
 /**
@@ -169,6 +133,7 @@ test('pengurus tidak melihat tombol Terima dan Sudah beres', async ({ browser, r
   const id = await buatLaporan(request, 'warga3');
   const pengurus = await masukUi(browser, 'pengurus1');
   await pengurus.goto(`/reports/${id}`);
+  await expect(statusLaporan(pengurus)).toHaveText('Menunggu');
   await expect(pengurus.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
   await expect(pengurus.getByRole('button', { name: 'Sudah beres', exact: true })).toHaveCount(0);
   // Pengurus hanya boleh lihat "Sudah dikerjakan" saat status in_progress
@@ -182,6 +147,7 @@ test('admin RW tidak melihat tombol aksi sebelum laporan diteruskan', async ({ b
   const id = await buatLaporan(request, 'warga4');
   const adminRw = await masukUi(browser, 'admin.rw');
   await adminRw.goto(`/reports/${id}`);
+  await expect(statusLaporan(adminRw)).toHaveText('Menunggu');
   await expect(adminRw.getByRole('button', { name: 'Terima', exact: true })).toHaveCount(0);
   await expect(adminRw.getByRole('button', { name: 'Tolak', exact: true })).toHaveCount(0);
   await expect(adminRw.getByRole('button', { name: 'Teruskan ke RW', exact: true })).toHaveCount(0);

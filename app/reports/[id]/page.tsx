@@ -553,6 +553,8 @@ export default function ReportDetailPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               <span
+                role="status"
+                aria-label="Status laporan"
                 style={statusBadgeStyle}
                 className="px-3 py-1.5 rounded-lg text-sm font-semibold flex items-center gap-1.5"
               >
