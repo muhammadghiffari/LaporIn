@@ -125,7 +125,7 @@ void main() {
         expect(items.length, 7); // null + 6 statuses
         expect(items.first.value, null);
         expect(items.first.child, isA<Text>().having((w) => w.data, 'text', 'Semua Status'));
-        
+
         final statusItems = items.skip(1).toList();
         expect(statusItems[0].value, 'pending');
         expect(statusItems[1].value, 'in_progress');
@@ -257,7 +257,7 @@ void main() {
         'created_at': '2024-01-01T00:00:00.000Z',
         'updated_at': '2024-01-01T00:00:00.000Z',
       };
-      
+
       // This should not throw even if escalated fields are missing
       expect(() => Report.fromJson(json), returnsNormally);
     });
@@ -275,7 +275,7 @@ void main() {
         'created_at': '2024-01-01T00:00:00.000Z',
         'updated_at': '2024-01-01T00:00:00.000Z',
       };
-      
+
       final report = Report.fromJson(json);
       expect(report.history, isNull);
     });
