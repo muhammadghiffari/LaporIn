@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/api_service.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -15,7 +16,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _rtRwController = TextEditingController();
+  final _codeController = TextEditingController();
   String? _selectedGender;
+  bool _sendingCode = false;
   
   @override
   void dispose() {
@@ -23,7 +26,37 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _rtRwController.dispose();
+    _codeController.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleSendCode() async {
+    final email = _emailController.text.trim();
+    if (!email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Isi email yang valid dulu.'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+    setState(() => _sendingCode = true);
+    String pesan;
+    Color warna;
+    try {
+      await ApiService().sendVerificationCode(email);
+      pesan = 'Kode verifikasi telah dikirim ke email Anda.';
+      warna = Colors.green;
+    } catch (e) {
+      final error = pesanServer(e, 'Gagal mengirim kode verifikasi.');
+      if (error.contains('Gagal mengirim email')) {
+        pesan = 'Layanan email sedang tidak aktif. Anda tetap bisa mendaftar tanpa kode.';
+      } else {
+        pesan = error;
+      }
+      warna = Colors.red;
+    }
+    if (!mounted) return;
+    setState(() => _sendingCode = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pesan), backgroundColor: warna));
   }
 
   Future<void> _handleRegister() async {
@@ -35,6 +68,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       'password': _passwordController.text,
       'rt_rw': _rtRwController.text.trim(),
       'jenis_kelamin': _selectedGender == 'L' ? 'laki_laki' : 'perempuan',
+      'code': _codeController.text.trim(),
     });
     if (!mounted) return;
 
@@ -101,6 +135,32 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       if (!value!.contains('@')) return 'Email tidak valid';
                       return null;
                     },
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _codeController,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          decoration: const InputDecoration(
+                            labelText: 'Kode verifikasi email',
+                            hintText: '6 digit (bila email aktif)',
+                            prefixIcon: Icon(Icons.verified_user),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: OutlinedButton(
+                          onPressed: _sendingCode ? null : _handleSendCode,
+                          child: Text(_sendingCode ? 'Mengirim...' : 'Kirim kode'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   TextFormField(

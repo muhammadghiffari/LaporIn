@@ -353,6 +353,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
           const SizedBox(height: 16),
           TextField(
             controller: reasonController,
+            maxLength: 1000,
             decoration: const InputDecoration(
               labelText: 'Alasan pembatalan (opsional)',
               hintText: 'Masukkan alasan...',

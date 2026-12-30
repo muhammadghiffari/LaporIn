@@ -25,7 +25,9 @@ interface AuthState {
     name: string;
     rt_rw: string;
     jenis_kelamin: string;
+    code?: string;
   }) => Promise<{ success: boolean; error?: string }>;
+  sendVerificationCode: (email: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   checkAuth: () => void;
 }
@@ -59,6 +61,15 @@ const useAuthStore = create<AuthState>()(
           return { success: true };
         } catch (error) {
           return { success: false, error: pesanError(error, 'Gagal mendaftar.') };
+        }
+      },
+
+      sendVerificationCode: async (email) => {
+        try {
+          await api.post('/auth/send-verification-code', { email });
+          return { success: true };
+        } catch (error) {
+          return { success: false, error: pesanError(error, 'Gagal mengirim kode verifikasi.') };
         }
       },
 

@@ -49,6 +49,20 @@ Boleh memakai endpoint tidak berarti melihat semua isinya. Aturan isinya ada di 
 Tanpa masuk (jumlah percobaan dibatasi, kecuali `/health`): `POST /auth/register`, `POST /auth/login`,
 `POST /auth/send-verification-code`, `POST /auth/verify-code`, `POST /auth/face/login/start`, `POST /auth/face/login`, `GET /health`.
 
+## Pendaftaran
+
+Bila layanan email aktif (`EMAIL_HOST`, `EMAIL_USER`, dan `EMAIL_PASS` diisi), `POST /auth/register` wajib menyertakan `code`
+6 digit yang dikirim lewat `POST /auth/send-verification-code` untuk email itu. Kode hanya bisa dipakai sekali dan berlaku
+10 menit. Bila layanan email tidak dikonfigurasi, pendaftaran tetap bisa tanpa kode, dan akun tetap menunggu verifikasi pengurus.
+Jawaban `POST /auth/register` dan `POST /auth/send-verification-code` sama untuk email yang sudah terdaftar maupun belum.
+
+## Masuk dengan password
+
+Percobaan yang gagal dihitung per email di database: 10 kali dalam 15 menit dan 50 kali dalam 24 jam. Yang berhasil tidak
+dihitung. Batas 30 percobaan gagal dalam 15 menit per alamat jaringan juga tetap berlaku. Karena batas per email ini, orang
+lain yang tahu email Anda bisa menutup sementara masuk dengan password sebuah akun; batas ini melindungi dari tebakan dari
+banyak alamat. Sesudah batas, server menjawab 429.
+
 ## Akun pengurus
 
 Akun `pengurus` boleh mengubah status laporan, jadi hanya admin RW dan admin yang membuat atau menghapusnya. Ketua dan sekretaris RT tidak bisa.
@@ -64,9 +78,10 @@ akunnya. Email sendiri boleh diubah. `admin_sistem` tetap boleh mengubah nama da
 Hanya untuk warga yang sudah diverifikasi, dan mati sampai warga menyetujuinya. Setelah 12 bulan, data wajah kedaluwarsa ditolak saat
 login dan oleh `GET /auth/face`. Pembersihan dilakukan saat server mulai dan setiap 24 jam selama server berjalan, dan bisa tertunda
 bila server mati atau database gagal. Data wajah juga terhapus bila warga mematikannya, mengganti password, menjadi petugas,
-verifikasinya dicabut, atau akunnya dihapus. Batasnya 5 percobaan gagal
-dalam 15 menit dan 20 dalam 24 jam untuk satu email, 30 dalam 15 menit untuk satu alamat jaringan, dan 10 kali mulai mendaftarkan
-wajah dalam 15 menit untuk satu akun. Password tidak ikut terkunci.
+verifikasinya dicabut, atau akunnya dihapus. Batas jatah per email adalah 5 percobaan gagal dalam 15 menit dan 20 dalam 24 jam,
+dan baru dikurangi setelah tantangannya sah dan wajahnya terbaca (pencocokan benar-benar dicoba); tantangan palsu atau gambar
+tak terbaca tidak menghabiskan jatah email. Batas 30 percobaan dalam 15 menit per alamat jaringan dan 10 kali mulai mendaftarkan
+wajah dalam 15 menit per akun tetap berlaku. Batas login wajah dan password terpisah.
 
 ## Keluar
 
@@ -87,7 +102,9 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 | `POST /chat` dan `POST /nlp/intent`, dijumlahkan | 60 | 300 |
 | Mengirim laporan, lewat `POST /reports` dan dari chat, dijumlahkan | 20 | 50 |
 | `POST /reports/reverse-geocode` | 30 | - |
+| `GET /reports/:id/verify` | 30 | - |
 
+Semua hitungan di tabel ini disimpan di database (tabel `rate_limits`), jadi berlaku sama di semua salinan server.
 `GET /reports` memberi paling banyak 1000 laporan per permintaan; `total` menyebut jumlah semuanya, dan `offset` meminta sisanya.
 
 ## Batas ukuran masukan
@@ -99,6 +116,22 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 | Alasan pembatalan | 1.000 huruf |
 | Teks untuk `/nlp/*` | 4.000 huruf |
 | Batas wilayah | 3 sampai 500 titik |
+
+Formulir web dan aplikasi Android membatasi deskripsi laporan 5.000 huruf dan alasan pembatalan 1.000 huruf.
+
+## Mode ketat lokasi dan foto
+
+Bila `LOCATION_STRICT_MODE=true`, laporan wajib membawa koordinat yang sah (angka hingga, latitude -90 sampai 90, longitude
+-180 sampai 180; 0 dianggap angka sah) dan lokasi harus di dalam batas wilayah RT/RW; koordinat kosong atau tidak sah ditolak 400.
+Bila `PHOTO_STRICT_MODE=true`, koordinat yang sah juga wajib ada, dan foto harus memiliki waktu pengambilan yang tidak lebih tua
+dari batas usia serta tidak lebih dari 5 menit di masa depan; foto tanpa waktu pengambilan ditolak 400. Bila kedua mode mati
+(bawaan), pelanggaran hanya menjadi peringatan. Catatan anti-ubah memakai format hash berversi: catatan lama (versi 0) tetap
+lolos pemeriksaan, sedangkan baris baru (versi 1) juga mengikat ringkasan AI dan waktu laporan dibuat.
+
+## Sambungan realtime
+
+Satu akun boleh memiliki paling banyak 5 sambungan Socket.io sekaligus; sambungan ke-6 ditolak. Di Vercel (tanpa WebSocket)
+batas ini tidak terpakai.
 
 ## Mengubah akun
 

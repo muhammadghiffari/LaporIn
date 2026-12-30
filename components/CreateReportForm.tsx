@@ -221,6 +221,7 @@ function CreateReportForm() {
             id="deskripsi"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            maxLength={5000}
             rows={5}
             className="w-full px-4 py-3 border border-gray-300 rounded-xl placeholder:text-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all text-gray-900 resize-none"
             placeholder="Jelaskan masalahnya secara detail..."

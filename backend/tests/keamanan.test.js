@@ -12,13 +12,14 @@ const { ambilDraft, simpanDraft } = require('../services/draftLaporan');
 const { userFromToken } = require('../middleware/auth');
 const { redactPII } = require('../utils/redactPII');
 
-let groq, app;
+let groq, app, server, io;
 
 beforeAll(async () => {
   groq = await startFakeGroq();
   process.env.GROQ_API_KEY = 'kunci-tiruan';
   process.env.GROQ_BASE_URL = groq.url;
-  ({ app } = require('../server')); // sesudah alamat model tiruan dipasang
+  ({ app, server, io } = require('../server')); // sesudah alamat model tiruan dipasang
+  app.set('trust proxy', 1); // supaya tiap permintaan bisa datang dari alamat lain
 });
 afterAll(async () => {
   for (const k of ['EMAIL_HOST', 'EMAIL_PORT', 'EMAIL_USER', 'EMAIL_PASS']) process.env[k] = '';
@@ -27,6 +28,8 @@ afterAll(async () => {
 });
 
 const kirim = (u, alamat, isi) => request(app).post(`/api${alamat}`).set('Authorization', u.auth).send(isi);
+let nomorIp = 0;
+const ipBaru = () => { nomorIp += 1; return `10.90.${Math.floor(nomorIp / 250)}.${nomorIp % 250}`; };
 const lama = (kerja) => { const mulai = Date.now(); kerja(); return Date.now() - mulai; };
 
 describe('teks panjang tidak membekukan server', () => {
@@ -39,9 +42,18 @@ describe('teks panjang tidak membekukan server', () => {
 
   test('redactPII tetap menyamarkan email, telepon, dan alamat bernomor', () => {
     expect(redactPII('budi.s+rt@example.com')).toBe('[email]');
+    expect(redactPII('nama%x@example.com')).toBe('[email]');
     expect(redactPII('hubungi 021-5550-1234 ya')).toBe('hubungi [telp] ya');
+    expect(redactPII('0812.3456.7890')).toBe('[telp]');
+    expect(redactPII('(0812) 3456-7890')).toBe('[telp]');
     expect(redactPII('di Jl. Mawar Indah No. 5')).toBe('di [alamat]');
+    expect(redactPII('Jl. Mawar, No. 5')).toBe('[alamat]');
     expect(redactPII('Jalan Melati, No 12A')).toBe('[alamat]');
+    expect(redactPII('Jalan Sudirman No. 12/3')).toBe('[alamat]');
+    expect(redactPII('-6.2088, 106.8456')).toBe('-6.2088, 106.8456');
+    expect(redactPII('0.031234567, 109.33')).toBe('0.031234567, 109.33');
+    expect(redactPII('-0.02633031 109.3425123')).toBe('-0.02633031 109.3425123');
+    expect(redactPII('lat: 0.12345678')).toBe('lat: 0.12345678');
     expect(redactPII('jalan rusak di depan balai')).toBe('jalan rusak di depan balai');
   });
 
@@ -232,13 +244,34 @@ describe('hak akses dan kebocoran data', () => {
 
 describe('pendaftaran, kode email, dan konfigurasi', () => {
   test('pendaftaran yang berhasil juga dibatasi', async () => {
-    const daftar = (i) => request(app).post('/api/auth/register')
-      .send({ email: `banyak${Date.now()}-${i}@example.com`, password: 'uji-coba-123', name: 'Banyak' });
+    const daftar = async (i) => {
+      const email = `banyak${Date.now()}-${i}@example.com`;
+      await prisma.emailVerificationCode.create({
+        data: { email, code: '123456', type: 'registration', expiresAt: new Date(Date.now() + 600000) },
+      });
+      return (await request(app).post('/api/auth/register')
+        .send({ email, password: 'uji-coba-123', name: 'Banyak', code: '123456' })).status;
+    };
     const status = [];
-    for (let i = 0; i < 31; i += 1) status.push((await daftar(i)).status);
+    for (let i = 0; i < 31; i += 1) status.push(await daftar(i));
     expect(status[0]).toBe(200);
     expect(status[30]).toBe(429);
   }, 60000);
+
+  test('bila email aktif, daftar tanpa kode ditolak dan kode hanya bisa dipakai sekali', async () => {
+    const email = `wajib-kode-${Date.now()}@example.com`;
+    await prisma.emailVerificationCode.create({
+      data: { email, code: '654321', type: 'registration', expiresAt: new Date(Date.now() + 600000) },
+    });
+    const daftar = (isi) => request(app).post('/api/auth/register').set('X-Forwarded-For', ipBaru())
+      .send({ email, password: 'uji-coba-123', name: 'Wajib Kode', ...isi });
+    expect((await daftar({})).status).toBe(400);
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+    expect((await daftar({ code: '654321' })).status).toBe(200);
+    expect(await prisma.user.findUnique({ where: { email } })).not.toBeNull();
+    expect((await daftar({ code: '654321' })).status).toBe(400);
+    expect(await prisma.user.count({ where: { email } })).toBe(1);
+  });
 
   test.each([
     [{ email: 'baru@example.com', type: 'change_email' }],
@@ -278,6 +311,159 @@ describe('pendaftaran, kode email, dan konfigurasi', () => {
     const baca = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
     expect(baca('render.yaml')).toMatch(/key: TRUST_PROXY\s+value: 1/);
     expect(baca('../laporin_app/android/app/src/main/AndroidManifest.xml')).toContain('android:taskAffinity=""');
+  });
+});
+
+describe('batas login password per email', () => {
+  const masuk = (email, password) => request(app).post('/api/auth/login').set('X-Forwarded-For', ipBaru()).send({ email, password });
+  const jeda = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+  test('10 gagal dalam 15 menit untuk satu email; yang berhasil tidak dihitung dan akun lain tidak terganggu', async () => {
+    const [u, lain] = [await buatUser(), await buatUser()];
+    for (let i = 0; i < 9; i += 1) expect((await masuk(u.email, 'salah-sekali')).status).toBe(401);
+    expect((await masuk(u.email, 'uji-coba-123')).status).toBe(200);
+    await jeda(100); // penurunan hitungan yang berhasil berjalan sesudah jawaban
+    expect((await masuk(u.email, 'salah-lagi')).status).toBe(401);
+    const r = await masuk(u.email, 'salah-sekali');
+    expect(r.status).toBe(429);
+    expect(r.body.error).toMatch(/15 menit/);
+    expect((await masuk(lain.email, 'salah-sekali')).status).toBe(401);
+  });
+
+  test('50 gagal dalam sehari untuk satu email, walaupun dibagi per 15 menit; akun lain tidak terganggu', async () => {
+    const [u, lain] = [await buatUser(), await buatUser()];
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    try {
+      for (let i = 0; i < 50; i += 1) {
+        jam.mockReturnValue(mulai + Math.floor(i / 10) * 16 * 60 * 1000);
+        expect((await masuk(u.email, 'salah-sekali')).status).toBe(401);
+      }
+      jam.mockReturnValue(mulai + 5 * 16 * 60 * 1000);
+      const r = await masuk(u.email, 'salah-sekali');
+      expect([r.status, r.body.error]).toEqual([429, expect.stringMatching(/besok/)]);
+      expect((await masuk(lain.email, 'salah-sekali')).status).toBe(401);
+    } finally {
+      jam.mockRestore();
+    }
+  }, 60000);
+});
+
+describe('batas per akun disimpan di database', () => {
+  const awalan = async () => (await prisma.rateLimit.findMany()).map((b) => b.key.split(':')[0]);
+
+  test('laporan, AI, dan cari alamat memakai simpanan database dengan nama sendiri-sendiri', async () => {
+    const u = await buatUser();
+    await prisma.rateLimit.deleteMany();
+    await kirim(u, '/reports', {});
+    expect(await awalan()).toEqual(expect.arrayContaining(['laporan-15m', 'laporan-hari']));
+
+    await prisma.rateLimit.deleteMany();
+    await kirim(u, '/nlp/intent', { text: 'halo' });
+    expect(await awalan()).toEqual(expect.arrayContaining(['ai-15m', 'ai-hari']));
+
+    await prisma.rateLimit.deleteMany();
+    expect((await kirim(u, '/reports/reverse-geocode', {})).status).toBe(400);
+    expect(await awalan()).toEqual(expect.arrayContaining(['alamat']));
+  });
+});
+
+describe('mode ketat menolak koordinat kosong atau tidak sah', () => {
+  afterEach(() => { delete process.env.LOCATION_STRICT_MODE; delete process.env.PHOTO_STRICT_MODE; });
+  test.each([
+    ['tanpa koordinat', {}],
+    ['latitude bukan angka', { latitude: 'abc', longitude: 106.8 }],
+    ['latitude tak hingga', { latitude: '1e999', longitude: 106.8 }],
+    ['latitude di luar jangkauan', { latitude: 95, longitude: 106.8 }],
+    ['longitude di luar jangkauan', { latitude: -6.2, longitude: 181 }],
+  ])('LOCATION_STRICT_MODE: %s ditolak dan tidak tersimpan', async (_, koord) => {
+    process.env.LOCATION_STRICT_MODE = 'true';
+    const u = await buatUser();
+    const r = await kirim(u, '/reports', { title: 'Lampu mati', description: 'Lampu mati di gang', location: 'Gang', ...koord });
+    expect(r.status).toBe(400);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  test('PHOTO_STRICT_MODE: koordinat kosong juga ditolak; koordinat 0 dianggap angka sah', async () => {
+    process.env.PHOTO_STRICT_MODE = 'true';
+    const u = await buatUser();
+    const tolak = await kirim(u, '/reports', { title: 'Lampu mati', description: 'Lampu mati di gang', location: 'Gang' });
+    expect(tolak.status).toBe(400);
+    const nol = await kirim(u, '/reports', { title: 'Lampu mati nol', description: 'Lampu mati di titik nol', location: 'Titik nol', latitude: 0, longitude: 0 });
+    expect(nol.status).toBe(200);
+  });
+});
+
+describe('jumlah soket per akun', () => {
+  test('paling banyak 5 sambungan; sambungan ke-6 ditolak, akun lain tetap bisa', async () => {
+    await new Promise((ok) => { server.listen(0, '127.0.0.1', ok); });
+    const alamat = `http://127.0.0.1:${server.address().port}/socket.io/?EIO=4&transport=polling`;
+    const sambung = async (auth) => {
+      const { sid } = JSON.parse((await (await fetch(alamat)).text()).slice(1));
+      const url = `${alamat}&sid=${sid}`;
+      await fetch(url, { method: 'POST', body: `40${JSON.stringify({ token: auth.split(' ')[1] })}` });
+      return (await (await fetch(url)).text()).slice(0, 2);
+    };
+    try {
+      const [u, lain] = [await buatUser(), await buatUser()];
+      const hasil = [];
+      for (let i = 0; i < 6; i += 1) hasil.push(await sambung(u.auth));
+      expect(hasil).toEqual(['40', '40', '40', '40', '40', '44']);
+      expect(await sambung(lain.auth)).toBe('40');
+    } finally {
+      await new Promise((ok) => { io.close(ok); });
+    }
+  });
+});
+
+describe('periksa catatan tahan-ubah dibatasi', () => {
+  test('30 kali per 15 menit per akun; akun lain tidak terganggu', async () => {
+    const [u, lain] = [await buatUser(), await buatUser()];
+    const laporan = await buatLaporan(u);
+    const cek = (akun) => request(app).get(`/api/reports/${laporan.id}/verify`).set('Authorization', akun.auth);
+    for (let i = 0; i < 30; i += 1) expect((await cek(u)).status).toBe(200);
+    expect((await cek(u)).status).toBe(429);
+    expect((await cek(lain)).status).toBe(200);
+  });
+});
+
+describe('email tidak bisa ditebak dari jawaban', () => {
+  test('login email yang tidak ada tetap membandingkan hash palsu', async () => {
+    const bcrypt = require('bcryptjs');
+    const banding = jest.spyOn(bcrypt, 'compare');
+    try {
+      const r = await request(app).post('/api/auth/login').set('X-Forwarded-For', ipBaru())
+        .send({ email: `tidak-ada-${Date.now()}@example.com`, password: 'salah-sekali' });
+      expect(r.status).toBe(401);
+      expect(banding).toHaveBeenCalled();
+    } finally {
+      banding.mockRestore();
+    }
+  });
+
+  test('jawaban pendaftaran sama untuk email baru dan yang sudah terdaftar', async () => {
+    const lama = await buatUser();
+    const daftar = async (email) => {
+      await prisma.emailVerificationCode.create({
+        data: { email, code: '111222', type: 'registration', expiresAt: new Date(Date.now() + 600000) },
+      });
+      return request(app).post('/api/auth/register').set('X-Forwarded-For', ipBaru())
+        .send({ email, password: 'uji-coba-123', name: 'Pendaftar', rt_rw: 'RT001/RW001', code: '111222' });
+    };
+    const baru = await daftar(`baru-${Date.now()}@example.com`);
+    const ulang = await daftar(lama.email);
+    expect([baru.status, ulang.status]).toEqual([200, 200]);
+    expect(baru.body).toEqual(ulang.body);
+    expect(await prisma.user.findUnique({ where: { id: lama.id } })).toMatchObject({ email: lama.email });
+  });
+
+  test('jawaban kirim kode sama untuk email baru dan yang sudah terdaftar', async () => {
+    const lama = await buatUser();
+    const minta = (email) => request(app).post('/api/auth/send-verification-code').set('X-Forwarded-For', ipBaru()).send({ email });
+    const baru = await minta(`kode-baru-${Date.now()}@example.com`);
+    const ulang = await minta(lama.email);
+    expect([baru.status, ulang.status]).toEqual([200, 200]);
+    expect({ ...baru.body, codeId: undefined }).toEqual({ ...ulang.body, codeId: undefined });
   });
 });
 

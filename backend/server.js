@@ -48,9 +48,13 @@ app.use(express.json({ limit: '100kb' }));
 
 // Socket hanya untuk akun aktif. Perubahan laporan dikirim lewat emitReport (services/reportAccess.js),
 // yang memeriksa hak lihat setiap soket.
+const MAKS_SOKET_PER_AKUN = 5;
 io.use(async (socket, next) => {
   const user = await userFromToken(socket.handshake.auth.token).catch(() => null);
   if (!user || belumDiverifikasi(user)) return next(new Error('Authentication error'));
+  const semua = await io.fetchSockets().catch(() => []);
+  const milikAkun = semua.filter((s) => s.data?.viewer?.userId === user.userId).length;
+  if (milikAkun >= MAKS_SOKET_PER_AKUN) return next(new Error('Terlalu banyak sambungan untuk akun ini'));
   socket.data.viewer = user;
   next();
 });

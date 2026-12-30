@@ -244,6 +244,7 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _descriptionController,
+                maxLength: 5000,
                 maxLines: 5,
                 decoration: const InputDecoration(
                   labelText: 'Deskripsi',

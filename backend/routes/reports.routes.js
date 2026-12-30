@@ -1,6 +1,7 @@
 const express = require('express');
 const prisma = require('../database/prisma');
 const { authenticate, requireRole, batasiAkun, batasiLaporan } = require('../middleware/auth');
+const { simpanan } = require('../utils/batasDatabase');
 const { requirePermission } = require('../middleware/permissions');
 const { PERMISSIONS, hasPermission } = require('../utils/permissions');
 const { canUseBlockchain, getReportBlockchainLogs, getAllBlockchainLogs } = require('../services/blockchainService');
@@ -15,7 +16,8 @@ const diLatar = require('../utils/diLatar');
 
 const router = express.Router();
 const LAPORAN_MAKS = 1000; // per permintaan; halaman web meminta sisanya sendiri (semuaLaporan di lib/api.ts)
-const batasiAlamat = batasiAkun(30);
+const batasiAlamat = batasiAkun(30, { store: simpanan('alamat') });
+const batasiVerifikasi = batasiAkun(30, { store: simpanan('verifikasi') });
 const STATUS_PETUGAS = ['pending', 'in_progress', 'resolved', 'rejected'];
 
 /** Memuat laporan ke req.laporan, atau menjawab 404/403. Dipasang di semua rute /:id. */
@@ -1388,7 +1390,7 @@ router.get('/:id', authenticate, muatLaporan, async (req, res) => {
 });
 
 // Periksa catatan tahan-ubah: siapa pun yang boleh melihat laporan boleh memeriksanya
-router.get('/:id/verify', authenticate, muatLaporan, async (req, res, next) => {
+router.get('/:id/verify', authenticate, batasiVerifikasi, muatLaporan, async (req, res, next) => {
   try {
     res.json(await verifyReport(req.laporan));
   } catch (error) {

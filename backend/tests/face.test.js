@@ -46,7 +46,7 @@ async function wargaBerwajah() {
   expect((await daftar(u)).status).toBe(200);
   return u;
 }
-const mulaiMasuk = async () => (await kirim('post', '/face/login/start')).body;
+const mulaiMasuk = async (dari) => (await kirim('post', '/face/login/start', { dari })).body;
 async function masuk(email, { orang = 'a', ganti, dari } = {}) {
   const { id, langkah } = await mulaiMasuk();
   return kirim('post', '/face/login', { dari, isi: { email, id, gambar: jawab(langkah, orang, ganti) } });
@@ -260,20 +260,37 @@ describe('tantangan', () => {
 });
 
 describe('batas percobaan', () => {
-  const gagal = (email, dari) => kirim('post', '/face/login', { dari, isi: { email, id: 'tidak-ada', gambar: [] } });
+  // Percobaan yang dihitung: tantangan sah dan wajah terbaca, lalu pencocokan gagal.
+  const gagal = async (email, dari) => {
+    const { id, langkah } = await mulaiMasuk(dari);
+    return kirim('post', '/face/login', { dari, isi: { email, id, gambar: jawab(langkah, 'b') } });
+  };
+
+  test('tantangan palsu dan wajah tidak terbaca tidak mengurangi jatah email', async () => {
+    const a = await wargaBerwajah();
+    for (let i = 0; i < 8; i += 1) {
+      expect((await kirim('post', '/face/login', { isi: { email: a.email, id: 'tidak-ada', gambar: [] } })).status).toBe(400);
+    }
+    for (let i = 0; i < 8; i += 1) {
+      const { id, langkah } = await mulaiMasuk();
+      expect((await kirim('post', '/face/login', { isi: { email: a.email, id, gambar: langkah.map(() => foto('kosong')) } })).status).toBe(400);
+    }
+    for (let i = 0; i < 5; i += 1) expect((await gagal(a.email)).status).toBe(401);
+    expect((await gagal(a.email)).status).toBe(429);
+  });
 
   test('percobaan gagal ke-6 untuk satu email ditolak dari alamat mana pun; password tetap bisa', async () => {
     const a = await wargaBerwajah();
-    for (let i = 0; i < 4; i += 1) expect((await gagal(a.email)).status).toBe(400);
+    for (let i = 0; i < 4; i += 1) expect((await gagal(a.email)).status).toBe(401);
     expect((await masuk(a.email)).status).toBe(200); // yang berhasil tidak dihitung
-    expect((await gagal(a.email.toUpperCase())).status).toBe(400);
+    expect((await gagal(a.email.toUpperCase())).status).toBe(401);
     const r = await gagal(a.email.toUpperCase());
     expect(r.status).toBe(429);
     expect((await masuk(a.email)).status).toBe(429);
     expect((await masukSandi(a)).status).toBe(200);
 
     const kosong = `tidak-ada-${Date.now()}@example.com`;
-    for (let i = 0; i < 5; i += 1) expect((await gagal(kosong)).status).toBe(400);
+    for (let i = 0; i < 5; i += 1) expect((await gagal(kosong)).status).toBe(401);
     const r2 = await gagal(kosong);
     expect([r2.status, r2.body]).toEqual([429, r.body]);
   });
@@ -283,20 +300,20 @@ describe('batas percobaan', () => {
     const SEPEREMPAT = 15 * 60 + 1;
     for (let i = 0; i < 20; i += 1) {
       majukan(Math.floor(i / 5) * SEPEREMPAT);
-      expect((await gagal(a.email)).status).toBe(400);
+      expect((await gagal(a.email)).status).toBe(401);
     }
     majukan(4 * SEPEREMPAT);
     const r = await gagal(a.email.toUpperCase());
     expect([r.status, r.body.error]).toEqual([429, expect.stringMatching('besok')]);
     expect((await masukSandi(a)).status).toBe(200);
     majukan(24 * 60 * 60 + 1);
-    expect((await gagal(a.email)).status).toBe(400);
+    expect((await gagal(a.email)).status).toBe(401);
   });
 
   test('30 percobaan gagal dari satu alamat, juga menebak password di pendaftaran', async () => {
     const dari = alamatBaru();
     const u = await buatUser();
-    for (let i = 0; i < 29; i += 1) expect((await gagal(`x${i}@example.com`, dari)).status).toBe(400);
+    for (let i = 0; i < 29; i += 1) expect((await gagal(`x${i}@example.com`, dari)).status).toBe(401);
     const tebak = async () => (await kirim('post', '/face/enroll/start', { auth: u.auth, dari, isi: setuju({ password: 'salah' }) })).status;
     expect(await tebak()).toBe(400);
     expect(await tebak()).toBe(429);

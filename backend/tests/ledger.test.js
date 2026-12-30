@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const request = require('supertest');
 const { prisma, buatUser } = require('./helpers/factory');
 const { app } = require('../server');
@@ -23,6 +24,44 @@ test('tanpa dompet blockchain: setiap perubahan tercatat dan terverifikasi', asy
   expect(status).toBe(200);
   expect(body.valid).toBe(true);
   expect(body.entries.map((e) => e.status)).toEqual(['pending', 'in_progress', 'resolved']);
+});
+
+const hashIsiLama = (r, status, catatan) => crypto.createHash('sha256').update(JSON.stringify([
+  r.userId, r.title, r.description, r.location ?? null, r.imageUrl ?? null, r.category ?? null, r.urgency ?? null,
+  r.isSensitive, r.latitude ?? null, r.longitude ?? null, catatan ?? null, status === 'cancelled' ? r.cancellationReason : null,
+])).digest('hex');
+const hashBarisLama = (e) => crypto.createHmac('sha256', process.env.LEDGER_SECRET)
+  .update(JSON.stringify([e.reportId, e.status, e.actorId, e.dataHash, e.prevHash, e.createdAt.toISOString()])).digest('hex');
+
+test.each([
+  ['ringkasan AI', { aiSummary: 'Ringkasan palsu' }],
+  ['waktu laporan dibuat', { createdAt: new Date('2020-01-01T00:00:00.000Z') }],
+])('%s diubah langsung di database: ketahuan', async (_, data) => {
+  const { laporan, cek } = await laporanSelesai();
+  await prisma.report.update({ where: { id: laporan.id }, data });
+  expect((await cek()).body.valid).toBe(false);
+});
+
+test('versi hash tidak bisa diturunkan untuk menutupi perubahan ringkasan', async () => {
+  const { laporan, cek } = await laporanSelesai();
+  await prisma.ledgerEntry.updateMany({ where: { reportId: laporan.id }, data: { hashVersion: 0 } });
+  await prisma.report.update({ where: { id: laporan.id }, data: { aiSummary: 'Ringkasan palsu' } });
+  expect((await cek()).body.valid).toBe(false);
+});
+
+test('catatan format lama tanpa versi tetap lolos periksa', async () => {
+  const { laporan, cek } = await laporanSelesai();
+  const report = await prisma.report.findUnique({ where: { id: laporan.id } });
+  const riwayat = await prisma.reportStatusHistory.findMany({ where: { reportId: laporan.id }, orderBy: { id: 'asc' } });
+  const entries = await prisma.ledgerEntry.findMany({ where: { reportId: laporan.id }, orderBy: { id: 'asc' } });
+  let prev = '0'.repeat(64);
+  for (const [i, e] of entries.entries()) {
+    const dataHash = hashIsiLama(report, e.status, riwayat[i].notes);
+    const hash = hashBarisLama({ ...e, dataHash, prevHash: prev });
+    await prisma.ledgerEntry.update({ where: { id: e.id }, data: { dataHash, prevHash: prev, hash, hashVersion: 0 } });
+    prev = hash;
+  }
+  expect((await cek()).body).toMatchObject({ valid: true });
 });
 
 test('isi laporan diubah langsung di database: ketahuan', async () => {
