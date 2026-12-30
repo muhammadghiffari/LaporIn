@@ -558,6 +558,21 @@ describe('filter daftar laporan', () => {
   });
 
   test.each([
+    ['status=resolved', ['completed', 'resolved']],
+    ['status=resolved&status=pending', ['completed', 'pending', 'resolved']],
+    ['status=completed', ['completed']],
+  ])('filter %s memperlakukan completed sesuai kontrak', async (query, hasilStatus) => {
+    const warga = await buatUser();
+    for (const status of ['pending', 'completed', 'resolved', 'rejected']) {
+      await prisma.report.create({ data: { ...ISI, userId: warga.id, status } });
+    }
+    const hasil = await api(warga).get(`/reports?my_reports=true&${query}`);
+    expect(hasil.status).toBe(200);
+    expect(hasil.body.data.map((laporan) => laporan.status).sort()).toEqual(hasilStatus);
+    expect(hasil.body.total).toBe(hasilStatus.length);
+  });
+
+  test.each([
     ['status=unknown', 'status'],
     ['status=pending&status=unknown', 'status'],
     ['status%5Bnilai%5D=pending', 'status'],
