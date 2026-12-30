@@ -24,14 +24,18 @@ test('warga membuat laporan dan melihatnya kembali', async () => {
   expect(lihat.body).toMatchObject({ title: 'Got mampet', status: 'pending', category: 'infrastruktur' });
 });
 
-test('pengurus mengubah status dan riwayatnya tercatat', async () => {
+test('pengurus menandai pekerjaan selesai dengan foto dan riwayatnya tercatat', async () => {
   const warga = await buatUser();
+  const ketua = await buatUser({ role: 'ketua_rt' });
   const pengurus = await buatUser({ role: 'pengurus' });
   const laporan = await buatLaporan(warga);
+  const terima = await request(app).patch(`/api/reports/${laporan.id}/status`).set('Authorization', ketua.auth)
+    .send({ action: 'accept', revision: 0 });
+  expect(terima.status).toBe(200);
   const res = await request(app).patch(`/api/reports/${laporan.id}/status`).set('Authorization', pengurus.auth)
-    .send({ status: 'in_progress', notes: 'Sedang dicek' });
+    .send({ action: 'work_done', notes: 'Sedang dicek', photo: FOTO, revision: terima.body.revision });
   expect(res.status).toBe(200);
   const lihat = await request(app).get(`/api/reports/${laporan.id}`).set('Authorization', warga.auth);
-  expect(lihat.body.status).toBe('in_progress');
-  expect(lihat.body.history.at(-1)).toMatchObject({ status: 'in_progress', notes: 'Sedang dicek', updated_by: pengurus.id });
+  expect(lihat.body.status).toBe('awaiting_verification');
+  expect(lihat.body.history.at(-1)).toMatchObject({ status: 'awaiting_verification', action: 'work_done', notes: 'Sedang dicek', updated_by: pengurus.id });
 });
