@@ -277,7 +277,7 @@ flutter pub get
 - **Abhi** - Full Stack Developer & Mobile Developer
 - **Ghiffari** - Blockchain & AI Developer
 - **Dyandra** - Team Member
-- **Faris** - UI/UX Design, Problem Solver & Solution
+- **Faris** - UI/UX Design
 
 ---
 

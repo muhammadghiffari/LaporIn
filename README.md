@@ -184,14 +184,14 @@ Baca [CONTRIBUTING.md](CONTRIBUTING.md). Singkatnya: buat cabang, tulis test leb
 
 Tim Weladalah, IT FAIR XIV 2025.
 
-- **Abhi Surya Nugroho**: sebagian besar kode
-- **Muhammad Ghiffari**: pitching lead, ide, rancangan produk dan sistem, serta pematangan setelah hackathon:
+- **Abhi Surya Nugroho**: sebagian besar kode, perumusan masalah dan solusi
+- **Muhammad Ghiffari**: pitching lead, ide, perumusan masalah dan solusi, rancangan produk dan sistem, serta pematangan setelah hackathon:
   - penguatan keamanan (akun, hak akses, data wajah, sesi Android)
   - masuk dengan wajah berbasis persetujuan
   - test otomatis dan CI
   - deployment produksi (web, API, database) dan rilis APK
   - dokumentasi
-- **Faris**: desain UI/UX, perumusan masalah dan solusi
+- **Faris**: desain UI/UX
 - **Dyandra**: anggota tim
 
 ## Lisensi
