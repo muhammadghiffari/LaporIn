@@ -528,6 +528,22 @@ describe('batas aksi laporan', () => {
   });
 });
 
+test('permintaan foto ke-61 dibatasi per akun tanpa mengurangi jatah aksi', async () => {
+  const { laporan, warga } = await siap('awaiting_verification');
+  const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
+  await prisma.report.update({ where: { id: laporan.id }, data: { completionPhoto: FOTO } });
+  const url = `/reports/${laporan.id}/completion-photo`;
+  for (let i = 0; i < 60; i += 1) expect((await api(ketua).get(url)).status).toBe(200);
+  const dibatasi = await api(ketua).get(url);
+  expect(dibatasi.status).toBe(429);
+  expect(dibatasi.body).not.toHaveProperty('photo');
+  expect((await api(warga).get(url)).status).toBe(200);
+  const selesai = await api(ketua).patch(`/reports/${laporan.id}/status`, {
+    action: 'verify_done', revision: await revisi(laporan.id),
+  });
+  expect(selesai.status).toBe(200);
+});
+
 describe('pembatalan eksplisit', () => {
   test('RT, sekretaris, dan admin RW tidak bisa membatalkan; pemilik, pengurus RT, admin bisa', async () => {
     const warga = await buatUser({ rtRw: RT1 });
