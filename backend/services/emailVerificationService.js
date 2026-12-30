@@ -69,7 +69,7 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
     const milikKirimanIni = { key, resetAt: cadanganSampai };
     let emailSent;
     try {
-      emailSent = await sendVerificationCodeEmail(email, verificationCode.code, type);
+      emailSent = await sendVerificationCodeEmail(email, verificationCode.code, type, verificationCode.expiresAt);
     } finally {
       if (emailSent?.success) {
         await prisma.rateLimit.updateMany({

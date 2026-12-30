@@ -30,10 +30,13 @@ Yang didukung hanya cabang `main`.
 
 | Yang dibatasi | Dihitung di |
 | --- | --- |
-| Masuk dan daftar (termasuk 30 pendaftaran per 15 menit per alamat), login password gagal per email (10 per 15 menit dan 50 per hari), ganti password, kode email (5 per hari per email), semua pemeriksaan wajah | database, sama di semua salinan server |
+| Masuk dan daftar (termasuk 30 pendaftaran per 15 menit per alamat), login password gagal per email (10 per 15 menit dan 50 per hari), ganti password, kode email (5 kiriman per 24 jam per pasangan IP dan email, serta 20 per email), semua pemeriksaan wajah | database, sama di semua salinan server |
 | Membuat laporan, chat, mencari alamat, memeriksa catatan (30 per 15 menit per akun) | database, sama di semua salinan server; angkanya di [docs/AKSES.md](docs/AKSES.md) |
 
 Email dan alamat IP di tabel hitungan disimpan sebagai HMAC, bukan apa adanya. Batas login password hanya menghitung yang gagal.
+Untuk kuota pasangan kode, alamat IPv6 dikelompokkan per prefiks /64. Pengiriman kode sukses memulai jeda satu menit per email.
+Kirim ulang memakai kode dan tenggat yang sama selama kode belum kedaluwarsa dan belum dipakai.
+
 Jatah login wajah per email baru dikurangi setelah tantangan sah dan wajah terbaca, saat pencocokan benar-benar dicoba.
 
 ## Catatan anti-ubah

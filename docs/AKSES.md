@@ -54,6 +54,11 @@ Tanpa masuk (jumlah percobaan dibatasi, kecuali `/health`): `POST /auth/register
 Bila layanan email aktif (`EMAIL_HOST`, `EMAIL_USER`, dan `EMAIL_PASS` diisi), `POST /auth/register` wajib menyertakan `code`
 6 digit yang dikirim lewat `POST /auth/send-verification-code` untuk email itu. Kode hanya bisa dipakai sekali dan berlaku
 10 menit. Bila layanan email tidak dikonfigurasi, pendaftaran tetap bisa tanpa kode, dan akun tetap menunggu verifikasi pengurus.
+Pengiriman ulang memakai kode dan tenggat yang sama selama kode masih berlaku dan belum dipakai. Email menampilkan waktu
+kedaluwarsa dalam WIB. Setelah pengiriman berhasil, tunggu satu menit sebelum meminta lagi untuk email yang sama. Jatah per
+24 jam adalah 5 pengiriman sukses per pasangan IP dan email serta 20 pengiriman sukses per email. Untuk kuota pasangan,
+IPv6 dikelompokkan per prefiks /64. Batas 10 permintaan per 15 menit per alamat jaringan berlaku untuk kirim dan verifikasi kode, dihitung bersama.
+
 Jawaban `POST /auth/register` dan `POST /auth/send-verification-code` sama untuk email yang sudah terdaftar maupun belum.
 
 ## Masuk dengan password
