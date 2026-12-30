@@ -17,7 +17,8 @@ const AKUN_BERUBAH = { error: 'Akun ini baru saja diubah orang lain. Tutup formu
 const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
 const PESAN_DAFTAR = 'Registrasi berhasil! Akun Anda akan diverifikasi oleh Admin RT/RW sebelum dapat digunakan.';
 // Dibandingkan bila email tidak ada, supaya lama jawaban login tidak membedakan email terdaftar dan tidak.
-const HASH_PALSU = '$2a$10$ooHvlsw6Pnc5LK3rouABK.5tjMzXQGWVokjDWCQWiEhO/vJo2EiGm';
+// Hash acak sekali per proses (biaya 10, sama dengan hash asli), bukan konstanta di kode.
+const HASH_PALSU = bcrypt.hashSync(require('crypto').randomBytes(18).toString('base64'), 10);
 const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true, store: simpanan('masuk') });
 const batasiGantiSandi = batasiAkun(30, { skipSuccessfulRequests: true, store: simpanan('ganti-sandi') });
 const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10, store: simpanan('kode') }); // setiap permintaan bisa mengirim email

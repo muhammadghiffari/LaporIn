@@ -1,0 +1,11 @@
+version: 2
+
+secret:
+  # Sandi di tes dan e2e adalah sandi contoh untuk database uji sementara, bukan rahasia.
+  ignored_paths:
+    - "backend/tests/**"
+    - "e2e/**"
+  ignored_matches:
+    # Hash bcrypt tiruan untuk menyamakan lama jawaban login (bukan sandi); sejak v1.1.3 dibuat acak saat server mulai.
+    - name: Hash bcrypt tiruan di auth.routes.js (riwayat)
+      match: $2a$10$ooHvlsw6Pnc5LK3rouABK.5tjMzXQGWVokjDWCQWiEhO/vJo2EiGm
