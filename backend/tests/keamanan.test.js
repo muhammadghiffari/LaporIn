@@ -51,6 +51,9 @@ describe('teks panjang tidak membekukan server', () => {
     expect(redactPII('Jalan Melati, No 12A')).toBe('[alamat]');
     expect(redactPII('Jalan Sudirman No. 12/3')).toBe('[alamat]');
     expect(redactPII('-6.2088, 106.8456')).toBe('-6.2088, 106.8456');
+    expect(redactPII('0.031234567, 109.33')).toBe('0.031234567, 109.33');
+    expect(redactPII('-0.02633031 109.3425123')).toBe('-0.02633031 109.3425123');
+    expect(redactPII('lat: 0.12345678')).toBe('lat: 0.12345678');
     expect(redactPII('jalan rusak di depan balai')).toBe('jalan rusak di depan balai');
   });
 
