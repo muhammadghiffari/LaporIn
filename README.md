@@ -49,6 +49,8 @@ Semua nama, alamat, dan laporan di gambar adalah karangan.
 | Ketua RT, sekretaris, admin RW | Memverifikasi warga baru dan melihat statistik wilayah |
 | Admin | Membuat akun petugas, memverifikasi warga, mengelola seluruh wilayah |
 
+Pengurus dan admin juga punya peta laporan (OpenStreetMap) untuk melihat sebaran laporan; ketua RT, sekretaris, admin RW, dan admin bisa menyetel titik pusat dan radius wilayah.
+
 Setiap orang yang boleh membuka laporan bisa memeriksa apakah isi dan statusnya masih sama dengan catatan. Hak akses lengkap ada di [docs/AKSES.md](docs/AKSES.md), dan setiap barisnya diuji.
 
 ## Arsitektur
