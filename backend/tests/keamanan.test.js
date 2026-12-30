@@ -523,3 +523,68 @@ describe('keluar mematikan token di server', () => {
     expect((await saya(`Bearer ${lamaToken}`)).status).toBe(200);
   });
 });
+
+describe('jatah kode email tidak bisa dihabiskan orang lain', () => {
+  const jeda = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+  test('pemohon A habis jatah pasangan IP+email; pemohon B dari IP lain tetap mendapat kode yang sama dan kode pemilik tetap sah', async () => {
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    const email = `kuota-pasangan-${Date.now()}@example.com`;
+    const minta = (ip) => request(app).post('/api/auth/send-verification-code').set('X-Forwarded-For', ip).send({ email });
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        jam.mockReturnValue(mulai + i * 61000);
+        expect((await minta('10.88.1.1')).status).toBe(200);
+      }
+      jam.mockReturnValue(mulai + 5 * 61000);
+      const habis = await minta('10.88.1.1');
+      expect([habis.status, habis.body.error]).toEqual([429, expect.stringMatching(/email ini/)]);
+      await jeda(100);
+      const lain = await minta('10.88.1.2');
+      expect(lain.status).toBe(200);
+      const baris = await prisma.emailVerificationCode.findMany({ where: { email, type: 'registration' } });
+      expect(baris).toHaveLength(1);
+      const cek = await request(app).post('/api/auth/verify-code').set('X-Forwarded-For', ipBaru())
+        .send({ email, code: baris[0].code });
+      expect(cek.status).toBe(200);
+    } finally {
+      jam.mockRestore();
+    }
+  });
+
+  test('satu email dibatasi 20 kiriman berhasil sehari walau dari banyak IP', async () => {
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    const email = `kuota-email-${Date.now()}@example.com`;
+    const minta = (ip) => request(app).post('/api/auth/send-verification-code').set('X-Forwarded-For', ip).send({ email });
+    try {
+      for (let i = 0; i < 20; i += 1) {
+        jam.mockReturnValue(mulai + i * 61000);
+        expect((await minta(ipBaru())).status).toBe(200);
+      }
+      jam.mockReturnValue(mulai + 20 * 61000);
+      const habis = await minta(ipBaru());
+      expect([habis.status, habis.body.error]).toEqual([429, expect.stringMatching(/besok/)]);
+    } finally {
+      jam.mockRestore();
+    }
+  }, 60000);
+
+  test('permintaan yang ditolak tidak menghabiskan jatah pasangan', async () => {
+    const email = `kuota-gagal-${Date.now()}@example.com`;
+    const ip = ipBaru();
+    const minta = (isi = {}) => request(app).post('/api/auth/send-verification-code').set('X-Forwarded-For', ip).send({ email, ...isi });
+    for (let i = 0; i < 4; i += 1) expect((await minta({ type: 'change_email' })).status).toBe(400);
+    const jam = jest.spyOn(Date, 'now');
+    const mulai = Date.now();
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        jam.mockReturnValue(mulai + i * 61000);
+        expect((await minta()).status).toBe(200);
+      }
+    } finally {
+      jam.mockRestore();
+    }
+  });
+});

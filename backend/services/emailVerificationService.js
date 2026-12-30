@@ -23,22 +23,36 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
     }
 
     // Email yang sudah terdaftar tetap diberi kode dan jawaban yang sama, supaya keberadaan akun tidak bocor.
-    // Check for existing unverified code (within 1 minute) - prevent spam
     const oneMinuteAgo = new Date(Date.now() - 60 * 1000);
     const existingCode = await prisma.emailVerificationCode.findFirst({
       where: {
         email,
         type,
         verified: false,
-        createdAt: { gte: oneMinuteAgo }
+        expiresAt: { gte: new Date() }
       },
       orderBy: { createdAt: 'desc' }
     });
 
     if (existingCode) {
-      return { 
-        success: false, 
-        error: 'Kode verifikasi sudah dikirim. Silakan cek email Anda. Tunggu 1 menit sebelum meminta kode baru.' 
+      if (existingCode.createdAt >= oneMinuteAgo) {
+        return { 
+          success: false, 
+          error: 'Kode verifikasi sudah dikirim. Silakan cek email Anda. Tunggu 1 menit sebelum meminta kode baru.' 
+        };
+      }
+      // Selama kode lama masih berlaku, kirim ulang kode yang sama supaya kode yang sudah diterima tidak batal.
+      const kirimUlang = await sendVerificationCodeEmail(email, existingCode.code, type);
+      if (!kirimUlang.success) {
+        if (kirimUlang.reason === 'Email service not configured') {
+          return { success: false, status: 503, email_disabled: true, error: 'Layanan email sedang tidak aktif. Anda tetap bisa mendaftar tanpa kode.' };
+        }
+        return { success: false, status: 503, error: 'Gagal mengirim email' };
+      }
+      return {
+        success: true,
+        codeId: existingCode.id,
+        message: 'Kode verifikasi telah dikirim ke email Anda'
       };
     }
 
@@ -78,7 +92,10 @@ async function sendVerificationCode(email, type = 'registration', userId = null)
       await prisma.emailVerificationCode.delete({
         where: { id: verificationCode.id }
       });
-      return { success: false, error: 'Gagal mengirim email' };
+      if (emailSent.reason === 'Email service not configured') {
+        return { success: false, status: 503, email_disabled: true, error: 'Layanan email sedang tidak aktif. Anda tetap bisa mendaftar tanpa kode.' };
+      }
+      return { success: false, status: 503, error: 'Gagal mengirim email' };
     }
 
     console.log(`[Email Verification] Code sent (${type}) - Code ID: ${verificationCode.id}`);

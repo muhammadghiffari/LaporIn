@@ -30,9 +30,17 @@ const batasiMasukEmailSehari = rateLimit({
   ...BATAS_COBA, windowMs: SEHARI, limit: 50, skipSuccessfulRequests: true, store: simpanan('masuk-email-sehari'), ...KUNCI_EMAIL,
   message: { error: 'Batas 50 percobaan masuk gagal untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
 });
+// Jatah harian dipisah: pasangan IP+email yang sempit, email saja yang lebih longgar.
+// Hanya kiriman yang berhasil dihitung, jadi permintaan yang ditolak tidak menghabiskan jatah.
+const alamatKode = (req) => (typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : 'bukan-teks');
 const batasiKodeAlamat = rateLimit({
-  ...BATAS_COBA, windowMs: SEHARI, limit: 5, store: simpanan('kode-alamat'),
-  keyGenerator: (req) => String(req.body?.email).trim().toLowerCase(),
+  ...BATAS_COBA, windowMs: SEHARI, limit: 5, store: simpanan('kode-alamat'), skipFailedRequests: true,
+  keyGenerator: (req) => `${req.ip || ''}|${alamatKode(req)}`,
+  message: { error: 'Batas kode untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
+});
+const batasiKodeEmail = rateLimit({
+  ...BATAS_COBA, windowMs: SEHARI, limit: 20, store: simpanan('kode-email'), skipFailedRequests: true,
+  keyGenerator: alamatKode,
   message: { error: 'Batas kode untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
 });
 
@@ -889,7 +897,7 @@ router.patch('/password', authenticate, batasiGantiSandi, async (req, res) => {
 });
 
 // Send email verification code (OTP)
-router.post('/send-verification-code', batasiKode, batasiKodeAlamat, async (req, res) => {
+router.post('/send-verification-code', batasiKode, batasiKodeAlamat, batasiKodeEmail, async (req, res) => {
   try {
     const { email, type = 'registration' } = req.body;
     
@@ -910,7 +918,9 @@ router.post('/send-verification-code', batasiKode, batasiKodeAlamat, async (req,
     const result = await sendVerificationCode(alamat, type, null);
     
     if (!result.success) {
-      return res.status(400).json({ error: result.error || 'Gagal mengirim kode verifikasi' });
+      const jawaban = { error: result.error || 'Gagal mengirim kode verifikasi' };
+      if (result.email_disabled) jawaban.email_disabled = true;
+      return res.status(result.status || 400).json(jawaban);
     }
     
     res.json({
