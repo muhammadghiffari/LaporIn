@@ -7,7 +7,7 @@
 ~~Pemeriksaan penuh terakhir di commit `fix: findings of the final review`, 24 Desember 2026.~~
 ~~Pemeriksaan penuh terakhir sesudah perbaikan audit bagian server dan web.~~
 ~~Pemeriksaan penuh terakhir sesudah semua perbaikan audit, 24 Desember 2026.~~
-Pemeriksaan penuh terakhir sesudah tinjauan atas perbaikan audit ([AUDIT.md](AUDIT.md)), 25 Desember 2026. Perubahan aplikasi Android belum dikompilasi.
+Pemeriksaan penuh terakhir sesudah tinjauan atas perbaikan audit, 25 Desember 2026. Perubahan aplikasi Android belum dikompilasi.
 
 | Tugas | Status | Perintah bukti | Hasil |
 | --- | --- | --- | --- |
