@@ -116,7 +116,8 @@ router.get('/', authenticate, async (req, res) => {
       if (!daftarStatus.length || daftarStatus.some((nilai) => !STATUS_LAPORAN.has(nilai))) {
         return res.status(400).json({ error: 'Parameter status tidak sah.' });
       }
-      kondisiWhere.status = Array.isArray(status) ? { in: daftarStatus } : status;
+      if (daftarStatus.includes('resolved') && !daftarStatus.includes('completed')) daftarStatus.push('completed');
+      kondisiWhere.status = daftarStatus.length > 1 ? { in: daftarStatus } : daftarStatus[0];
     }
     if (escalated === '1' || escalated === 'true') {
       kondisiWhere.escalatedAt = { not: null };
