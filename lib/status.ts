@@ -92,9 +92,20 @@ export function isEscalated(report: { escalated_at?: string | null; escalatedAt?
 
 /**
  * Get all valid status values for filters/dropdowns.
+ * Note: 'completed' is normalized to 'resolved' for display/filter purposes.
+ * The raw value 'completed' is preserved in storage and ledger.
  */
 export function getAllStatuses(): ReportStatus[] {
   return ['pending', 'in_progress', 'awaiting_verification', 'resolved', 'rejected', 'cancelled'];
+}
+
+/**
+ * Normalize status for local filtering/display.
+ * Maps 'completed' to 'resolved' so that "Selesai" filter includes both.
+ */
+export function normalizeStatus(status: string): ReportStatus {
+  if (status === 'completed') return 'resolved';
+  return status as ReportStatus;
 }
 
 /**

@@ -7,7 +7,7 @@ import type { Area, Pin, Balon, Fokus, Kotak } from '@/components/PetaOsm';
 import useAuthStore from '@/store/authStore';
 import api from '@/lib/api';
 import { MapPin, AlertCircle, CheckCircle2, Clock, XCircle, Settings, Save, FileText, Filter, Layers, BarChart3 } from 'lucide-react';
-import { colorStatus } from '@/lib/status';
+import { colorStatus, labelStatus } from '@/lib/status';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from '@/components/Toast';
 import { Box, Paper, Select, MenuItem, FormControl, InputLabel, Chip, IconButton, Collapse } from '@mui/material';
@@ -269,6 +269,7 @@ export default function PetaLaporanPage() {
       total: filtered.length,
       pending: filtered.filter(r => r.status === 'pending').length,
       inProgress: filtered.filter(r => r.status === 'in_progress').length,
+      awaitingVerification: filtered.filter(r => r.status === 'awaiting_verification').length,
       resolved: filtered.filter(r => r.status === 'resolved' || r.status === 'completed').length,
       cancelled: filtered.filter(r => r.status === 'cancelled').length,
       locationMismatch: filtered.filter(r => r.locationMismatch).length,
@@ -370,8 +371,7 @@ export default function PetaLaporanPage() {
 
   const warnaPenanda = (report: Report) => {
     if (report.locationMismatch) return '#EF4444';
-    // Use centralized status colors, but keep in_progress as purple to distinguish from RW area (blue)
-    if (report.status === 'in_progress') return '#8B5CF6';
+    // Use centralized status colors for consistency with legend
     return colorStatus(report.status).text;
   };
 
@@ -454,12 +454,13 @@ export default function PetaLaporanPage() {
       return rtRwValue.endsWith(`/${normalizedLabel}`);
     });
     if (!reportsInBoundary.length) {
-      return { total: 0, pending: 0, inProgress: 0, resolved: 0 };
+      return { total: 0, pending: 0, inProgress: 0, awaitingVerification: 0, resolved: 0 };
     }
     return {
       total: reportsInBoundary.length,
       pending: reportsInBoundary.filter(r => r.status === 'pending').length,
       inProgress: reportsInBoundary.filter(r => r.status === 'in_progress').length,
+      awaitingVerification: reportsInBoundary.filter(r => r.status === 'awaiting_verification').length,
       resolved: reportsInBoundary.filter(r => ['resolved', 'completed'].includes(r.status)).length
     };
   }, [selectedBoundaryInfo, reports]);
@@ -584,6 +585,10 @@ export default function PetaLaporanPage() {
                     <span>Diproses</span>
                     <span className="font-semibold">{selectedBoundaryStats.inProgress}</span>
                   </div>
+                  <div className="flex justify-between text-purple-600">
+                    <span>Menunggu Verifikasi</span>
+                    <span className="font-semibold">{selectedBoundaryStats.awaitingVerification}</span>
+                  </div>
                   <div className="flex justify-between text-emerald-600">
                     <span>Selesai</span>
                     <span className="font-semibold">{selectedBoundaryStats.resolved}</span>
@@ -609,7 +614,7 @@ export default function PetaLaporanPage() {
                 <span className="break-words">{selectedReport.location}</span>
               </div>
               <div className="grid grid-cols-2 gap-2 mb-3 text-xs">
-                <div>Status: <span className="font-medium">{selectedReport.status}</span></div>
+                <div>Status: <span className="font-medium">{labelStatus(selectedReport.status)}</span></div>
                 <div>Urgensi: <span className="font-medium">{selectedReport.urgency}</span></div>
               </div>
               <button
@@ -984,7 +989,7 @@ export default function PetaLaporanPage() {
           </Box>
 
           <Collapse in={showStats}>
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.5 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.5 }}>
               <Box sx={{ textAlign: 'center', p: 1.5, bgcolor: '#F9FAFB', borderRadius: 2 }}>
                 <Box sx={{ fontSize: '1.5rem', fontWeight: 700, color: '#111827' }}>
                   {stats.total}
@@ -1002,6 +1007,12 @@ export default function PetaLaporanPage() {
                   {stats.inProgress}
                 </Box>
                 <Box sx={{ fontSize: '0.75rem', color: '#1E40AF', mt: 0.5 }}>Diproses</Box>
+              </Box>
+              <Box sx={{ textAlign: 'center', p: 1.5, bgcolor: '#F3E8FF', borderRadius: 2 }}>
+                <Box sx={{ fontSize: '1.5rem', fontWeight: 700, color: '#7C3AED' }}>
+                  {stats.awaitingVerification}
+                </Box>
+                <Box sx={{ fontSize: '0.75rem', color: '#7C3AED', mt: 0.5 }}>Menunggu Verifikasi</Box>
               </Box>
               <Box sx={{ textAlign: 'center', p: 1.5, bgcolor: '#D1FAE5', borderRadius: 2 }}>
                 <Box sx={{ fontSize: '1.5rem', fontWeight: 700, color: '#065F46' }}>
@@ -1063,12 +1074,13 @@ export default function PetaLaporanPage() {
                     width: 16,
                     height: 16,
                     borderRadius: '50%',
-                    bgcolor: '#F59E0B',
+                    bgcolor: '#FEF3C7',
                     border: '2px solid white',
+                    boxShadow: '0 0 0 2px #F59E0B',
                   }}
                 />
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
-                  <Box sx={{ fontWeight: 600 }}>🟡 Pending</Box>
+                  <Box sx={{ fontWeight: 600, color: '#92400E' }}>Pending</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Laporan menunggu diproses</Box>
                 </Box>
               </Box>
@@ -1078,12 +1090,13 @@ export default function PetaLaporanPage() {
                     width: 16,
                     height: 16,
                     borderRadius: '50%',
-                    bgcolor: '#3B82F6',
+                    bgcolor: '#DBEAFE',
                     border: '2px solid white',
+                    boxShadow: '0 0 0 2px #3B82F6',
                   }}
                 />
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
-                  <Box sx={{ fontWeight: 600 }}>🔵 In Progress</Box>
+                  <Box sx={{ fontWeight: 600, color: '#1E40AF' }}>Diproses</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Sedang ditangani</Box>
                 </Box>
               </Box>
@@ -1093,12 +1106,13 @@ export default function PetaLaporanPage() {
                     width: 16,
                     height: 16,
                     borderRadius: '50%',
-                    bgcolor: '#A855F7',
+                    bgcolor: '#F3E8FF',
                     border: '2px solid white',
+                    boxShadow: '0 0 0 2px #A855F7',
                   }}
                 />
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
-                  <Box sx={{ fontWeight: 600 }}>🟣 Menunggu Verifikasi</Box>
+                  <Box sx={{ fontWeight: 600, color: '#7C3AED' }}>Menunggu Verifikasi</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Menunggu verifikasi selesai</Box>
                 </Box>
               </Box>
@@ -1113,7 +1127,7 @@ export default function PetaLaporanPage() {
                   }}
                 />
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
-                  <Box sx={{ fontWeight: 600 }}>🔵 Zona RW</Box>
+                  <Box sx={{ fontWeight: 600 }}>Zona RW</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Area resmi Admin RW</Box>
                 </Box>
               </Box>
@@ -1128,7 +1142,7 @@ export default function PetaLaporanPage() {
                   }}
                 />
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
-                  <Box sx={{ fontWeight: 600 }}>🟤 Zona RT</Box>
+                  <Box sx={{ fontWeight: 600 }}>Zona RT</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Area resmi Ketua/Sekretaris RT</Box>
                 </Box>
               </Box>
@@ -1138,12 +1152,13 @@ export default function PetaLaporanPage() {
                     width: 16,
                     height: 16,
                     borderRadius: '50%',
-                    bgcolor: '#10B981',
+                    bgcolor: '#D1FAE5',
                     border: '2px solid white',
+                    boxShadow: '0 0 0 2px #10B981',
                   }}
                 />
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
-                  <Box sx={{ fontWeight: 600 }}>🟢 Resolved</Box>
+                  <Box sx={{ fontWeight: 600, color: '#065F46' }}>Selesai</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Sudah selesai</Box>
                 </Box>
               </Box>
@@ -1153,12 +1168,13 @@ export default function PetaLaporanPage() {
                     width: 16,
                     height: 16,
                     borderRadius: '50%',
-                    bgcolor: '#6B7280',
+                    bgcolor: '#F3F4F6',
                     border: '2px solid white',
+                    boxShadow: '0 0 0 2px #6B7280',
                   }}
                 />
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
-                  <Box sx={{ fontWeight: 600 }}>⚫ Cancelled</Box>
+                  <Box sx={{ fontWeight: 600, color: '#374151' }}>Dibatalkan</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Dibatalkan</Box>
                 </Box>
               </Box>
@@ -1168,12 +1184,13 @@ export default function PetaLaporanPage() {
                     width: 16,
                     height: 16,
                     borderRadius: '50%',
-                    bgcolor: '#EF4444',
+                    bgcolor: '#FEE2E2',
                     border: '2px solid white',
+                    boxShadow: '0 0 0 2px #EF4444',
                   }}
                 />
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
-                  <Box sx={{ fontWeight: 600 }}>🔴 Lokasi Mismatch</Box>
+                  <Box sx={{ fontWeight: 600, color: '#991B1B' }}>Lokasi Mismatch</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Di luar boundary RT/RW</Box>
                 </Box>
               </Box>

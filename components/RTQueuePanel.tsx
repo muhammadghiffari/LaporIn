@@ -11,7 +11,7 @@ import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar } from '@mui/x-d
 import { Box, Button, Chip, Paper, Tooltip } from '@mui/material';
 import { FileDownload } from '@mui/icons-material';
 import { exportToExcel, formatReportsForExcel } from '@/lib/exportToExcel';
-import { labelStatus, colorStatus, getActiveStatuses, getEscalatedFilterParam, isEscalated, ESCALATION_LABEL } from '@/lib/status';
+import { labelStatus, colorStatus, getActiveStatuses, getEscalatedFilterParam, isEscalated, ESCALATION_LABEL, normalizeStatus, getAllStatuses } from '@/lib/status';
 
 interface Report {
   id: number;
@@ -26,6 +26,8 @@ interface Report {
   rt_rw?: string;
   escalated?: boolean;
   escalated_at?: string | null;
+  // Normalized status for filtering (completed -> resolved)
+  statusFilter?: string;
 }
 
 export default function RTQueuePanel() {
@@ -65,7 +67,10 @@ export default function RTQueuePanel() {
         return dateB - dateA;
       });
       
-      setReports(list);
+      // Add normalized status for filtering (completed -> resolved) so "Selesai" filter matches both
+      const listWithFilter = list.map(r => ({ ...r, statusFilter: normalizeStatus(r.status) }));
+
+      setReports(listWithFilter);
     } catch (e: any) {
       console.error('[RTQueuePanel] Error fetching reports:', e);
       setReports([]);
@@ -157,15 +162,16 @@ export default function RTQueuePanel() {
       },
     },
     {
-      field: 'status',
+      field: 'statusFilter',
       headerName: 'Status',
       width: 140,
       type: 'singleSelect',
-      valueOptions: ['pending', 'in_progress', 'awaiting_verification', 'resolved', 'rejected', 'cancelled'],
+      valueOptions: getAllStatuses().map(s => ({ value: normalizeStatus(s), label: labelStatus(s) })),
       filterable: true,
       renderCell: (params) => {
-        const label = labelStatus(params.value);
-        const { bg, text } = colorStatus(params.value);
+        if (!params.row.status) return null;
+        const label = labelStatus(params.row.status);
+        const { bg, text } = colorStatus(params.row.status);
         return (
           <Chip
             label={label}

@@ -89,10 +89,9 @@ export default function RealtimeFeed() {
   };
 
   // Get status color - using lib/status.ts
-  const getStatusColor = (status: string) => {
+  const getStatusStyle = (status: string) => {
     const { bg, text } = colorStatus(status);
-    // Convert hex to tailwind-like classes for inline styles
-    return `bg-[${bg}] text-[${text}]`;
+    return { backgroundColor: bg, color: text };
   };
 
   // Get urgency color
@@ -105,9 +104,12 @@ export default function RealtimeFeed() {
     }
   };
 
-  const unreadReports = reports.filter(
-    (r) => (r.status === 'pending' || r.status === 'in_progress' || r.status === 'awaiting_verification') && !readIds.includes(r.id)
-  );
+  // Single unread predicate for both counter and row
+  const isUnreadReport = (report: Report) => {
+    return (report.status === 'pending' || report.status === 'in_progress' || report.status === 'awaiting_verification') && !readIds.includes(report.id);
+  };
+
+  const unreadReports = reports.filter(isUnreadReport);
   const badgeCount = unreadReports.length;
 
   if (!canSeeNotifications) return null;
@@ -213,8 +215,7 @@ export default function RealtimeFeed() {
                 <div className="text-center py-8 sm:py-12 text-gray-500 text-xs sm:text-sm">Belum ada notifikasi terbaru</div>
               ) : (
                 filteredReports.map((report) => {
-                  const isUnread =
-                    (report.status === 'pending' || report.status === 'in_progress') && !readIds.includes(report.id);
+                  const isUnread = isUnreadReport(report);
                   const initials = (report.user_name || 'Warga')
                     .split(' ')
                     .map((part) => part[0])
@@ -266,7 +267,7 @@ export default function RealtimeFeed() {
                                     : '🟢 Rendah'}
                                 </span>
                               )}
-                              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs ${getStatusColor(report.status)} whitespace-nowrap`}>
+                              <span style={getStatusStyle(report.status)} className="px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs whitespace-nowrap">
                                 {labelStatus(report.status)}
                               </span>
                             </div>

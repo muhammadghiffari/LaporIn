@@ -26,7 +26,7 @@ import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar, GridRenderCellP
 import Link from 'next/link';
 import { CheckCircle2 } from 'lucide-react';
 import { exportToExcel, formatReportsForExcel } from '@/lib/exportToExcel';
-import { labelStatus, colorStatus, getAllStatuses } from '@/lib/status';
+import { labelStatus, colorStatus, getAllStatuses, normalizeStatus } from '@/lib/status';
 
 interface Laporan {
   id: number;
@@ -39,6 +39,8 @@ interface Laporan {
   created_at: string;
   user_name?: string;
   user_email?: string;
+  // Normalized status for filtering (completed -> resolved)
+  statusFilter?: string;
 }
 
 const URGENCY_COLORS: Record<string, { bg: string; text: string; label: string }> = {
@@ -119,7 +121,9 @@ export default function LaporanPage() {
         params.append('search', search);
       }
       
-      setLaporan(await semuaLaporan<Laporan>(params)); // DataGrid membagi halamannya sendiri
+      const data = await semuaLaporan<Laporan>(params);
+      // Add normalized status for filtering (completed -> resolved) so "Selesai" filter matches both
+      setLaporan(data.map(r => ({ ...r, statusFilter: normalizeStatus(r.status) }))); // DataGrid membagi halamannya sendiri
     } catch (error) {
       console.error('Error fetching laporan:', error);
     } finally {
@@ -283,16 +287,16 @@ export default function LaporanPage() {
                 },
               },
               {
-                field: 'status',
+                field: 'statusFilter',
                 headerName: 'Status',
                 width: 140,
                 type: 'singleSelect',
-                valueOptions: getAllStatuses(),
+                valueOptions: getAllStatuses().map(s => ({ value: normalizeStatus(s), label: labelStatus(s) })),
                 filterable: true,
                 renderCell: (params: GridRenderCellParams<Laporan>) => {
-                  if (!params.value) return null;
-                  const label = labelStatus(params.value as string);
-                  const { bg, text } = colorStatus(params.value as string);
+                  if (!params.row.status) return null;
+                  const label = labelStatus(params.row.status);
+                  const { bg, text } = colorStatus(params.row.status);
                   return (
                     <Chip
                       label={label}
