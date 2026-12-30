@@ -324,13 +324,13 @@ describe('status akhir dan klien lama', () => {
 });
 
 describe('foto bukti dan kebocoran', () => {
-  async function laporanSelesaiDenganFoto() {
+  async function laporanSelesaiDenganFoto(data = {}) {
     const warga = await buatUser({ rtRw: RT1 });
     const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
     const pengurus = await buatUser({ role: 'pengurus', rtRw: RT1 });
     const adminRw = await buatUser({ role: 'admin_rw', rtRw: 'RT003/RW003' });
     const admin = await buatUser({ role: 'admin' });
-    const laporan = await lapor(warga);
+    const laporan = await lapor(warga, data);
     await aksi(ketua, laporan.id, 'escalate', { notes: 'Ke RW' });
     await aksi(ketua, laporan.id, 'accept');
     const kerja = await api(pengurus).patch(`/reports/${laporan.id}/status`, {
@@ -340,7 +340,7 @@ describe('foto bukti dan kebocoran', () => {
     const selesai = await aksi(ketua, laporan.id, 'verify_done');
     expect(selesai.laporan.status).toBe('resolved');
     const stored = await prisma.report.findUnique({ where: { id: laporan.id }, select: { completionPhoto: true } });
-    return { warga, ketua, pengurus, adminRw, admin, laporan, stored: stored.completionPhoto };
+    return { warga, ketua, adminRw, admin, laporan, stored: stored.completionPhoto, kerja };
   }
 
   test.each(['accept', 'cancel'])('mutasi %s tidak membaca kolom completionPhoto', async (action) => {
@@ -379,7 +379,7 @@ describe('foto bukti dan kebocoran', () => {
   });
 
   test('foto tidak bocor di daftar, peta, feed, detail, statistik, dan mutasi', async () => {
-    const { warga, ketua, pengurus, admin, laporan, stored } = await laporanSelesaiDenganFoto();
+    const { warga, ketua, admin, laporan, stored, kerja } = await laporanSelesaiDenganFoto();
     expect(stored).toMatch(/^data:image\/png;base64,/);
 
     const permukaan = [
@@ -408,10 +408,11 @@ describe('foto bukti dan kebocoran', () => {
     });
     expect(detail.body.history.map((r) => r.action)).toEqual([null, 'escalate', 'accept', 'work_done', 'verify_done']);
     expect(detail.body.history.find((r) => r.action === 'work_done').notes).toBeNull();
-    const mutasi = await api(pengurus).patch(`/reports/${laporan.id}/status`, { action: 'work_done', photo: FOTO, revision: detail.body.revision });
-    expect(mutasi.status).toBe(400);
-    expect(JSON.stringify(mutasi.body)).not.toContain(stored);
-    expect(JSON.stringify(mutasi.body)).not.toContain('completionPhoto');
+    expect(kerja.body.status).toBe('awaiting_verification');
+    const mutasi = JSON.stringify(kerja.body);
+    expect(mutasi).not.toContain(FOTO.split(',')[1]);
+    expect(mutasi).not.toContain(stored.split(',')[1]);
+    expect(mutasi).not.toMatch(/"completionPhoto"|"completion_photo"|"photoHash"|"photo_hash"/);
   });
 
   test('endpoint foto bukti memeriksa hak lihat dan 404 bila belum ada', async () => {
@@ -427,6 +428,19 @@ describe('foto bukti dan kebocoran', () => {
     expect((await api(warga).get(`/reports/${belum.id}/completion-photo`)).status).toBe(404);
     expect((await api(warga).get(`/reports/${belum.id}`)).body.has_completion_photo).toBe(false);
     expect(adminRw.rtRw).toBe('RT003/RW003');
+  });
+
+  test('bukti laporan rahasia tidak dapat dilihat tetangga atau disimpan cache HTTP', async () => {
+    const { warga, laporan, stored } = await laporanSelesaiDenganFoto({ isSensitive: true });
+    const tetangga = await buatUser({ rtRw: RT1 });
+    const url = `/reports/${laporan.id}/completion-photo`;
+    const pemilik = await api(warga).get(url);
+    expect(pemilik.status).toBe(200);
+    expect(pemilik.body.photo).toBe(stored);
+    expect(pemilik.headers['cache-control']).toMatch(/\bno-store\b/);
+    const ditolak = await api(tetangga).get(url);
+    expect(ditolak.status).toBe(403);
+    expect(ditolak.body).not.toHaveProperty('photo');
   });
 
   test('foto bukti mengembalikan foto dan revisi yang sama atau menolak revisi lama', async () => {
