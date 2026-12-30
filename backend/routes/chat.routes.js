@@ -75,6 +75,14 @@ const untukLog = (messages) => (Array.isArray(messages) ? messages : []).slice(-
 
 const MODEL_MATI = 'Maaf, asisten sedang tidak bisa menjawab. Anda tetap bisa mengirim laporan lewat formulir di halaman Dashboard.';
 
+function formulirRahasia({ title, description, location } = {}) {
+  return {
+    reply: 'Untuk menjaga kerahasiaan, isi laporan lewat formulir dan pastikan opsi "Rahasia" tercentang. Tambahkan foto di formulir bila diperlukan.',
+    keFormulir: true,
+    drafFormulir: { title, description, location, isSensitive: true },
+  };
+}
+
 /** Batas yang sama dengan formulir. true: permintaan ini sudah dijawab 429. */
 async function lewatBatasLaporan(req, res) {
   for (const batas of batasiLaporan) {
@@ -206,6 +214,28 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
     }
     const adaRahasia = Boolean(draftTertunda?.reportData?.isSensitive) || pesanRahasia;
 
+    if (draftTertunda && klasifikasi === 'batal') {
+      await hapusDraft(idUser);
+      const balasan = 'Baik, draf laporan sebelumnya sudah dibatalkan. Jika ingin membuat draf baru, sebutkan masalah dan lokasinya.';
+      const waktuRespon = Date.now() - waktuMulai;
+      try {
+        await prisma.chatbotConversation.create({
+          data: {
+            userId: idUser,
+            userRole: roleUser,
+            messages: adaRahasia ? [] : untukLog(messages),
+            detectedIntent: 'CANCEL_DRAFT',
+            aiModelUsed: 'rule-based',
+            responseTimeMs: waktuRespon
+          }
+        });
+      } catch (errorLog) {
+        console.error('⚠️ Failed to log conversation:', errorLog.message);
+      }
+      return res.json({ reply: balasan });
+    }
+    if (adaRahasia) return res.json(formulirRahasia(draftTertunda?.reportData));
+
     // Auto-extract lokasi dari GPS jika tersedia
     let gpsLocation = null;
     if (latitude && longitude) {
@@ -242,20 +272,20 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
     const lastUserMsg = pesanUserTerakhir; // Alias untuk konsistensi
     const pesanKecil = pesanUserTerakhir.toLowerCase();
     const pesanTeredit = untukModel(pesanUserTerakhir);
-    const hasImageInMessage = messages[messages.length - 1]?.imageUrl || messages[messages.length - 1]?.image_url;
+    const hasImageInMessage = pesanAkhir?.role === 'user' && (pesanAkhir.imageUrl || pesanAkhir.image_url);
 
     // PENTING: Cek apakah ada draft yang menunggu foto (pendingPhoto)
     const draftPendingPhoto = draftTertunda && draftTertunda.reportData?.pendingPhoto;
 
     // Jika ada draft yang menunggu foto DAN user kirim foto, gabungkan foto dengan draft
     if (draftPendingPhoto && hasImageInMessage) {
-      const imageUrl = messages[messages.length - 1]?.imageUrl || messages[messages.length - 1]?.image_url;
       const reportDataDenganFoto = {
         ...draftTertunda.reportData,
-        imageUrl: imageUrl,
+        imageUrl: hasImageInMessage,
         pendingPhoto: false // Hapus flag pendingPhoto
       };
-      await simpanDraft(idUser, reportDataDenganFoto);
+      const tersimpan = await simpanDraft(idUser, reportDataDenganFoto);
+      if (tersimpan.isSensitive) return res.json(formulirRahasia(tersimpan));
       const waktuRespon = Date.now() - waktuMulai;
       try {
         await prisma.chatbotConversation.create({
@@ -277,7 +307,7 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
           `📍 **Lokasi:** ${reportDataDenganFoto.location}\n` +
           `📷 **Foto:** Terlampir\n\n` +
           `Silakan review draft di atas. Jika sudah sesuai, klik tombol **"Kirim Laporan"** di bawah untuk mengirim. Terima kasih! 🙏`,
-        reportData: reportDataDenganFoto,
+        reportData: tersimpan,
         previewMode: true,
         awaitingConfirmation: true,
       });
@@ -324,34 +354,15 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
       } catch (err) {
         const alasan = alasanDitolak(err);
         if (!alasan) console.error('❌ Error creating report after confirmation:', err.code ?? err.name);
-        await simpanDraft(idUser, reportDataToCreate); // belum terkirim, jadi drafnya kembali
+        const tersimpan = await simpanDraft(idUser, reportDataToCreate); // belum terkirim, jadi drafnya kembali
+        if (tersimpan.isSensitive) return res.json(formulirRahasia(tersimpan));
         return res.json({
           reply: alasan ?? 'Maaf, ada kendala saat mengirimkan laporan. Silakan coba lagi atau sebutkan jika ada perubahan pada drafnya.',
-          reportData: reportDataToCreate,
+          reportData: tersimpan,
           previewMode: true,
           awaitingConfirmation: true,
         });
       }
-    }
-    if (draftTertunda && klasifikasi === 'batal') {
-      await hapusDraft(idUser);
-      const balasan = 'Baik, draf laporan sebelumnya sudah dibatalkan. Jika ingin membuat draf baru, sebutkan masalah dan lokasinya.';
-      const waktuRespon = Date.now() - waktuMulai;
-      try {
-        await prisma.chatbotConversation.create({
-          data: {
-            userId: idUser,
-            userRole: roleUser,
-            messages: untukLog(messages),
-            detectedIntent: 'CANCEL_DRAFT',
-            aiModelUsed: 'rule-based',
-            responseTimeMs: waktuRespon
-          }
-        });
-      } catch (errorLog) {
-        console.error('⚠️ Failed to log conversation:', errorLog.message);
-      }
-      return res.json({ reply: balasan });
     }
     if (draftTertunda && klasifikasi === 'tahan-tolak') {
       return res.json({
@@ -369,13 +380,6 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
         awaitingConfirmation: true,
       });
     }
-    if (adaRahasia) {
-      return res.json({
-        reply: 'Untuk menjaga kerahasiaan, cerita ini tidak saya teruskan ke layanan AI. Silakan buat atau lengkapi laporan lewat formulir laporan, centang opsi "Rahasia", lalu kirim dari formulir.',
-        ...(draftTertunda?.reportData ? { reportData: draftTertunda.reportData, previewMode: true, awaitingConfirmation: true } : {}),
-      });
-    }
-
     if (!draftTertunda && (klasifikasi === 'ambigu' || (klasifikasi === 'setuju' && /\b(kirim(?:kan)?|send)\b/i.test(balasanWarga)))) {
       return res.json({ reply: 'Belum ada draf untuk dikirim. Jelaskan masalah dan lokasinya, lalu tinjau draf sebelum mengirim.' });
     }
@@ -1212,6 +1216,10 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             const fullText = `${lastUserMsg} ${reportData.description || ''} ${reportData.title || ''}`;
             reportData.isSensitive = detectSensitiveReport(fullText);
           }
+          if (reportData.isSensitive) {
+            const tersimpan = await simpanDraft(idUser, reportData);
+            return res.json(formulirRahasia(tersimpan));
+          }
           const categories = ['infrastruktur', 'sosial', 'administrasi', 'bantuan'];
           const urgencies = ['low', 'medium', 'high'];
          
@@ -1939,7 +1947,8 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   reportData.imageUrl = messageWithImage.imageUrl || messageWithImage.image_url;
                 }
                
-                await simpanDraft(idUser, reportData);
+                reportData = await simpanDraft(idUser, reportData);
+                if (reportData.isSensitive) return res.json(formulirRahasia(reportData));
                 // Catat percakapan untuk training data
                 const waktuResponDraft = Date.now() - waktuMulai;
                 try {
@@ -1958,18 +1967,10 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 }
                 // Response singkat untuk draft - SELALU sertakan reportData untuk CTA button
                
-                // Verifikasi draft tersimpan
-                const draftVerifikasi = await ambilDraft(idUser);
-               
-                // Tambahkan info sensitif jika laporan terdeteksi sebagai sensitif
                 let replyMessage = `Baik ${userTerformat.name}! 😊 Saya sudah membuatkan draft laporan untuk Anda:\n\n` +
                   `📝 **${reportData.title || 'Laporan Masalah'}**\n` +
                   `📍 **Lokasi:** ${reportData.location || 'Lokasi'}\n` +
                   `${reportData.imageUrl ? `📷 **Foto:** Terlampir\n` : ''}`;
-                
-                if (reportData.isSensitive) {
-                  replyMessage += `\n🔒 **Laporan ini ditandai sebagai SENSITIF/RAHASIA.** Hanya admin RT/RW yang dapat melihat laporan ini.\n`;
-                }
                 
                 replyMessage += `\nSilakan review draft di atas. Jika sudah sesuai, klik tombol **"Kirim Laporan"** di bawah untuk mengirim. Terima kasih! 🙏`;
                 
@@ -2007,7 +2008,8 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                 }
                
                 // Simpan draft
-                await simpanDraft(idUser, reportData);
+                reportData = await simpanDraft(idUser, reportData);
+                if (reportData.isSensitive) return res.json(formulirRahasia(reportData));
                
                 // Catat percakapan
                 const waktuResponDraft = Date.now() - waktuMulai;
@@ -2032,10 +2034,6 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
                   `📍 **Lokasi:** ${reportData.location}\n` +
                   `${reportData.imageUrl ? `📷 **Foto:** Terlampir\n` : ''}`;
                 
-                if (reportData.isSensitive) {
-                  replyMessage += `\n🔒 **Laporan ini ditandai sebagai SENSITIF/RAHASIA.** Hanya admin RT/RW yang dapat melihat laporan ini.\n`;
-                }
-                
                 replyMessage += `\nSilakan review draft di atas. Jika sudah sesuai, klik tombol **"Kirim Laporan"** di bawah untuk mengirim. Terima kasih! 🙏`;
                 
                 return res.json({
@@ -2051,7 +2049,8 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             } catch (aiError) {
               const alasan = alasanDitolak(aiError);
               if (alasan) {
-                await simpanDraft(idUser, reportData);
+                reportData = await simpanDraft(idUser, reportData);
+                if (reportData.isSensitive) return res.json(formulirRahasia(reportData));
                 return res.json({ reply: alasan, reportData, previewMode: true, awaitingConfirmation: true });
               }
               // Fallback jika AI error - lanjut ke AI general chat atau manual fallback
@@ -2149,6 +2148,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
      
       // Cek apakah ada draft yang sudah dibuat sebelumnya
       const draftAI = await ambilDraft(idUser);
+      if (draftAI?.reportData?.isSensitive) return res.json(formulirRahasia(draftAI.reportData));
       const responseData = { reply: balasanAI };
      
       // SELALU sertakan reportData jika ada draft
@@ -2211,6 +2211,7 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}
          
           // Cek apakah ada draft yang sudah dibuat sebelumnya
           const draftRetry = await ambilDraft(idUser);
+          if (draftRetry?.reportData?.isSensitive) return res.json(formulirRahasia(draftRetry.reportData));
           const responseData = { reply: balasanRetry };
          
           // SELALU sertakan reportData jika ada draft
@@ -2246,6 +2247,7 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}
    
     // Cek apakah ada draft yang sudah dibuat sebelumnya
     const draftFallback = await ambilDraft(idUser);
+    if (draftFallback?.reportData?.isSensitive) return res.json(formulirRahasia(draftFallback.reportData));
     const responseData = { reply: MODEL_MATI, modelMati: true };
    
     // SELALU sertakan reportData jika ada draft

@@ -18,6 +18,7 @@ async function simpanDraft(userId, reportData, umur = UMUR_DRAF) {
     : reportData;
   const isi = { data, expiresAt: new Date(Date.now() + umur) };
   await prisma.chatDraft.upsert({ where: { userId }, create: { userId, ...isi }, update: isi });
+  return data;
 }
 
 /** true hanya untuk pemanggil yang benar-benar menghapusnya, jadi draf tidak terkirim dua kali. */

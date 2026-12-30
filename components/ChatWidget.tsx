@@ -8,7 +8,9 @@ import ReactMarkdown from 'react-markdown';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
 
-type Msg = { role: 'user' | 'assistant'; content: string; reportData?: any; awaitingConfirmation?: boolean; imageUrl?: string; keFormulir?: boolean; timestamp?: string };
+type DrafFormulir = { title?: string; description?: string; location?: string; isSensitive: true };
+
+type Msg = { role: 'user' | 'assistant'; content: string; reportData?: any; awaitingConfirmation?: boolean; imageUrl?: string; keFormulir?: boolean; drafFormulir?: DrafFormulir; timestamp?: string };
 
 const createMessage = (msg: Omit<Msg, 'timestamp'> & { timestamp?: string }): Msg => ({
   ...msg,
@@ -209,16 +211,20 @@ export default function ChatWidget() {
       const assistantMsg = createMessage({ 
         role: 'assistant' as const, 
         content: data.reply,
-        keFormulir: data.modelMati,
+        keFormulir: data.keFormulir === true || data.modelMati === true,
+        drafFormulir: data.drafFormulir,
         reportData: data.reportData,
         awaitingConfirmation: data.awaitingConfirmation || data.previewMode
       });
       setMessages([...next, assistantMsg]);
       
-      // SELALU set pendingDraft jika ada reportData (untuk CTA button)
-      // User HARUS konfirmasi via button sebelum laporan dikirim
-      
-      // PRIORITAS: Jika report sudah dibuat (auto-send) tanpa awaitingConfirmation, clear draft dan show success
+      if (data.keFormulir === true) {
+        setPendingDraft(null);
+        setIsEditingDraft(false);
+        setEditedDraft(null);
+        return;
+      }
+
       if (data.reportCreated && data.reportId && !data.awaitingConfirmation && !data.previewMode) {
         setPendingDraft(null);
         success('Laporan berhasil dibuat via chatbot!');
@@ -276,7 +282,7 @@ export default function ChatWidget() {
   };
 
   const handleConfirmDraft = async () => {
-    if (!pendingDraft || loading) return;
+    if (!pendingDraft || pendingDraft.isSensitive || loading) return;
     setLoading(true);
     try {
       // Kirim langsung ke endpoint reports dengan data draft
@@ -508,7 +514,12 @@ export default function ChatWidget() {
                         {m.keFormulir && (
                           <a
                             href="/dashboard#formulir"
-                            onClick={() => setOpen(false)}
+                            onClick={() => {
+                              if (m.drafFormulir) {
+                                window.dispatchEvent(new CustomEvent('chat-report-data', { detail: m.drafFormulir }));
+                              }
+                              setOpen(false);
+                            }}
                             className="inline-block mt-2 px-3 py-2 rounded-lg bg-blue-700 text-white font-semibold hover:bg-blue-800"
                           >
                             Buka formulir
