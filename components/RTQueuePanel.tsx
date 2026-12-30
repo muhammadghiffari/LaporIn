@@ -9,7 +9,7 @@ import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
 import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar } from '@mui/x-data-grid';
 import { Box, Button, Chip, Paper, Tooltip } from '@mui/material';
-import { FileDownload } from '@mui/icons-material';
+import { FileDownload, OpenInNew } from '@mui/icons-material';
 import { exportToExcel, formatReportsForExcel } from '@/lib/exportToExcel';
 import { labelStatus, colorStatus, getActiveStatuses, getEscalatedFilterParam, isEscalated, ESCALATION_LABEL, normalizeStatus, getAllStatuses } from '@/lib/status';
 
@@ -232,7 +232,7 @@ export default function RTQueuePanel() {
       getActions: (params) => [
         <GridActionsCellItem
           key="view"
-          icon={<Tooltip title="Buka Detail"><FileDownload sx={{ color: '#3B82F6' }} /></Tooltip>}
+          icon={<OpenInNew sx={{ color: '#3B82F6' }} />}
           label="Buka"
           onClick={() => window.location.href = `/reports/${params.row.id}`}
           showInMenu={false}

@@ -268,7 +268,8 @@ test('antrean membuka detail laporan dan aksi mengikuti peran', async ({ browser
     for (const aksi of ['Terima', 'Tolak', 'Teruskan ke RW', 'Sudah dikerjakan', 'Sudah beres', 'Belum beres']) {
       await expect(baris.getByRole('button', { name: aksi, exact: true })).toHaveCount(0);
     }
-    await baris.getByRole('button', { name: label, exact: true }).click();
+    // Tombol di sel aksi DataGrid MUI berperan menuitem.
+    await baris.getByRole('menuitem', { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${detail}$`));
     await expect(statusLaporan(page)).toHaveText(status);
   };
