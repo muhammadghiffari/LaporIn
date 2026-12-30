@@ -76,6 +76,9 @@ export default function ReportDetailPage() {
   const hasCheckedAuth = useAuthStore((s) => s.hasCheckedAuth);
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
+  const [batalkanTerbuka, setBatalkanTerbuka] = useState(false);
+  const [alasanBatal, setAlasanBatal] = useState('');
+  const [membatalkan, setMembatalkan] = useState(false);
   const { toasts, success, error, removeToast } = useToast();
 
   useEffect(() => {
@@ -438,20 +441,7 @@ export default function ReportDetailPage() {
               {/* Cancel Report Button (hanya untuk warga, hanya jika status pending) */}
               {user && user.id === report.user_id && report.status === 'pending' && (
                 <button
-                  onClick={async () => {
-                    const reason = prompt('Alasan pembatalan (opsional):');
-                    if (reason !== null) {
-                      try {
-                        await api.post(`/reports/${report.id}/cancel`, { reason: reason || undefined });
-                        success('Laporan dibatalkan.');
-                        setTimeout(() => {
-                        router.push('/dashboard');
-                        }, 1500);
-                      } catch (err) {
-                        error(pesanError(err, 'Gagal membatalkan laporan. Silakan coba lagi.'));
-                      }
-                    }
-                  }}
+                  onClick={() => setBatalkanTerbuka(true)}
                   className="px-6 py-3 bg-red-600 text-white rounded-xl hover:bg-red-700 transition-all font-medium shadow-md hover:shadow-lg flex items-center justify-center gap-2"
                 >
                   <XCircle className="h-5 w-5" />
@@ -466,6 +456,51 @@ export default function ReportDetailPage() {
                 <span>Kembali ke Daftar</span>
               </Link>
             </div>
+
+            {batalkanTerbuka && report.status === 'pending' && (
+              <div className="mt-4 p-4 border border-red-200 rounded-xl bg-red-50 space-y-3">
+                <label htmlFor="alasan-batal" className="block text-sm font-semibold text-red-900">Alasan pembatalan (opsional)</label>
+                <textarea
+                  id="alasan-batal"
+                  value={alasanBatal}
+                  onChange={(e) => setAlasanBatal(e.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  className="w-full px-4 py-3 border border-red-200 rounded-xl bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-400"
+                  placeholder="Tulis alasan singkat..."
+                />
+                <p className="text-xs text-red-700">{alasanBatal.length}/1000</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setBatalkanTerbuka(false); setAlasanBatal(''); }}
+                    className="px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-xl hover:bg-gray-50"
+                  >
+                    Kembali
+                  </button>
+                  <button
+                    type="button"
+                    disabled={membatalkan}
+                    onClick={async () => {
+                      setMembatalkan(true);
+                      try {
+                        await api.post(`/reports/${report.id}/cancel`, { reason: alasanBatal || undefined });
+                        success('Laporan dibatalkan.');
+                        setTimeout(() => {
+                          router.push('/dashboard');
+                        }, 1500);
+                      } catch (err) {
+                        setMembatalkan(false);
+                        error(pesanError(err, 'Gagal membatalkan laporan. Silakan coba lagi.'));
+                      }
+                    }}
+                    className="px-4 py-2 bg-red-600 text-white rounded-xl hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {membatalkan ? 'Membatalkan...' : 'Ya, Batalkan'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Cancellation Info */}
             {report.status === 'cancelled' && report.cancellation_reason && (
