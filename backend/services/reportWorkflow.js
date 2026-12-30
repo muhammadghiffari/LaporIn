@@ -39,6 +39,7 @@ const rwSama = (a, b) => {
   return !!rapiA && !!rapiB && rapiA.split('/')[1] === rapiB.split('/')[1];
 };
 const idAktor = (aktor) => aktor?.id ?? aktor?.userId;
+const tanpaFoto = ({ completionPhoto, ...laporan }) => laporan;
 
 /** Hak bertindak TIDAK memakai jalan pintas pemilik; hak lihat tetap di reportAccess.js. */
 function bolehBertindak(aktor, laporan) {
@@ -89,24 +90,20 @@ function titipkanKeJaringanUji(entry, historyId) {
 
 /**
  * Menjalankan satu aksi alur. `revision` = id riwayat terakhir yang dilihat klien (kecuali adaptor lama).
- * Foto diproses SEBELUM transaksi, sesudah pemeriksaan kasar peran.
+ * Foto diproses SEBELUM transaksi, sesudah pemeriksaan kasar (peran + aksi work_done) lulus.
  */
 async function jalankanAksi({ actorId, reportId, action, notes, photo, revision, tanpaRevisi = false }) {
   if (!AKSI_SAH.includes(action)) throw galat('Aksi tidak dikenal');
   const aturan = AKSI[action];
-  const catatan = periksaCatatan(notes, aturan.wajibCatatan);
-  if (action !== 'work_done' && photo != null && photo !== '') {
-    throw galat('Foto hanya boleh dilampirkan pada aksi work_done');
-  }
   if (!tanpaRevisi && (!Number.isInteger(revision) || revision < 0)) {
     throw galat('revision wajib dikirim sebagai id riwayat terakhir');
   }
 
   let fotoBersih = null;
   if (action === 'work_done') {
-    if (typeof photo !== 'string' || !photo) throw galat('Foto bukti wajib dilampirkan');
     const kasar = await prisma.user.findUnique({ where: { id: actorId }, select: { role: true } });
     if (!kasar || !aturan.peran.includes(kasar.role)) throw galat('Anda tidak memiliki izin untuk aksi ini', 403);
+    if (typeof photo !== 'string' || !photo) throw galat('Foto bukti wajib dilampirkan');
     try {
       fotoBersih = await cleanPhoto(photo);
     } catch (e) {
@@ -115,6 +112,8 @@ async function jalankanAksi({ actorId, reportId, action, notes, photo, revision,
     }
     const ukuran = Buffer.from(fotoBersih.slice(fotoBersih.indexOf(',') + 1), 'base64').length;
     if (ukuran > MAKS_FOTO_BERSIH) throw galat('Ukuran foto bukti maksimal 3 MB', 413);
+  } else if (photo != null && photo !== '') {
+    throw galat('Foto hanya boleh dilampirkan pada aksi work_done');
   }
 
   const hasil = await prisma.$transaction(async (tx) => {
@@ -131,16 +130,16 @@ async function jalankanAksi({ actorId, reportId, action, notes, photo, revision,
     });
     if (!laporan) throw galat('Laporan tidak ditemukan.', 404);
     if (!bolehBertindak(aktor, laporan)) throw galat('Anda tidak memiliki akses ke laporan ini', 403);
-    if (!aturan.peran.includes(aktor.role)) throw galat('Anda tidak memiliki izin untuk aksi ini', 403);
-
     const terakhir = await tx.reportStatusHistory.findFirst({
       where: { reportId }, orderBy: { id: 'desc' }, select: { id: true },
     });
     if (!tanpaRevisi && revision !== (terakhir?.id ?? 0)) throw galat('Laporan sudah berubah, muat ulang.', 409);
     if (!aturan.dari.includes(laporan.status)) {
-      throw galat(`Aksi ${action} tidak bisa dijalankan pada status ${laporan.status}`, 409);
+      throw galat(`Aksi ${action} tidak bisa dijalankan pada status ${laporan.status}`, 400);
     }
+    if (!aturan.peran.includes(aktor.role)) throw galat('Anda tidak memiliki izin untuk aksi ini', 403);
     if (action === 'escalate' && laporan.escalatedAt != null) throw galat('Laporan sudah pernah diteruskan ke RW', 409);
+    const catatan = periksaCatatan(notes, aturan.wajibCatatan);
 
     const waktu = new Date();
     const statusBaru = aturan.ke ?? laporan.status;
@@ -153,13 +152,14 @@ async function jalankanAksi({ actorId, reportId, action, notes, photo, revision,
       photoHash = crypto.createHash('sha256').update(fotoBersih).digest('hex');
     }
     const baru = await tx.report.update({
-      where: { id: reportId }, data, include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
+      where: { id: reportId }, data,
+      include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
     });
     const history = await tx.reportStatusHistory.create({
       data: { reportId, status: statusBaru, action, notes: catatan, photoHash, updatedBy: actorId, createdAt: waktu },
     });
     const entry = await appendEntry(tx, baru, actorId, catatan, { action, photoHash, createdAt: waktu });
-    return { laporan: baru, aktor, history, entry, oldStatus: laporan.status, action, revision: history.id };
+    return { laporan: tanpaFoto(baru), aktor, history, entry, oldStatus: laporan.status, action, revision: history.id };
   });
   titipkanKeJaringanUji(hasil.entry, hasil.history.id);
   return hasil;
@@ -200,7 +200,7 @@ async function batalkanLaporan({ actorId, reportId, reason }) {
       data: { reportId, status: 'cancelled', action: 'cancel', notes: catatan, updatedBy: actorId, createdAt: waktu },
     });
     const entry = await appendEntry(tx, baru, actorId, catatan, { action: 'cancel', photoHash: null, createdAt: waktu });
-    return { laporan: baru, aktor, history, entry, oldStatus: laporan.status, action: 'cancel', revision: history.id };
+    return { laporan: tanpaFoto(baru), aktor, history, entry, oldStatus: laporan.status, action: 'cancel', revision: history.id };
   });
   titipkanKeJaringanUji(hasil.entry, hasil.history.id);
   return hasil;

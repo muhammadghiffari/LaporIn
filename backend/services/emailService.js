@@ -355,6 +355,17 @@ async function sendEmailLaporanBaru(report, reporter) {
   }
 }
 
+const LABEL_STATUS = {
+  pending: 'Menunggu',
+  in_progress: 'Sedang Diproses',
+  awaiting_verification: 'Menunggu Verifikasi',
+  resolved: 'Selesai',
+  completed: 'Selesai',
+  rejected: 'Ditolak',
+  cancelled: 'Dibatalkan',
+};
+const labelStatus = (status) => LABEL_STATUS[status] ?? status;
+
 /**
  * Kirim email status update ke warga
  */
@@ -386,10 +397,7 @@ async function sendEmailStatusUpdate(report, reporter, oldStatus, newStatus) {
       judulLaporan: report.title,
       deskripsi: report.description,
       lokasi: report.location,
-      status: newStatus === 'in_progress' ? 'Sedang Diproses' : 
-              newStatus === 'completed' ? 'Selesai' :
-              newStatus === 'resolved' ? 'Selesai' :
-              newStatus === 'rejected' ? 'Ditolak' : newStatus,
+      status: labelStatus(newStatus),
       tanggal: new Date().toLocaleDateString('id-ID', {
         weekday: 'long',
         year: 'numeric',
@@ -403,10 +411,7 @@ async function sendEmailStatusUpdate(report, reporter, oldStatus, newStatus) {
       reportId: report.id
     });
 
-    const statusLabel = newStatus === 'in_progress' ? 'Sedang Diproses' : 
-                        newStatus === 'completed' ? 'Selesai' :
-                        newStatus === 'resolved' ? 'Selesai' :
-                        newStatus === 'rejected' ? 'Ditolak' : newStatus;
+    const statusLabel = labelStatus(newStatus);
 
     await transporter.sendMail({
       from: `"LaporIn System" <${process.env.EMAIL_USER}>`,

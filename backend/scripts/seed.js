@@ -6,7 +6,11 @@ require('dotenv').config({ quiet: true });
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const prisma = require('../database/prisma');
-const { createReport, changeStatus } = require('../services/reportService');
+const { createReport } = require('../services/reportService');
+const { jalankanAksi } = require('../services/reportWorkflow');
+
+// PNG 1x1 contoh, cukup untuk foto bukti demo.
+const FOTO_BUKTI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const RW = 'RW001';
 const PUSAT = { lat: -6.1754, lng: 106.8272 }; // Monas: tempat umum, bukan alamat orang
@@ -23,11 +27,11 @@ const AKUN = [
   })),
 ];
 const LAPORAN = [
-  ['Lampu jalan mati', 'Tiga lampu di Gang Melati Contoh mati sejak kemarin malam.', 'Gang Melati Contoh', 'infrastruktur', 'medium', ['in_progress', 'resolved']],
-  ['Got mampet', 'Air got meluap ke jalan setiap hujan karena tersumbat sampah.', 'Depan Balai Warga Contoh', 'infrastruktur', 'high', ['in_progress']],
+  ['Lampu jalan mati', 'Tiga lampu di Gang Melati Contoh mati sejak kemarin malam.', 'Gang Melati Contoh', 'infrastruktur', 'medium', ['accept', 'work_done', 'verify_done']],
+  ['Got mampet', 'Air got meluap ke jalan setiap hujan karena tersumbat sampah.', 'Depan Balai Warga Contoh', 'infrastruktur', 'high', ['accept']],
   ['Sampah menumpuk', 'Sampah di TPS belum diangkut selama satu minggu.', 'TPS Contoh', 'infrastruktur', 'medium', []],
-  ['Musik keras tengah malam', 'Ada suara musik keras sampai lewat tengah malam.', 'Blok B Contoh', 'sosial', 'medium', ['rejected']],
-  ['Surat pengantar domisili', 'Mohon informasi syarat surat pengantar domisili.', 'Sekretariat RT Contoh', 'administrasi', 'low', ['in_progress', 'resolved']],
+  ['Musik keras tengah malam', 'Ada suara musik keras sampai lewat tengah malam.', 'Blok B Contoh', 'sosial', 'medium', ['reject']],
+  ['Surat pengantar domisili', 'Mohon informasi syarat surat pengantar domisili.', 'Sekretariat RT Contoh', 'administrasi', 'low', ['accept', 'work_done', 'verify_done']],
   ['Bantuan sembako belum diterima', 'Bantuan bulan ini belum sampai ke rumah kami.', 'Blok C Contoh', 'bantuan', 'medium', []],
 ];
 
@@ -46,6 +50,7 @@ async function seed(password) {
   for (const [i, [title, description, location, category, urgency, langkah]] of LAPORAN.entries()) {
     const warga = users[`warga${i + 1}@example.com`];
     const pengurus = users[`pengurus${(i % 2) + 1}@example.com`];
+    const ketua = users[`ketua${(i % 2) + 1}@example.com`];
     const { id } = await createReport({
       userId: warga.id,
       data: {
@@ -54,7 +59,15 @@ async function seed(password) {
         isSensitive: category === 'sosial', createdAt: new Date(Date.now() - (LAPORAN.length - i) * 2 * 864e5),
       },
     });
-    for (const status of langkah) await changeStatus({ reportId: id, status, userId: pengurus.id, notes: 'Contoh tindak lanjut' });
+    for (const action of langkah) {
+      const terakhir = await prisma.reportStatusHistory.findFirst({ where: { reportId: id }, orderBy: { id: 'desc' }, select: { id: true } });
+      const aktor = action === 'work_done' ? pengurus : ketua;
+      await jalankanAksi({
+        actorId: aktor.id, reportId: id, action, revision: terakhir.id,
+        ...(action === 'work_done' ? { photo: FOTO_BUKTI } : {}),
+        ...(action === 'reject' ? { notes: 'Contoh tindak lanjut' } : {}),
+      });
+    }
   }
   return { users, laporan: LAPORAN.length };
 }

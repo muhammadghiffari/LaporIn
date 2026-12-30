@@ -73,17 +73,19 @@ async function ambilStatistikLaporanUntukUser(viewer) {
   try {
     const kondisiWhere = visibleReportsWhere(viewer);
    
-    const [total, pending, sedangDiproses, selesai] = await Promise.all([
+    const [total, pending, sedangDiproses, menungguVerifikasi, selesai] = await Promise.all([
       prisma.report.count({ where: kondisiWhere }),
       prisma.report.count({ where: { ...kondisiWhere, status: 'pending' } }),
       prisma.report.count({ where: { ...kondisiWhere, status: 'in_progress' } }),
-      prisma.report.count({ where: { ...kondisiWhere, status: 'resolved' } })
+      prisma.report.count({ where: { ...kondisiWhere, status: 'awaiting_verification' } }),
+      prisma.report.count({ where: { ...kondisiWhere, status: { in: ['resolved', 'completed'] } } })
     ]);
    
     return {
       total,
       pending,
       in_progress: sedangDiproses,
+      awaiting_verification: menungguVerifikasi,
       resolved: selesai
     };
   } catch (error) {
@@ -219,6 +221,7 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
 - Total laporan: ${statistikLaporan.total}
 - Menunggu (pending): ${statistikLaporan.pending}
 - Sedang diproses (in_progress): ${statistikLaporan.in_progress}
+- Menunggu verifikasi (awaiting_verification): ${statistikLaporan.awaiting_verification}
 - Selesai (resolved): ${statistikLaporan.resolved}
 Gunakan data ini untuk menjawab pertanyaan tentang jumlah laporan, status, atau progres.`;
       }
@@ -257,10 +260,11 @@ Gunakan data ini untuk menjawab pertanyaan tentang jumlah laporan, status, atau 
 - Total laporan: ${statistikLaporan.total}
 - Menunggu (pending/antrian): ${statistikLaporan.pending}
 - Sedang diproses (in_progress): ${statistikLaporan.in_progress}
+- Menunggu verifikasi (awaiting_verification): ${statistikLaporan.awaiting_verification}
 - Selesai (resolved): ${statistikLaporan.resolved}${konteksDataWarga}
 **PENTING:** Jika user bertanya:
 - "Antrian sisa berapa?" atau "Berapa laporan pending?" → Jawab: "Saat ini ada ${statistikLaporan.pending} laporan yang masih menunggu (pending)."
-- "Laporan ada berapa totalnya?" → Jawab: "Total ada ${statistikLaporan.total} laporan. Rinciannya: ${statistikLaporan.pending} menunggu, ${statistikLaporan.in_progress} sedang diproses, ${statistikLaporan.resolved} sudah selesai."
+- "Laporan ada berapa totalnya?" → Jawab: "Total ada ${statistikLaporan.total} laporan. Rinciannya: ${statistikLaporan.pending} menunggu, ${statistikLaporan.in_progress} sedang diproses, ${statistikLaporan.awaiting_verification} menunggu verifikasi, ${statistikLaporan.resolved} sudah selesai."
 - "Total ada berapa warga?" atau "Berapa total warga?" atau "total warga" → Jawab: "Total ada ${statistikWarga?.total_warga || 0} warga terdaftar."
 - "Pertumbuhan warga terbanyak di tanggal/bulan/tahun berapa?" atau "kapan pertumbuhan warga terbanyak?" → Jawab: "Pertumbuhan warga terbanyak terjadi pada ${statistikWarga?.pertumbuhan_terbanyak?.label || 'tidak ada data'} dengan ${statistikWarga?.pertumbuhan_terbanyak?.count || 0} warga baru."
 - "Berapa warga laki-laki?" atau "Berapa warga perempuan?" → Jawab: "Laki-laki: ${statistikWarga?.by_gender?.find(g => g.jenis_kelamin === 'laki_laki')?.count || 0} (${statistikWarga?.persentase?.laki_laki || 0}%), Perempuan: ${statistikWarga?.by_gender?.find(g => g.jenis_kelamin === 'perempuan')?.count || 0} (${statistikWarga?.persentase?.perempuan || 0}%)"
@@ -504,6 +508,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
             `• Total laporan: **${statistikLaporan.total}**\n` +
             `• Menunggu (pending): **${statistikLaporan.pending}**\n` +
             `• Sedang diproses: **${statistikLaporan.in_progress}**\n` +
+            `• Menunggu verifikasi: **${statistikLaporan.awaiting_verification}**\n` +
             `• Selesai: **${statistikLaporan.resolved}**\n\n` +
             `Untuk melihat detail laporan, buka halaman Daftar Laporan atau Dashboard.`;
          
@@ -532,6 +537,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
               `**Distribusi Status:**\n` +
             `• Menunggu (pending): **${statistikLaporan.pending}** laporan\n` +
             `• Sedang diproses (in_progress): **${statistikLaporan.in_progress}** laporan\n` +
+            `• Menunggu verifikasi (awaiting_verification): **${statistikLaporan.awaiting_verification}** laporan\n` +
             `• Selesai (resolved): **${statistikLaporan.resolved}** laporan\n\n` +
             `Untuk statistik lengkap dengan chart, buka Dashboard → bagian Charts & Analytics.`;
          
@@ -559,6 +565,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
           `• Total laporan: **${statistikLaporan.total}**\n` +
           `• Menunggu: **${statistikLaporan.pending}**\n` +
           `• Sedang diproses: **${statistikLaporan.in_progress}**\n` +
+          `• Menunggu verifikasi: **${statistikLaporan.awaiting_verification}**\n` +
           `• Selesai: **${statistikLaporan.resolved}**\n\n` +
           `Ini laporan Anda dan laporan biasa dari RT Anda. Untuk melihat detail, buka Dashboard → Laporan.`;
        
@@ -681,7 +688,7 @@ ${roleUser === 'warga' ? '- Hanya buat draft laporan jika informasi SUDAH LENGKA
         `Sebagai ${namaRole}, Anda dapat:\n` +
         `📊 Melihat dan mengelola laporan warga\n` +
         `📈 Melihat statistik dan analitik\n` +
-        `✏️ Mengupdate status laporan (pending → in_progress → resolved)\n` +
+        `✏️ Mengupdate status laporan (pending → in_progress → awaiting_verification → resolved)\n` +
         `📋 Menindaklanjuti laporan warga\n\n` +
         `Untuk membuat laporan, silakan gunakan akun dengan role "warga".`;
      
@@ -2199,7 +2206,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
 - Catatan tahan-ubah untuk setiap perubahan status laporan
 - Dashboard analytics untuk pengurus
 - Manajemen laporan dan user
-**Status Laporan:** pending, in_progress, resolved, rejected, cancelled
+**Status Laporan:** pending, in_progress, awaiting_verification, resolved, rejected, cancelled
 Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}, RT/RW: ${userTerformat.rt_rw || 'belum diatur'}.`
           },
           ...messages.slice(-2, -1).map(m => ({

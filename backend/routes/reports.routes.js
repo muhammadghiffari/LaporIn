@@ -5,7 +5,8 @@ const { simpanan } = require('../utils/batasDatabase');
 const { requirePermission } = require('../middleware/permissions');
 const { PERMISSIONS, hasPermission } = require('../utils/permissions');
 const { canUseBlockchain, getReportBlockchainLogs, getAllBlockchainLogs } = require('../services/blockchainService');
-const { kirimLaporan, LaporanDitolak, formatLaporan, changeStatus } = require('../services/reportService');
+const { kirimLaporan, LaporanDitolak, formatLaporan } = require('../services/reportService');
+const { jalankanAksi, batalkanLaporan, allowedActions } = require('../services/reportWorkflow');
 const { verifyReport } = require('../services/ledgerService');
 const { PhotoError } = require('../services/photoService');
 const { PETUGAS, canViewReport, visibleReportsWhere, wilayahWhere, emitReport } = require('../services/reportAccess');
@@ -18,14 +19,21 @@ const router = express.Router();
 const LAPORAN_MAKS = 1000; // per permintaan; halaman web meminta sisanya sendiri (semuaLaporan di lib/api.ts)
 const batasiAlamat = batasiAkun(30, { store: simpanan('alamat') });
 const batasiVerifikasi = batasiAkun(30, { store: simpanan('verifikasi') });
-const STATUS_PETUGAS = ['pending', 'in_progress', 'resolved', 'rejected'];
+const jawabGalat = (res, error) => {
+  if (error instanceof LaporanDitolak) {
+    const rincian = Object.keys(error.rincian ?? {}).length ? error.rincian : {};
+    return res.status(error.status ?? 400).json({ error: error.message, ...rincian });
+  }
+  return res.status(400).json({ error: 'Permintaan tidak bisa diproses' });
+};
 
-/** Memuat laporan ke req.laporan, atau menjawab 404/403. Dipasang di semua rute /:id. */
+/** Memuat laporan ke req.laporan, atau menjawab 404/403. Dipasang di semua rute /:id. Foto bukti tidak ikut dimuat. */
 const muatLaporan = async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     const laporan = Number.isInteger(id) && await prisma.report.findUnique({
-      where: { id }, include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
+      where: { id }, omit: { completionPhoto: true },
+      include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
     });
     if (!laporan) return res.status(404).json({ error: 'Laporan tidak ditemukan.' });
     if (!canViewReport(req.user, laporan)) return res.status(403).json({ error: 'Anda tidak memiliki akses ke laporan ini' });
@@ -77,7 +85,7 @@ router.post('/', authenticate, requirePermission(PERMISSIONS.REPORT_CREATE), bat
 // Ambil semua laporan (dengan filter)
 router.get('/', authenticate, async (req, res) => {
   try {
-    const { status, category, urgency, limit, offset, search } = req.query;
+    const { status, category, urgency, limit, offset, search, escalated } = req.query;
     const idUser = req.user.userId;
     const roleUser = req.user.role;
     
@@ -103,6 +111,9 @@ router.get('/', authenticate, async (req, res) => {
     // Filter status
     if (status) {
       kondisiWhere.status = status;
+    }
+    if (escalated === '1' || escalated === 'true') {
+      kondisiWhere.escalatedAt = { not: null };
     }
     
     // Filter kategori
@@ -142,7 +153,7 @@ router.get('/', authenticate, async (req, res) => {
     const [daftarLaporan, totalLaporan] = await Promise.all([
       prisma.report.findMany({
         where: finalWhere,
-        omit: { imageUrl: true }, // foto tersimpan sebagai teks besar dan tidak pernah dikirim di daftar
+        omit: { imageUrl: true, completionPhoto: true }, // foto tersimpan sebagai teks besar dan tidak pernah dikirim di daftar
         include: {
           user: {
             select: {
@@ -757,11 +768,12 @@ router.get('/stats/warga', authenticate, async (req, res) => {
     }
     
     // Statistik laporan user sendiri
-    const [total, pending, inProgress, resolved, rejected, cancelled] = await Promise.all([
+    const [total, pending, inProgress, awaiting, resolved, rejected, cancelled] = await Promise.all([
       prisma.report.count({ where: { userId: idUser } }),
       prisma.report.count({ where: { userId: idUser, status: 'pending' } }),
       prisma.report.count({ where: { userId: idUser, status: 'in_progress' } }),
-      prisma.report.count({ where: { userId: idUser, status: 'resolved' } }),
+      prisma.report.count({ where: { userId: idUser, status: 'awaiting_verification' } }),
+      prisma.report.count({ where: { userId: idUser, status: { in: ['resolved', 'completed'] } } }),
       prisma.report.count({ where: { userId: idUser, status: 'rejected' } }),
       prisma.report.count({ where: { userId: idUser, status: 'cancelled' } })
     ]);
@@ -771,6 +783,8 @@ router.get('/stats/warga', authenticate, async (req, res) => {
         total_reports: total,
         pending_reports: pending,
         in_progress_reports: inProgress,
+        awaiting_verification_reports: awaiting,
+        awaiting_verification: awaiting,
         resolved_reports: resolved,
         rejected_reports: rejected,
         cancelled_reports: cancelled
@@ -887,6 +901,12 @@ router.get('/stats/rw-list', authenticate, async (req, res) => {
           }
         }
       });
+      const awaitingVerificationReports = await prisma.report.count({
+        where: {
+          status: 'awaiting_verification',
+          user: { rtRw: { endsWith: `/${rwNormalized}`, mode: 'insensitive' } }
+        }
+      });
       
       // Hanya log di development mode
       if (process.env.NODE_ENV === 'development') {
@@ -899,6 +919,8 @@ router.get('/stats/rw-list', authenticate, async (req, res) => {
         rtCount: uniqueRTs.length,
         totalWarga: totalWarga,
         totalReports: totalReports,
+        awaitingVerificationReports,
+        awaiting_verification: awaitingVerificationReports,
         rtList: uniqueRTs // Tambahkan daftar RT untuk debugging
       };
     }));
@@ -1035,10 +1057,12 @@ router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
       where: whereClause,
       _count: { id: true }
     });
-    const berdasarkanStatus = dataStatusMentah.map(baris => ({
-      status: baris.status,
-      count: Number(baris._count.id)
-    }));
+    const statusTergabung = new Map();
+    for (const baris of dataStatusMentah) {
+      const status = baris.status === 'completed' ? 'resolved' : baris.status;
+      statusTergabung.set(status, (statusTergabung.get(status) || 0) + Number(baris._count.id));
+    }
+    const berdasarkanStatus = [...statusTergabung].map(([status, count]) => ({ status, count }));
 
     // Category distribution dengan filter
     const dataKategoriMentah = await prisma.report.groupBy({
@@ -1065,7 +1089,10 @@ router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
     // Totals dengan filter
     const totalReports = await prisma.report.count({ where: whereClause });
     const resolvedReports = await prisma.report.count({ 
-      where: { ...whereClause, status: 'resolved' } 
+      where: { ...whereClause, status: { in: ['resolved', 'completed'] } }
+    });
+    const awaitingReports = await prisma.report.count({
+      where: { ...whereClause, status: 'awaiting_verification' }
     });
     const inProgressReports = await prisma.report.count({ 
       where: { ...whereClause, status: 'in_progress' } 
@@ -1080,6 +1107,8 @@ router.get('/stats', authenticate, requireRole(PETUGAS), async (req, res) => {
     const total = {
       total_reports: totalReports,
       resolved_reports: resolvedReports,
+      awaiting_verification_reports: awaitingReports,
+      awaiting_verification: awaitingReports,
       in_progress_reports: inProgressReports,
       pending_reports: pendingReports,
       cancelled_reports: cancelledReports
@@ -1198,9 +1227,11 @@ router.get('/stats/by-rt', authenticate, async (req, res) => {
       });
       
       const totalReports = reportsData.reduce((sum, item) => sum + item._count.id, 0);
-      const pendingReports = reportsData.find(r => r.status === 'pending')?._count.id || 0;
-      const inProgressReports = reportsData.find(r => r.status === 'in_progress')?._count.id || 0;
-      const resolvedReports = reportsData.find(r => r.status === 'resolved' || r.status === 'completed')?._count.id || 0;
+      const hitung = (status) => reportsData.find(r => r.status === status)?._count.id || 0;
+      const pendingReports = hitung('pending');
+      const inProgressReports = hitung('in_progress');
+      const awaitingVerificationReports = hitung('awaiting_verification');
+      const resolvedReports = hitung('resolved') + hitung('completed');
       
       return {
         rt: rtNormalized,
@@ -1210,6 +1241,8 @@ router.get('/stats/by-rt', authenticate, async (req, res) => {
         totalReports,
         pendingReports,
         inProgressReports,
+        awaitingVerificationReports,
+        awaiting_verification: awaitingVerificationReports,
         resolvedReports
       };
     }));
@@ -1327,9 +1360,11 @@ router.get('/stats/rw-summary', authenticate, async (req, res) => {
     });
     
     const totalReports = reportsData.reduce((sum, item) => sum + item._count.id, 0);
-    const pendingReports = reportsData.find(r => r.status === 'pending')?._count.id || 0;
-    const inProgressReports = reportsData.find(r => r.status === 'in_progress')?._count.id || 0;
-    const resolvedReports = reportsData.find(r => r.status === 'resolved' || r.status === 'completed')?._count.id || 0;
+    const hitung = (status) => reportsData.find(r => r.status === status)?._count.id || 0;
+    const pendingReports = hitung('pending');
+    const inProgressReports = hitung('in_progress');
+    const awaitingVerificationReports = hitung('awaiting_verification');
+    const resolvedReports = hitung('resolved') + hitung('completed');
     
     res.json({
       rw: rwNormalized,
@@ -1343,6 +1378,8 @@ router.get('/stats/rw-summary', authenticate, async (req, res) => {
       totalReports,
       pendingReports,
       inProgressReports,
+      awaitingVerificationReports,
+      awaiting_verification: awaitingVerificationReports,
       resolvedReports,
       rtList: uniqueRTs // Tambahkan daftar RT untuk debugging
     });
@@ -1356,7 +1393,7 @@ router.get('/stats/rw-summary', authenticate, async (req, res) => {
 router.get('/:id', authenticate, muatLaporan, async (req, res) => {
   try {
     const { laporan } = req;
-    
+
     // Ambil riwayat status
     const riwayatStatus = await prisma.reportStatusHistory.findMany({
       where: { reportId: laporan.id },
@@ -1367,16 +1404,21 @@ router.get('/:id', authenticate, muatLaporan, async (req, res) => {
           }
         }
       },
-      orderBy: { createdAt: 'asc' }
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
     });
-    
+    const foto = await prisma.report.findUnique({ where: { id: laporan.id }, select: { completionPhoto: true } });
+
     res.json({
       ...formatLaporan(laporan),
       image_url: laporan.imageUrl,
+      revision: riwayatStatus.at(-1)?.id ?? 0,
+      allowed_actions: allowedActions(req.user, laporan),
+      has_completion_photo: !!foto?.completionPhoto,
       history: riwayatStatus.map(riwayat => ({
         id: riwayat.id,
         report_id: riwayat.reportId,
         status: riwayat.status,
+        action: riwayat.action,
         notes: riwayat.notes,
         updated_by: riwayat.updatedBy,
         blockchain_tx_hash: riwayat.blockchainTxHash,
@@ -1389,6 +1431,17 @@ router.get('/:id', authenticate, muatLaporan, async (req, res) => {
   }
 });
 
+// Foto bukti terakhir; hanya untuk yang boleh melihat laporan ini
+router.get('/:id/completion-photo', authenticate, muatLaporan, async (req, res, next) => {
+  try {
+    const foto = await prisma.report.findUnique({ where: { id: req.laporan.id }, select: { completionPhoto: true } });
+    if (!foto?.completionPhoto) return res.status(404).json({ error: 'Belum ada foto bukti' });
+    res.json({ photo: foto.completionPhoto });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Periksa catatan tahan-ubah: siapa pun yang boleh melihat laporan boleh memeriksanya
 router.get('/:id/verify', authenticate, batasiVerifikasi, muatLaporan, async (req, res, next) => {
   try {
@@ -1398,81 +1451,79 @@ router.get('/:id/verify', authenticate, batasiVerifikasi, muatLaporan, async (re
   }
 });
 
-// Update status laporan (hanya pengurus di wilayahnya, dan admin)
+const kirimEmailStatus = (laporan, oldStatus) => {
+  if (oldStatus === laporan.status || !laporan.user) return;
+  try {
+    const { sendEmailStatusUpdate } = require('../services/emailService');
+    diLatar(sendEmailStatusUpdate(laporan, laporan.user, oldStatus, laporan.status).catch(err => {
+      console.error('[Email] Error sending status update notification (non-blocking):', err.message);
+    }));
+  } catch (emailError) {
+    console.error('[Email] Error in email notification (non-blocking):', emailError.message);
+  }
+};
+
+const siarkanPerubahan = async (req, laporan, payload) => {
+  try {
+    await emitReport(req.app.get('io'), 'report:updated', laporan, payload);
+  } catch (emitError) {
+    console.error('[Socket] Gagal mengirim perubahan laporan:', emitError.message);
+  }
+};
+
+// Aksi alur laporan, sekaligus adaptor bentuk lama {status} (R6)
 router.patch('/:id/status', authenticate, requirePermission(PERMISSIONS.REPORT_UPDATE_STATUS), muatLaporan, async (req, res) => {
   try {
-    const { status, notes } = req.body;
-    if (!STATUS_PETUGAS.includes(status)) {
-      return res.status(400).json({ error: `Status harus salah satu dari: ${STATUS_PETUGAS.join(', ')}` });
+    const { action, status, notes, photo, revision } = req.body ?? {};
+    let aksi = action;
+    let tanpaRevisi = false;
+    if (!aksi) {
+      if (status === 'in_progress') { aksi = 'accept'; tanpaRevisi = true; }
+      else if (status === 'rejected') { aksi = 'reject'; tanpaRevisi = true; }
+      else return res.status(400).json({ error: 'Muat ulang halaman; pakai tombol baru' });
     }
-    const oldStatus = req.laporan.status;
-    const laporanTerupdate = {
-      ...await changeStatus({ reportId: req.laporan.id, status, notes, userId: req.user.userId }),
-      user: req.laporan.user,
-    };
-
-    // Send email notification ke warga (async, tidak block response)
-    if (oldStatus !== status && laporanTerupdate && laporanTerupdate.user) {
-      try {
-        const { sendEmailStatusUpdate } = require('../services/emailService');
-        diLatar(sendEmailStatusUpdate(laporanTerupdate, laporanTerupdate.user, oldStatus, status).catch(err => {
-          console.error('[Email] Error sending status update notification (non-blocking):', err.message);
-        }));
-      } catch (emailError) {
-        console.error('[Email] Error in email notification (non-blocking):', emailError.message);
-        // Continue - email error tidak boleh block update
-      }
-    }
-    
-    const reportData = formatLaporan(laporanTerupdate);
-    await emitReport(req.app.get('io'), 'report:updated', laporanTerupdate, reportData);
-    
+    const hasil = await jalankanAksi({
+      actorId: req.user.userId, reportId: req.laporan.id, action: aksi, notes, photo, revision, tanpaRevisi,
+    });
+    kirimEmailStatus(hasil.laporan, hasil.oldStatus);
+    const reportData = { ...formatLaporan(hasil.laporan), revision: hasil.revision };
+    await siarkanPerubahan(req, hasil.laporan, reportData);
     res.json(reportData);
   } catch (error) {
-    res.status(400).json({ error: error instanceof LaporanDitolak ? error.message : 'Permintaan tidak bisa diproses' });
+    jawabGalat(res, error);
   }
 });
 
-// Batalkan laporan (warga saja, hanya jika status masih pending)
+// Diteruskan ke RW; status tidak berubah
+router.post('/:id/escalate', authenticate, requirePermission(PERMISSIONS.REPORT_ESCALATE), muatLaporan, async (req, res) => {
+  try {
+    const { notes, revision } = req.body ?? {};
+    const hasil = await jalankanAksi({
+      actorId: req.user.userId, reportId: req.laporan.id, action: 'escalate', notes, revision,
+    });
+    const reportData = { ...formatLaporan(hasil.laporan), revision: hasil.revision };
+    await siarkanPerubahan(req, hasil.laporan, reportData);
+    res.json(reportData);
+  } catch (error) {
+    jawabGalat(res, error);
+  }
+});
+
+// Batalkan laporan: pemilik warga, pengurus di RT-nya, admin (bukan RT/RW lain)
 router.post('/:id/cancel', authenticate, muatLaporan, async (req, res) => {
   try {
-    const { reason } = req.body;
-    const { laporan } = req;
-    // Pemilik, atau petugas yang memang boleh mengubah status di wilayah ini
-    if (laporan.userId !== req.user.userId && !hasPermission(req.user.role, PERMISSIONS.REPORT_UPDATE_STATUS)) {
-      return res.status(403).json({ error: 'Anda tidak memiliki izin untuk membatalkan laporan ini' });
-    }
-    
-    if (reason != null && (typeof reason !== 'string' || reason.length > 1000)) {
-      return res.status(400).json({ error: 'Alasan pembatalan maksimal 1000 huruf' });
-    }
-
-    // Hanya bisa cancel jika status masih pending
-    if (laporan.status !== 'pending') {
-      return res.status(400).json({ 
-        error: `Laporan tidak bisa dibatalkan karena status sudah ${laporan.status}. Hanya laporan dengan status "pending" yang bisa dibatalkan.` 
-      });
-    }
-    
-    const laporanTerupdate = {
-      ...await changeStatus({
-        reportId: laporan.id, status: 'cancelled', dari: ['pending'], userId: req.user.userId,
-        notes: reason || 'Laporan dibatalkan oleh pengguna',
-        cancellationReason: reason || 'Dibatalkan oleh pengguna',
-      }),
-      user: laporan.user,
-    };
-    const reportData = formatLaporan(laporanTerupdate);
-    await emitReport(req.app.get('io'), 'report:updated', laporanTerupdate, reportData);
-    
-    res.json({ 
-      success: true, 
+    const { reason } = req.body ?? {};
+    const hasil = await batalkanLaporan({ actorId: req.user.userId, reportId: req.laporan.id, reason });
+    const reportData = { ...formatLaporan(hasil.laporan), revision: hasil.revision };
+    await siarkanPerubahan(req, hasil.laporan, reportData);
+    res.json({
+      success: true,
       report: reportData,
       message: 'Laporan berhasil dibatalkan. Perubahan ini tersimpan di catatan tahan-ubah.'
     });
   } catch (error) {
-    console.error('Error cancelling report:', error);
-    res.status(400).json({ error: error instanceof LaporanDitolak ? error.message : 'Permintaan tidak bisa diproses' });
+    console.error('Error cancelling report:', error instanceof LaporanDitolak ? error.message : error.message);
+    jawabGalat(res, error);
   }
 });
 

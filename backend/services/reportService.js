@@ -72,6 +72,8 @@ const formatLaporan = (laporan) => ({
   category: laporan.category,
   urgency: laporan.urgency,
   status: laporan.status,
+  escalated: laporan.escalatedAt != null,
+  escalated_at: laporan.escalatedAt ?? null,
   location: laporan.location,
   blockchain_tx_hash: laporan.blockchainTxHash,
   ai_summary: laporan.aiSummary,
@@ -211,11 +213,11 @@ async function kirimLaporan(io, userId, { title, description, location, imageUrl
   };
 }
 
-/** `dari`: status yang boleh diubah. Laporan yang dibatalkan sudah selesai. */
-async function changeStatus({ reportId, status, notes, userId, cancellationReason, dari = ['pending', 'in_progress', 'resolved', 'rejected'] }) {
+/** Catatan lama: status apa pun yang belum dibatalkan. Alur baru lewat reportWorkflow.jalankanAksi. */
+async function changeStatus({ reportId, status, notes, userId, cancellationReason }) {
   const { report, history, entry } = await prisma.$transaction(async (tx) => {
     const { count } = await tx.report.updateMany({
-      where: { id: reportId, status: { in: dari } }, data: { status, ...(cancellationReason && { cancellationReason }) },
+      where: { id: reportId, status: { in: ['pending', 'in_progress', 'resolved', 'rejected'] } }, data: { status, ...(cancellationReason && { cancellationReason }) },
     });
     if (!count) throw new LaporanDitolak('Status laporan ini sudah berubah atau tidak bisa diubah lagi');
     const report = await tx.report.findUnique({ where: { id: reportId } });
