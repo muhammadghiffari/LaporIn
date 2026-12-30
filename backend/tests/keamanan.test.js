@@ -359,6 +359,17 @@ describe('batas per akun disimpan di database', () => {
   });
 });
 
+describe('periksa catatan tahan-ubah dibatasi', () => {
+  test('30 kali per 15 menit per akun; akun lain tidak terganggu', async () => {
+    const [u, lain] = [await buatUser(), await buatUser()];
+    const laporan = await buatLaporan(u);
+    const cek = (akun) => request(app).get(`/api/reports/${laporan.id}/verify`).set('Authorization', akun.auth);
+    for (let i = 0; i < 30; i += 1) expect((await cek(u)).status).toBe(200);
+    expect((await cek(u)).status).toBe(429);
+    expect((await cek(lain)).status).toBe(200);
+  });
+});
+
 describe('email tidak bisa ditebak dari jawaban', () => {
   test('login email yang tidak ada tetap membandingkan hash palsu', async () => {
     const bcrypt = require('bcryptjs');
