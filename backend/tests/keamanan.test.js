@@ -12,13 +12,13 @@ const { ambilDraft, simpanDraft } = require('../services/draftLaporan');
 const { userFromToken } = require('../middleware/auth');
 const { redactPII } = require('../utils/redactPII');
 
-let groq, app;
+let groq, app, server, io;
 
 beforeAll(async () => {
   groq = await startFakeGroq();
   process.env.GROQ_API_KEY = 'kunci-tiruan';
   process.env.GROQ_BASE_URL = groq.url;
-  ({ app } = require('../server')); // sesudah alamat model tiruan dipasang
+  ({ app, server, io } = require('../server')); // sesudah alamat model tiruan dipasang
   app.set('trust proxy', 1); // supaya tiap permintaan bisa datang dari alamat lain
 });
 afterAll(async () => {
@@ -382,6 +382,28 @@ describe('mode ketat menolak koordinat kosong atau tidak sah', () => {
     expect(tolak.status).toBe(400);
     const nol = await kirim(u, '/reports', { title: 'Lampu mati nol', description: 'Lampu mati di titik nol', location: 'Titik nol', latitude: 0, longitude: 0 });
     expect(nol.status).toBe(200);
+  });
+});
+
+describe('jumlah soket per akun', () => {
+  test('paling banyak 5 sambungan; sambungan ke-6 ditolak, akun lain tetap bisa', async () => {
+    await new Promise((ok) => { server.listen(0, '127.0.0.1', ok); });
+    const alamat = `http://127.0.0.1:${server.address().port}/socket.io/?EIO=4&transport=polling`;
+    const sambung = async (auth) => {
+      const { sid } = JSON.parse((await (await fetch(alamat)).text()).slice(1));
+      const url = `${alamat}&sid=${sid}`;
+      await fetch(url, { method: 'POST', body: `40${JSON.stringify({ token: auth.split(' ')[1] })}` });
+      return (await (await fetch(url)).text()).slice(0, 2);
+    };
+    try {
+      const [u, lain] = [await buatUser(), await buatUser()];
+      const hasil = [];
+      for (let i = 0; i < 6; i += 1) hasil.push(await sambung(u.auth));
+      expect(hasil).toEqual(['40', '40', '40', '40', '40', '44']);
+      expect(await sambung(lain.auth)).toBe('40');
+    } finally {
+      await new Promise((ok) => { io.close(ok); });
+    }
   });
 });
 
