@@ -10,7 +10,7 @@ const { verifyReport } = require('../services/ledgerService');
 const { PhotoError } = require('../services/photoService');
 const { PETUGAS, canViewReport, visibleReportsWhere, wilayahWhere, emitReport } = require('../services/reportAccess');
 const { forwardGeocode } = require('../services/geocodingService'); // Untuk convert alamat ke koordinat di map
-const { validateLocationForRT, batasRt } = require('../services/locationValidationService');
+const { validateLocationForRT, batasRt, angkaKoordinat, koordinatSah } = require('../services/locationValidationService');
 const { deretWaktu } = require('../utils/deretWaktu');
 const diLatar = require('../utils/diLatar');
 
@@ -617,8 +617,13 @@ router.post('/admin/rt-rw/set-location', authenticate, requirePermission(PERMISS
       targetRt,
     } = req.body;
     
-    if (!latitude || !longitude) {
+    if (latitude == null || longitude == null) {
       return res.status(400).json({ error: 'Latitude dan longitude diperlukan' });
+    }
+    const lat = angkaKoordinat(latitude);
+    const lng = angkaKoordinat(longitude);
+    if (!koordinatSah(lat, lng)) {
+      return res.status(400).json({ error: 'Latitude dan longitude harus berupa angka dalam rentang yang sah' });
     }
     
     if (radius && (isNaN(radius) || radius < 100 || radius > 10000)) {
@@ -705,8 +710,8 @@ router.post('/admin/rt-rw/set-location', authenticate, requirePermission(PERMISS
     const updatedUser = await prisma.user.update({
       where: { id: targetUserId },
       data: {
-        rtRwLatitude: parseFloat(latitude),
-        rtRwLongitude: parseFloat(longitude),
+        rtRwLatitude: lat,
+        rtRwLongitude: lng,
         rtRwRadius: parsedRadius,
         rtRwPolygon: polygon || null
       },
@@ -734,7 +739,7 @@ router.post('/admin/rt-rw/set-location', authenticate, requirePermission(PERMISS
       target: targetLabel,
       targetLevel: effectiveLevel,
       boundary: {
-        center: { lat: parseFloat(latitude), lng: parseFloat(longitude) },
+        center: { lat, lng },
         radius: parsedRadius,
         polygon: polygon || null
       }
