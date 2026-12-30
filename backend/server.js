@@ -49,12 +49,26 @@ app.use(express.json({ limit: '100kb' }));
 // Socket hanya untuk akun aktif. Perubahan laporan dikirim lewat emitReport (services/reportAccess.js),
 // yang memeriksa hak lihat setiap soket.
 const MAKS_SOKET_PER_AKUN = 5;
+const slotSoket = new Map();
 io.use(async (socket, next) => {
   const user = await userFromToken(socket.handshake.auth.token).catch(() => null);
   if (!user || belumDiverifikasi(user)) return next(new Error('Authentication error'));
-  const semua = await io.fetchSockets().catch(() => []);
-  const milikAkun = semua.filter((s) => s.data?.viewer?.userId === user.userId).length;
-  if (milikAkun >= MAKS_SOKET_PER_AKUN) return next(new Error('Terlalu banyak sambungan untuk akun ini'));
+  // Transport bisa sudah tutup saat pemeriksaan akun selesai.
+  if (socket.conn.readyState !== 'open') return next(new Error('Sambungan sudah ditutup'));
+  const id = user.userId;
+  const terpakai = slotSoket.get(id) ?? 0;
+  if (terpakai >= MAKS_SOKET_PER_AKUN) return next(new Error('Terlalu banyak sambungan untuk akun ini'));
+
+  slotSoket.set(id, terpakai + 1);
+  const lepas = () => {
+    socket.off('disconnect', lepas);
+    socket.conn.off('close', lepas);
+    const sisa = slotSoket.get(id) - 1;
+    if (sisa === 0) slotSoket.delete(id);
+    else slotSoket.set(id, sisa);
+  };
+  socket.once('disconnect', lepas);
+  socket.conn.once('close', lepas);
   socket.data.viewer = user;
   next();
 });
