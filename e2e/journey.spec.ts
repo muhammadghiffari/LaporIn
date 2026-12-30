@@ -299,6 +299,7 @@ test('draf rahasia dari chat tetap rahasia di formulir dan sesudah diedit', asyn
   const kirimDraf = page.getByTitle('Kirim laporan', { exact: true });
   await expect(kirimDraf).toBeVisible();
 
+  await page.getByRole('button', { name: 'Tutup draf', exact: true }).click();
   await page.getByLabel('Ketik pesan').fill('Jadikan draf ini rahasia.');
   await page.getByRole('button', { name: 'Kirim', exact: true }).click();
   const bukaFormulir = page.getByRole('link', { name: 'Buka formulir' });
@@ -315,4 +316,28 @@ test('draf rahasia dari chat tetap rahasia di formulir dan sesudah diedit', asyn
   const jawaban = await terkirim;
   expect(jawaban.ok()).toBe(true);
   expect(jawaban.request().postDataJSON()).toMatchObject({ title: judul, isSensitive: true });
+});
+
+test('mengadu di chat membuka modal draf yang bisa diubah lalu dikirim', async ({ browser }) => {
+  const page = await masuk(browser, 'warga2');
+  await chat(page, 'ada pohon tumbang di dekat pos ronda contoh');
+  const modal = page.getByRole('dialog', { name: 'Periksa laporan Anda' });
+  await expect(modal).toBeVisible();
+  await expect(modal.getByLabel('Lokasi')).toHaveValue(/pos ronda/);
+
+  // Ditutup tidak berarti hilang: ubahan tetap ada saat dibuka lagi, dan mengetik "kirim" tidak melewati ubahan itu.
+  await modal.getByLabel('Judul').fill('Pohon tumbang menutup gang');
+  await modal.getByRole('button', { name: 'Tutup draf', exact: true }).click();
+  await expect(modal).toBeHidden();
+  await page.getByLabel('Ketik pesan').fill('kirim');
+  await page.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await expect(modal.getByLabel('Judul')).toHaveValue('Pohon tumbang menutup gang');
+
+  const terkirim = page.waitForResponse((r) => r.url().endsWith('/api/reports') && r.request().method() === 'POST');
+  await modal.getByTitle('Kirim laporan', { exact: true }).click();
+  const jawaban = await terkirim;
+  expect(jawaban.ok()).toBe(true);
+  expect(jawaban.request().postDataJSON()).toMatchObject({ title: 'Pohon tumbang menutup gang' });
+  await expect(modal).toBeHidden();
+  await expect(page.getByText('berhasil dikirim')).toBeVisible();
 });
