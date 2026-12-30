@@ -359,6 +359,32 @@ describe('batas per akun disimpan di database', () => {
   });
 });
 
+describe('mode ketat menolak koordinat kosong atau tidak sah', () => {
+  afterEach(() => { delete process.env.LOCATION_STRICT_MODE; delete process.env.PHOTO_STRICT_MODE; });
+  test.each([
+    ['tanpa koordinat', {}],
+    ['latitude bukan angka', { latitude: 'abc', longitude: 106.8 }],
+    ['latitude tak hingga', { latitude: '1e999', longitude: 106.8 }],
+    ['latitude di luar jangkauan', { latitude: 95, longitude: 106.8 }],
+    ['longitude di luar jangkauan', { latitude: -6.2, longitude: 181 }],
+  ])('LOCATION_STRICT_MODE: %s ditolak dan tidak tersimpan', async (_, koord) => {
+    process.env.LOCATION_STRICT_MODE = 'true';
+    const u = await buatUser();
+    const r = await kirim(u, '/reports', { title: 'Lampu mati', description: 'Lampu mati di gang', location: 'Gang', ...koord });
+    expect(r.status).toBe(400);
+    expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  test('PHOTO_STRICT_MODE: koordinat kosong juga ditolak; koordinat 0 dianggap angka sah', async () => {
+    process.env.PHOTO_STRICT_MODE = 'true';
+    const u = await buatUser();
+    const tolak = await kirim(u, '/reports', { title: 'Lampu mati', description: 'Lampu mati di gang', location: 'Gang' });
+    expect(tolak.status).toBe(400);
+    const nol = await kirim(u, '/reports', { title: 'Lampu mati nol', description: 'Lampu mati di titik nol', location: 'Titik nol', latitude: 0, longitude: 0 });
+    expect(nol.status).toBe(200);
+  });
+});
+
 describe('periksa catatan tahan-ubah dibatasi', () => {
   test('30 kali per 15 menit per akun; akun lain tidak terganggu', async () => {
     const [u, lain] = [await buatUser(), await buatUser()];

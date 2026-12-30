@@ -33,7 +33,11 @@ function titipkanKeJaringanUji(entry, simpan) {
 }
 
 const rapi = (teks) => (teks ?? '').trim().toLowerCase();
-const adaGps = ({ latitude, longitude }) => !!(latitude && longitude);
+const adaGps = ({ latitude, longitude }) => latitude != null && longitude != null;
+const lokasiKetat = () => process.env.LOCATION_STRICT_MODE === 'true';
+const fotoKetat = () => process.env.PHOTO_STRICT_MODE === 'true';
+const koordinatSah = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
+  && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 
 /** Hanya ulangan yang sama persis. Yang mirip tetap diterima; runFraudDetection hanya mencatatnya di log pemeriksaan. */
 async function tolakUlangan(tx, userId, baru) {
@@ -81,7 +85,7 @@ const formatLaporan = (laporan) => ({
 
 /** Foto diambil di tempat kejadian? Hanya memberi tahu, kecuali PHOTO_STRICT_MODE. */
 async function periksaFoto(imageUrl, lat, lng) {
-  if (!lat || !lng) {
+  if (lat == null || lng == null) {
     return { photoWarning: 'Foto dilampirkan tetapi lokasi GPS tidak tersedia. Pastikan GPS aktif saat mengambil foto dan melaporkan.' };
   }
   const hasil = await validatePhotoLocation(imageUrl, lat, lng).catch((e) => console.warn('[Laporan] Foto tidak bisa diperiksa:', e.message));
@@ -99,7 +103,7 @@ async function periksaFoto(imageUrl, lat, lng) {
 
 /** Lokasi di dalam batas RT warga? Hanya memberi tahu, kecuali LOCATION_STRICT_MODE. */
 async function periksaLokasi(rtRw, lat, lng) {
-  if (!lat || !lng || !rtRw) return {};
+  if (lat == null || lng == null || !rtRw) return {};
   let hasil;
   try {
     const batas = await batasRt(rtRw);
@@ -148,8 +152,13 @@ async function kirimLaporan(io, userId, { title, description, location, imageUrl
     throw new LaporanDitolak('Akun Anda belum diverifikasi oleh Admin RT/RW. Silakan hubungi Admin RT/RW untuk melakukan verifikasi akun Anda terlebih dahulu sebelum dapat membuat laporan.', 403, { requiresVerification: true });
   }
 
-  const lat = latitude ? parseFloat(latitude) : null;
-  const lng = longitude ? parseFloat(longitude) : null;
+  const kosong = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+  const lat = kosong(latitude) ? null : parseFloat(latitude);
+  const lng = kosong(longitude) ? null : parseFloat(longitude);
+  // Mode ketat tidak boleh fail-open: tanpa koordinat yang sah, pemeriksaan lokasi/foto tidak bisa dijalankan.
+  if ((lokasiKetat() || fotoKetat()) && !koordinatSah(lat, lng)) {
+    throw new LaporanDitolak('Koordinat lokasi wajib diisi dan harus berupa angka yang sah (latitude -90 sampai 90, longitude -180 sampai 180).');
+  }
   const rahasia = String(isSensitive) === 'true';
   const foto = imageUrl ? await periksaFoto(imageUrl, lat, lng) : {};
   const lokasi = await periksaLokasi(user.rtRw, lat, lng);

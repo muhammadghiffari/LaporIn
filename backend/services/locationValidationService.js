@@ -17,11 +17,14 @@ function validateLocationForRT(reportLat, reportLng, userRtRw, options = {}) {
     toleranceMeters = parseInt(process.env.LOCATION_TOLERANCE_METERS || '50'), // Default 50m tolerance
     strictMode = process.env.LOCATION_STRICT_MODE === 'true' // Default: warning only
   } = options;
-  if (!reportLat || !reportLng) {
+  const koordinatSah = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
+    && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+  if (!koordinatSah(reportLat, reportLng)) {
     return {
       isValid: false,
       distance: null,
-      mismatch: false,
+      mismatch: strictMode,
+      ...(strictMode && { shouldBlock: true }),
       error: 'Report coordinates tidak tersedia'
     };
   }
@@ -98,8 +101,8 @@ function validateLocationForRT(reportLat, reportLng, userRtRw, options = {}) {
     // Apply tolerance: radius + tolerance
     const effectiveRadius = userRtRw.rtRwRadius + toleranceMeters;
     isValid = distance <= effectiveRadius;
-    mismatch = distance > userRtRw.rtRwRadius; // Mismatch jika di luar radius asli (tanpa tolerance)
-    const shouldBlock = strictMode && (distance > userRtRw.rtRwRadius); // Block jika di luar radius asli
+    mismatch = !(distance <= userRtRw.rtRwRadius); // Mismatch jika di luar radius asli (tanpa tolerance)
+    const shouldBlock = strictMode && !(distance <= userRtRw.rtRwRadius); // Block jika di luar radius asli
 
     console.log('📍 Radius validation:', {
       isValid,
