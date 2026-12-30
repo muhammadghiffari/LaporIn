@@ -57,12 +57,12 @@ async function createReport({ userId, data, sekaliSaja }) {
     // Penulis status juga mengunci antrean sebelum mengunci akun.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${KUNCI_ANTREAN})`;
     if (sekaliSaja) await tolakUlangan(tx, userId, data);
-    const report = await tx.report.create({ data: { ...data, userId, status: 'pending' } });
+    const report = await tx.report.create({ data: { ...data, userId, status: 'pending' }, omit: { completionPhoto: true } });
     await tx.reportStatusHistory.create({ data: { reportId: report.id, status: 'pending', updatedBy: userId } });
     return { report, entry: await appendEntry(tx, report, userId) };
   });
   titipkanKeJaringanUji(entry, (blockchainTxHash) =>
-    prisma.report.update({ where: { id: report.id }, data: { blockchainTxHash } }));
+    prisma.report.update({ where: { id: report.id }, data: { blockchainTxHash }, omit: { completionPhoto: true } }));
   return report;
 }
 
@@ -222,7 +222,7 @@ async function changeStatus({ reportId, status, notes, userId, cancellationReaso
       where: { id: reportId, status: { in: ['pending', 'in_progress', 'resolved', 'rejected'] } }, data: { status, ...(cancellationReason && { cancellationReason }) },
     });
     if (!count) throw new LaporanDitolak('Status laporan ini sudah berubah atau tidak bisa diubah lagi');
-    const report = await tx.report.findUnique({ where: { id: reportId } });
+    const report = await tx.report.findUnique({ where: { id: reportId }, omit: { completionPhoto: true } });
     const history = await tx.reportStatusHistory.create({ data: { reportId, status, notes, updatedBy: userId } });
     return { report, history, entry: await appendEntry(tx, report, userId, notes) };
   });

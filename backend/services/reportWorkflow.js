@@ -39,7 +39,6 @@ const rwSama = (a, b) => {
   return !!rapiA && !!rapiB && rapiA.split('/')[1] === rapiB.split('/')[1];
 };
 const idAktor = (aktor) => aktor?.id ?? aktor?.userId;
-const tanpaFoto = ({ completionPhoto, ...laporan }) => laporan;
 
 /** Hak bertindak TIDAK memakai jalan pintas pemilik; hak lihat tetap di reportAccess.js. */
 function bolehBertindak(aktor, laporan) {
@@ -135,7 +134,7 @@ async function jalankanAksi({ actorId, reportId, action, notes, photo, revision,
       throw galat('Akun Anda belum diverifikasi oleh Admin RT/RW.', 403, { requiresVerification: true });
     }
     const laporan = await tx.report.findUnique({
-      where: { id: reportId }, include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
+      where: { id: reportId }, omit: { completionPhoto: true }, include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
     });
     if (!laporan) throw galat('Laporan tidak ditemukan.', 404);
     if (!bolehBertindak(aktor, laporan)) throw galat('Anda tidak memiliki akses ke laporan ini', 403);
@@ -162,13 +161,14 @@ async function jalankanAksi({ actorId, reportId, action, notes, photo, revision,
     }
     const baru = await tx.report.update({
       where: { id: reportId }, data,
+      omit: { completionPhoto: true },
       include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
     });
     const history = await tx.reportStatusHistory.create({
       data: { reportId, status: statusBaru, action, notes: catatan, photoHash, updatedBy: actorId, createdAt: waktu },
     });
     const entry = await appendEntry(tx, baru, actorId, catatan, { action, photoHash, createdAt: waktu });
-    return { laporan: tanpaFoto(baru), aktor, history, entry, oldStatus: laporan.status, action, revision: history.id };
+    return { laporan: baru, aktor, history, entry, oldStatus: laporan.status, action, revision: history.id };
   });
   titipkanKeJaringanUji(hasil.entry, hasil.history.id);
   return hasil;
@@ -190,7 +190,7 @@ async function batalkanLaporan({ actorId, reportId, reason }) {
       throw galat('Akun Anda belum diverifikasi oleh Admin RT/RW.', 403, { requiresVerification: true });
     }
     const laporan = await tx.report.findUnique({
-      where: { id: reportId }, include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
+      where: { id: reportId }, omit: { completionPhoto: true }, include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
     });
     if (!laporan) throw galat('Laporan tidak ditemukan.', 404);
     if (!bolehBatal(aktor, laporan)) throw galat('Anda tidak memiliki izin untuk membatalkan laporan ini', 403);
@@ -203,13 +203,14 @@ async function batalkanLaporan({ actorId, reportId, reason }) {
     const baru = await tx.report.update({
       where: { id: reportId },
       data: { status: 'cancelled', cancellationReason: pembatalan },
+      omit: { completionPhoto: true },
       include: { user: { select: { id: true, name: true, email: true, rtRw: true } } },
     });
     const history = await tx.reportStatusHistory.create({
       data: { reportId, status: 'cancelled', action: 'cancel', notes: catatan, updatedBy: actorId, createdAt: waktu },
     });
     const entry = await appendEntry(tx, baru, actorId, catatan, { action: 'cancel', photoHash: null, createdAt: waktu });
-    return { laporan: tanpaFoto(baru), aktor, history, entry, oldStatus: laporan.status, action: 'cancel', revision: history.id };
+    return { laporan: baru, aktor, history, entry, oldStatus: laporan.status, action: 'cancel', revision: history.id };
   });
   titipkanKeJaringanUji(hasil.entry, hasil.history.id);
   return hasil;
