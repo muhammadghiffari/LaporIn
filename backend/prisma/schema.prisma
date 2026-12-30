@@ -264,6 +264,7 @@ model LedgerEntry {
   prevHash  String   @map("prev_hash") @db.Char(64)
   hash      String   @unique @db.Char(64)
   createdAt DateTime @map("created_at")
+  hashVersion Int    @default(0) @map("hash_version")
 
   @@index([reportId])
   @@map("ledger_entries")
