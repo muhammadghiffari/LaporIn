@@ -3,6 +3,7 @@ Object.assign(process.env, {
   EMAIL_HOST: 'localhost', EMAIL_PORT: '587', EMAIL_USER: 'pengirim@example.com', EMAIL_PASS: 'x',
 });
 
+const request = require('supertest');
 const nodemailer = require('nodemailer');
 const buatTransport = jest.spyOn(nodemailer, 'createTransport');
 const { prisma } = require('./helpers/factory');
@@ -80,4 +81,27 @@ test('kegagalan SMTP melepas giliran tanpa membatalkan kode yang sudah diterima'
   expect(await sendVerificationCode(email)).toMatchObject({ success: false, status: 503 });
   expect(await sendVerificationCode(email)).toMatchObject({ success: true, codeId: pertama.codeId });
   expect(await verifyCode(email, baris.code)).toMatchObject({ success: true });
+});
+
+test('rotasi IPv6 dalam satu prefix /64 memakai satu jatah pasangan email', async () => {
+  const { app } = require('../server');
+  const sebelumnya = app.get('trust proxy');
+  app.set('trust proxy', 1);
+  const email = 'kuota-ipv6@example.com';
+  const mulai = Date.now();
+  const jam = jest.spyOn(Date, 'now');
+  const minta = (ip) => request(app).post('/api/auth/send-verification-code')
+    .set('X-Forwarded-For', ip).send({ email });
+  try {
+    for (let i = 1; i <= 5; i += 1) {
+      jam.mockReturnValue(mulai + i * (MENIT + 1000));
+      expect((await minta(`2001:db8:0:1::${i}`)).status).toBe(200);
+    }
+    jam.mockReturnValue(mulai + 6 * (MENIT + 1000));
+    expect((await minta('2001:db8:0:1::6')).status).toBe(429);
+    expect((await minta('2001:db8:0:2::1')).status).toBe(200);
+    expect(kirimEmail).toHaveBeenCalledTimes(6);
+  } finally {
+    app.set('trust proxy', sebelumnya);
+  }
 });
