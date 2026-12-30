@@ -264,6 +264,10 @@ describe('revisi dan balapan', () => {
 });
 
 describe('status akhir dan klien lama', () => {
+  test('layanan laporan tidak mengekspor penulis status lama', () => {
+    expect(require('../services/reportService')).not.toHaveProperty('changeStatus');
+  });
+
   test('laporan selesai atau dibatalkan tidak bisa diubah lagi', async () => {
     const warga = await buatUser({ rtRw: RT1 });
     const ketua = await buatUser({ role: 'ketua_rt', rtRw: RT1 });
