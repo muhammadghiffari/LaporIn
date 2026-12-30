@@ -87,12 +87,13 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
             ),
             const SizedBox(height: 8),
             
-            // Status badge dan Sensitif badge
-            Row(
+            // Status badge dan Sensitif badge - use Wrap for wrapping on narrow screens
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 if (_report!.isSensitive)
                   Container(
-                    margin: const EdgeInsets.only(right: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
                       color: Theme.of(context).brightness == Brightness.dark
@@ -119,11 +120,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                       ],
                     ),
                   ),
-                if (_report!.escalated) ...[
-                  const SizedBox(width: 8),
+                if (_report!.escalated)
                   ReportStatus.escalationBadge(),
-                ],
-                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(

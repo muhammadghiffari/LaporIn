@@ -113,6 +113,8 @@ class ReportStatus {
         return 'Sudah beres';
       case 'verify_not_done':
         return 'Belum beres';
+      case 'cancel':
+        return 'Dibatalkan';
       default:
         return action;
     }

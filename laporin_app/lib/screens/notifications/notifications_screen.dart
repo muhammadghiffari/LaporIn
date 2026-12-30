@@ -54,7 +54,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             'reportId': reportData['id'],
             'reportData': reportData, // Simpan data lengkap
             'timestamp': DateTime.parse(reportData['created_at'] ?? DateTime.now().toIso8601String()),
-            'isRead': reportData['status'] == 'resolved' || reportData['status'] == 'rejected' || reportData['status'] == 'cancelled',
+            // Normalize 'completed' to 'resolved' for read/unread status
+            'isRead': ['resolved', 'completed', 'rejected', 'cancelled'].contains(reportData['status']),
           };
           
           // Update title berdasarkan status
@@ -397,6 +398,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                                       );
                                                     },
                                                   ),
+                                                ],
+                                                // Escalation badge - separate from status, using Wrap for wrapping
+                                                if (reportData != null && reportData['escalated'] == true) ...[
+                                                  const SizedBox(width: 6),
+                                                  ReportStatus.escalationBadge(),
                                                 ],
                                                 const Spacer(),
                                                 Text(

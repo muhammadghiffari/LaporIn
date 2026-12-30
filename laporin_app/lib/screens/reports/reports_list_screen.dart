@@ -327,77 +327,80 @@ class _ReportsListScreenState extends ConsumerState<ReportsListScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              Row(
+              // Use Wrap for badges to prevent overflow on narrow screens
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      report.title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  Text(
+                    report.title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  if (report.isSensitive)
-                    Container(
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? Colors.orange[900]!.withOpacity(0.3)
-                            : Colors.orange[100],
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: Colors.orange[700]!,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.lock, size: 12, color: Colors.orange[700]),
-                          const SizedBox(width: 4),
-                          Text(
-                            'SENSITIF',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.orange[700],
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (report.isSensitive)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).brightness == Brightness.dark
+                                ? Colors.orange[900]!.withOpacity(0.3)
+                                : Colors.orange[100],
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.orange[700]!,
                             ),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.lock, size: 12, color: Colors.orange[700]),
+                              const SizedBox(width: 4),
+                              Text(
+                                'SENSITIF',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.orange[700],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (report.escalated)
+                        ReportStatus.escalationBadge(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? _getStatusColorWidget(report.status).withOpacity(0.2)
+                              : _getStatusColorWidget(report.status).withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _getStatusColorWidget(report.status)
+                                .withOpacity(Theme.of(context).brightness == Brightness.dark ? 0.5 : 0.3),
+                          ),
+                        ),
+                        child: Text(
+                          _getStatusLabel(report.status),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: _getStatusColorWidget(report.status),
+                          ),
+                        ),
                       ),
-                    ),
-                  if (report.escalated) ...[
-                    const SizedBox(width: 8),
-                    ReportStatus.escalationBadge(),
-                  ],
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? _getStatusColorWidget(report.status).withOpacity(0.2)
-                          : _getStatusColorWidget(report.status).withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: _getStatusColorWidget(report.status)
-                            .withOpacity(Theme.of(context).brightness == Brightness.dark ? 0.5 : 0.3),
-                      ),
-                    ),
-                    child: Text(
-                      _getStatusLabel(report.status),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: _getStatusColorWidget(report.status),
-                      ),
-                    ),
+                    ],
                   ),
                 ],
               ),

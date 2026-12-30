@@ -106,6 +106,10 @@ void main() {
         expect(ReportStatus.actionLabel('verify_not_done'), 'Belum beres');
       });
 
+      test('returns Dibatalkan for cancel', () {
+        expect(ReportStatus.actionLabel('cancel'), 'Dibatalkan');
+      });
+
       test('returns - for null', () {
         expect(ReportStatus.actionLabel(null), '-');
       });
@@ -141,6 +145,103 @@ void main() {
         // completed is handled as alias for resolved in label/color
         expect(ReportStatus.allStatuses, isNot(contains('completed')));
       });
+    });
+
+    group('escalationBadge', () {
+      test('returns widget with correct label', () {
+        final badge = ReportStatus.escalationBadge();
+        expect(badge, isA<Container>());
+        final container = badge as Container;
+        final child = container.child;
+        expect(child, isA<Row>());
+        final row = child as Row;
+        expect(row.children.length, 2);
+        expect(row.children[0], isA<Icon>());
+        expect(row.children[1], isA<Text>());
+        final text = row.children[1] as Text;
+        expect(text.data, 'Diteruskan ke RW');
+      });
+    });
+  });
+
+  group('Report model C1 contract fixture', () {
+    test('fromJson handles full C1 contract with escalated, escalated_at, has_completion_photo, history', () {
+      final json = {
+        'id': 42,
+        'user_id': 7,
+        'title': 'Jalan berlubang',
+        'description': 'Lubang besar di depan rumah',
+        'location': 'Jl. Mawar No. 10',
+        'category': 'infrastruktur',
+        'urgency': 'tinggi',
+        'status': 'awaiting_verification',
+        'created_at': '2025-11-15T08:30:00.000Z',
+        'updated_at': '2025-11-16T10:00:00.000Z',
+        'user_name': 'Budi Santoso',
+        'user_email': 'budi@example.com',
+        'rt_rw': '001/005',
+        'is_sensitive': false,
+        'escalated': true,
+        'escalated_at': '2025-11-15T14:22:00.000Z',
+        'has_completion_photo': true,
+        'history': [
+          {
+            'status': 'pending',
+            'action': 'accept',
+            'notes': 'Laporan diterima oleh RT',
+            'created_at': '2025-11-15T09:00:00.000Z',
+          },
+          {
+            'status': 'in_progress',
+            'action': 'work_done',
+            'notes': 'Sudah ditambal',
+            'created_at': '2025-11-16T09:00:00.000Z',
+          },
+          {
+            'status': 'awaiting_verification',
+            'action': 'escalate',
+            'notes': 'Diteruskan ke RW untuk verifikasi',
+            'created_at': '2025-11-16T10:00:00.000Z',
+          },
+        ],
+      };
+
+      final report = Report.fromJson(json);
+
+      expect(report.id, 42);
+      expect(report.title, 'Jalan berlubang');
+      expect(report.status, 'awaiting_verification');
+      expect(report.escalated, isTrue);
+      expect(report.escalatedAt, '2025-11-15T14:22:00.000Z');
+      expect(report.hasCompletionPhoto, isTrue);
+      expect(report.history, isNotNull);
+      expect(report.history!.length, 3);
+      expect(report.history!.first.action, 'accept');
+      expect(report.history!.first.status, 'pending');
+      expect(report.history![1].action, 'work_done');
+      expect(report.history![2].action, 'escalate');
+    });
+
+    test('fromJson handles missing optional C1 fields with defaults', () {
+      final json = {
+        'id': 1,
+        'user_id': 1,
+        'title': 'Test',
+        'description': 'Test',
+        'location': 'Test',
+        'category': 'Test',
+        'urgency': 'tinggi',
+        'status': 'pending',
+        'created_at': '2024-01-01T00:00:00.000Z',
+        'updated_at': '2024-01-01T00:00:00.000Z',
+      };
+
+      final report = Report.fromJson(json);
+
+      expect(report.escalated, isFalse);
+      expect(report.escalatedAt, isNull);
+      expect(report.hasCompletionPhoto, isFalse);
+      expect(report.history, isNull);
     });
   });
 
