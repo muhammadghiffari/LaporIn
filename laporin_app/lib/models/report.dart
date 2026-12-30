@@ -18,6 +18,10 @@ class Report {
   final String? userEmail;
   final String? rtRw;
   final bool isSensitive; // Laporan sensitif/rahasia
+  final bool escalated;
+  final String? escalatedAt;
+  final bool hasCompletionPhoto;
+  final List<ReportHistory>? history;
 
   Report({
     required this.id,
@@ -39,9 +43,18 @@ class Report {
     this.userEmail,
     this.rtRw,
     this.isSensitive = false,
+    this.escalated = false,
+    this.escalatedAt,
+    this.hasCompletionPhoto = false,
+    this.history,
   });
 
   factory Report.fromJson(Map<String, dynamic> json) {
+    final historyData = json['history'] as List?;
+    final history = historyData != null
+        ? historyData.map((e) => ReportHistory.fromJson(e as Map<String, dynamic>)).toList()
+        : null;
+
     return Report(
       id: json['id'] ?? 0,
       userId: json['user_id'] ?? json['userId'] ?? 0,
@@ -66,6 +79,10 @@ class Report {
       userEmail: json['user_email'] ?? json['userEmail'],
       rtRw: json['rt_rw'] ?? json['rtRw'],
       isSensitive: json['is_sensitive'] ?? json['isSensitive'] ?? false,
+      escalated: json['escalated'] ?? false,
+      escalatedAt: json['escalated_at'] ?? json['escalatedAt'],
+      hasCompletionPhoto: json['has_completion_photo'] ?? json['hasCompletionPhoto'] ?? false,
+      history: history,
     );
   }
 
@@ -80,6 +97,31 @@ class Report {
       'latitude': latitude,
       'longitude': longitude,
     };
+  }
+}
+
+class ReportHistory {
+  final String status;
+  final String? action;
+  final String? notes;
+  final DateTime createdAt;
+
+  ReportHistory({
+    required this.status,
+    this.action,
+    this.notes,
+    required this.createdAt,
+  });
+
+  factory ReportHistory.fromJson(Map<String, dynamic> json) {
+    return ReportHistory(
+      status: json['status'] ?? '',
+      action: json['action'],
+      notes: json['notes'],
+      createdAt: json['created_at'] != null
+          ? DateTime.parse(json['created_at'])
+          : DateTime.now(),
+    );
   }
 }
 
