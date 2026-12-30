@@ -133,7 +133,10 @@ describe('persetujuan dan kerahasiaan di chat', () => {
     const { body } = await chat(u, 'tolong jangan sebarkan ini, ada masalah keluarga');
     expect(groq.state.diterima).toEqual([]);
     expect((await ambilDraft(u.id)).reportData.isSensitive).toBe(true);
-    expect(body.reportData).toMatchObject({ ...DRAF_UJI, isSensitive: true });
+    expect(body).toMatchObject({
+      keFormulir: true, drafFormulir: { title: DRAF_UJI.title, description: DRAF_UJI.description, isSensitive: true },
+    });
+    expect(body.reportData).toBeUndefined();
     expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
   });
 

@@ -249,14 +249,26 @@ test('perintah singkat tanpa draf ditangani lokal', async () => {
   expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
 });
 
-test('draf rahasia yang dikirim dengan mengetik "kirim laporan" tidak dikirim lagi ke model', async () => {
+test.each([
+  ['konfirmasi ketik', { role: 'user', content: 'kirim laporan' }, false],
+  ['foto saat menunggu bukti', { role: 'user', content: '[Gambar terlampir]', imageUrl: 'data:image/png;base64,AAAA' }, true],
+])('draf rahasia saat %s hanya diarahkan ke formulir', async (_, pesan, pendingPhoto) => {
   const u = await buatUser();
-  const isi = 'Tetangga saya mengalami masalah di rumahnya';
-  await simpanDraft(u.id, { ...DRAF, description: isi, isSensitive: true });
+  const description = 'Tetangga saya mengalami masalah di rumahnya';
+  await simpanDraft(u.id, { ...DRAF, description, isSensitive: true, pendingPhoto });
   groq.state.diterima.length = 0;
   const { body } = await request(app).post('/api/chat').set('Authorization', u.auth)
-    .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, { role: 'user', content: 'kirim laporan' }] });
-  expect(body.reportCreated).toBe(true);
+    .send({ messages: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Ini drafnya' }, pesan] });
+  expect(body).toMatchObject({
+    keFormulir: true,
+    drafFormulir: { title: DRAF.title, description, location: DRAF.location, isSensitive: true },
+    reply: expect.stringMatching(/formulir/i),
+  });
+  expect(body.reportData).toBeUndefined();
+  expect(body.awaitingConfirmation).toBeUndefined();
+  expect(body.reportCreated).toBeUndefined();
+  expect((await ambilDraft(u.id)).reportData).toMatchObject({ isSensitive: true, description });
+  expect(await prisma.report.count({ where: { userId: u.id } })).toBe(0);
   expect(groq.state.diterima).toEqual([]);
 });
 
