@@ -152,27 +152,6 @@ class SettingsScreen extends ConsumerWidget {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.notifications, color: Colors.blue),
-                  title: const Text('Notifikasi'),
-                  subtitle: const Text('Pengaturan notifikasi'),
-                  trailing: Switch(
-                    value: true, // TODO: Load from SharedPreferences
-                    onChanged: (value) {
-                      // TODO: Save to SharedPreferences and implement push notifications
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            value
-                                ? 'Notifikasi diaktifkan'
-                                : 'Notifikasi dinonaktifkan',
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
                   leading: const Icon(Icons.dark_mode, color: Colors.blue),
                   title: const Text('Mode Gelap'),
                   subtitle: const Text('Tema aplikasi'),
