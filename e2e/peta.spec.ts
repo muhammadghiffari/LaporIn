@@ -78,3 +78,12 @@ test('peta di ponsel: panel tidak saling menutupi, tombol kembali bisa ditekan, 
   expect(await tertutup(/Kembali/), 'tombol kembali saat panel terbuka').toBe(false);
   expect(await tertutup(/^Cari$/), 'tombol cari').toBe(false);
 });
+
+test('meninggalkan peta saat masih memperbesar tidak menimbulkan kesalahan', async ({ page }) => {
+  await bukaPeta(page, 'admin');
+  await page.waitForTimeout(800);
+  await page.locator('.leaflet-control-zoom-in').click();
+  await page.getByRole('button', { name: /Kembali ke Dashboard/ }).click();
+  await page.waitForURL('**/dashboard');
+  await page.waitForTimeout(600); // animasi zoom berakhir 250 ms sesudah dimulai
+});

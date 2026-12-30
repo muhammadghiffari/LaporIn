@@ -60,7 +60,12 @@ export default function PetaOsm({ areas, pins, balon, fokus, batas, onKlik, onGe
     m.on('moveend', () => { const c = m.getCenter(); kejadian.current.onGeser?.({ lat: c.lat, lng: c.lng }); });
     lapisan.current = L.layerGroup().addTo(m);
     setPeta(m);
-    return () => { m.remove(); setPeta(null); };
+    return () => {
+      // Animasi zoom yang belum selesai akan memanggil peta yang sudah dibongkar (error _leaflet_pos).
+      (m as unknown as { _animatingZoom: boolean })._animatingZoom = false;
+      m.remove();
+      setPeta(null);
+    };
   }, []);
 
   useEffect(() => {

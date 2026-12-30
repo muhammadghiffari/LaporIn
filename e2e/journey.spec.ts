@@ -98,6 +98,7 @@ test('ponsel 390 px dan papan ketik: masuk dan melapor tanpa tetikus, tidak ada 
     throw new Error(`"${nama}" tidak bisa dicapai dengan Tab`);
   };
   await page.goto('/login');
+  await expect(page.getByLabel('Email')).toBeVisible(); // halaman baru digambar setelah JavaScript dimuat
   await tab('Email'); await page.keyboard.type('warga5@example.com');
   await tab('Password'); await page.keyboard.type(process.env.E2E_PASSWORD!);
   await page.keyboard.press('Enter');
