@@ -34,6 +34,7 @@ import {
 } from '@mui/icons-material';
 import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar } from '@mui/x-data-grid';
 import { exportToExcel, formatUsersForExcel } from '@/lib/exportToExcel';
+import PilihRtRw, { rtRwBelumLengkap } from '@/components/PilihRtRw';
 
 interface UserRow {
   id: number;
@@ -55,7 +56,7 @@ export default function AdminSystemPanel() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const itemsPerPage = 50; // Increased for better pagination, especially for superadmin
-  
+
   // Form state
   const [openDialog, setOpenDialog] = useState(false);
   const [editDialog, setEditDialog] = useState(false);
@@ -79,11 +80,11 @@ export default function AdminSystemPanel() {
   const [editFormError, setEditFormError] = useState('');
   const [formLoading, setFormLoading] = useState(false);
   const [editFormLoading, setEditFormLoading] = useState(false);
-  
+
   // Get allowed roles based on current user role
   const getAllowedRoles = () => {
     const currentRole = user?.role || '';
-    
+
     if (currentRole === 'admin' || currentRole === 'admin_sistem') {
       return ['warga', 'pengurus', 'sekretaris_rt', 'sekretaris', 'ketua_rt', 'admin_rw', 'admin'];
     }
@@ -98,7 +99,7 @@ export default function AdminSystemPanel() {
     }
     return []; // Pengurus dan warga tidak bisa buat user
   };
-  
+
   const allowedRoles = getAllowedRoles();
 
   const fetchUsers = async () => {
@@ -109,10 +110,10 @@ export default function AdminSystemPanel() {
       if (role && role !== 'all') params.set('role', role);
       params.set('limit', itemsPerPage.toString());
       params.set('offset', ((page - 1) * itemsPerPage).toString());
-      
+
       const { data } = await api.get(`/auth/users?${params.toString()}`);
-      
-      
+
+
       // Handle both array and object response
       if (Array.isArray(data)) {
         setUsers(data);
@@ -168,7 +169,12 @@ export default function AdminSystemPanel() {
       setFormError('Nama, email, password, dan role wajib diisi');
       return;
     }
-    
+
+    if (rtRwBelumLengkap(formData.rt_rw)) {
+      setFormError('Pilih RT dan RW.');
+      return;
+    }
+
     setFormLoading(true);
     try {
       const response = await api.post('/auth/users', {
@@ -179,11 +185,11 @@ export default function AdminSystemPanel() {
         rt_rw: formData.rt_rw || null,
         jenis_kelamin: formData.jenis_kelamin || null,
       });
-      
+
       // Show success message
       const successMsg = response.data.message || 'User berhasil dibuat!';
       showSuccess(successMsg);
-      
+
       setOpenDialog(false);
       setFormData({
         name: '',
@@ -202,7 +208,7 @@ export default function AdminSystemPanel() {
       setFormLoading(false);
     }
   };
-  
+
   const handleOpenDialog = () => {
     // Auto-fill RT/RW based on current user
     setFormData({
@@ -233,12 +239,17 @@ export default function AdminSystemPanel() {
   const handleUpdateUser = async () => {
     setEditFormError('');
     if (!editingUser) return;
-    
+
     if (!editFormData.name || !editFormData.email || !editFormData.role) {
       setEditFormError('Nama, email, dan role wajib diisi');
       return;
     }
-    
+
+    if (rtRwBelumLengkap(editFormData.rt_rw)) {
+      setEditFormError('Pilih RT dan RW.');
+      return;
+    }
+
     setEditFormLoading(true);
     try {
       const response = await api.put(`/auth/users/${editingUser.id}`, {
@@ -250,10 +261,10 @@ export default function AdminSystemPanel() {
         rt_rw_awal: editingUser.rt_rw || null,
         jenis_kelamin: editFormData.jenis_kelamin || null,
       });
-      
+
       const successMsg = response.data.message || 'User berhasil diperbarui!';
       showSuccess(successMsg);
-      
+
       setEditDialog(false);
       setEditingUser(null);
       fetchUsers();
@@ -279,7 +290,7 @@ export default function AdminSystemPanel() {
     }
     return 'Kelola Pengguna';
   };
-  
+
   // Get description based on role
   const getPageDescription = () => {
     const currentRole = user?.role || '';
@@ -541,10 +552,10 @@ export default function AdminSystemPanel() {
               getActions: (params: any) => {
                 const currentRole = user?.role || '';
                 const targetRole = params.row.role;
-                
+
                 // Cek apakah user bisa hapus target user
                 let canDelete = false;
-                
+
                 if (currentRole === 'admin' || currentRole === 'admin_sistem') {
                   // Akun admin tidak bisa dihapus siapa pun
                   canDelete = targetRole !== 'admin' && targetRole !== 'admin_sistem';
@@ -556,12 +567,12 @@ export default function AdminSystemPanel() {
                   // RT/Sekretaris: hanya bisa hapus warga di RT mereka
                   canDelete = targetRole === 'warga';
                 }
-                
+
                 // Cegah hapus diri sendiri
                 if (params.row.id === user?.id) {
                   canDelete = false;
                 }
-                
+
                 // Cek apakah user bisa edit target user (hanya superadmin)
                 let canEdit = false;
                 if (currentRole === 'admin' || currentRole === 'admin_sistem') {
@@ -572,9 +583,9 @@ export default function AdminSystemPanel() {
                     canEdit = targetRole !== 'admin' && targetRole !== 'admin_sistem';
                   }
                 }
-                
+
                 const actions = [];
-                
+
                 // Edit action (hanya untuk superadmin)
                 if (canEdit) {
                   actions.push(
@@ -587,7 +598,7 @@ export default function AdminSystemPanel() {
                     />
                   );
                 }
-                
+
                 // Delete action
                 if (canDelete) {
                   actions.push(
@@ -600,7 +611,7 @@ export default function AdminSystemPanel() {
                     />
                   );
                 }
-                
+
                 return actions;
               },
             },
@@ -694,8 +705,9 @@ export default function AdminSystemPanel() {
               }}
             />
             <FormControl fullWidth size="medium" required>
-              <InputLabel>Role *</InputLabel>
+              <InputLabel id="isian-1">Role *</InputLabel>
               <Select
+                labelId="isian-1"
                 value={formData.role}
                 onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                 label="Role *"
@@ -715,31 +727,19 @@ export default function AdminSystemPanel() {
                 </Alert>
               )}
             </FormControl>
-            <TextField
-              fullWidth
-              label="RT/RW"
-              placeholder="Format: RT001/RW005"
-              value={formData.rt_rw}
-              onChange={(e) => setFormData({ ...formData, rt_rw: e.target.value })}
-              variant="outlined"
-              size="medium"
-              required={user?.role !== 'admin' && user?.role !== 'admin_sistem'}
-              helperText={
-                user?.role === 'admin_rw' 
-                  ? `Harus di RT dalam RW ${user?.rt_rw?.split('/')[1] || ''}`
-                  : user?.role === 'ketua_rt' || user?.role === 'sekretaris_rt' || user?.role === 'sekretaris'
-                  ? `Harus sama dengan RT/RW Anda: ${user?.rt_rw || ''}`
-                  : 'Format: RT001/RW005'
-              }
-              sx={{
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: 2,
-                },
-              }}
+            <PilihRtRw
+              nilai={formData.rt_rw}
+              onUbah={(rt_rw) => setFormData({ ...formData, rt_rw })}
+              wajib={user?.role !== 'admin' && user?.role !== 'admin_sistem'}
+              hanyaRw={formData.role === 'admin_rw'}
+              kunciRt={['ketua_rt', 'sekretaris_rt', 'sekretaris'].includes(user?.role || '')}
+              kunciRw={['ketua_rt', 'sekretaris_rt', 'sekretaris', 'admin_rw'].includes(user?.role || '')}
+              keterangan={user?.role === 'admin_rw' ? 'RW mengikuti wilayah Anda.' : undefined}
             />
             <FormControl fullWidth size="medium">
-              <InputLabel>Jenis Kelamin (opsional)</InputLabel>
+              <InputLabel id="isian-2">Jenis Kelamin (opsional)</InputLabel>
               <Select
+                labelId="isian-2"
                 value={formData.jenis_kelamin}
                 onChange={(e) => setFormData({ ...formData, jenis_kelamin: e.target.value })}
                 label="Jenis Kelamin (opsional)"
@@ -810,8 +810,9 @@ export default function AdminSystemPanel() {
               }}
             />
             <FormControl fullWidth size="medium" required>
-              <InputLabel>Role *</InputLabel>
+              <InputLabel id="isian-3">Role *</InputLabel>
               <Select
+                labelId="isian-3"
                 value={editFormData.role}
                 onChange={(e) => setEditFormData({ ...editFormData, role: e.target.value })}
                 label="Role *"
@@ -826,24 +827,15 @@ export default function AdminSystemPanel() {
                 ))}
               </Select>
             </FormControl>
-            <TextField
-              fullWidth
-              label="RT/RW"
-              placeholder="Format: RT001/RW005"
-              value={editFormData.rt_rw}
-              onChange={(e) => setEditFormData({ ...editFormData, rt_rw: e.target.value })}
-              variant="outlined"
-              size="medium"
-              helperText="Format: RT001/RW005"
-              sx={{
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: 2,
-                },
-              }}
+            <PilihRtRw
+              nilai={editFormData.rt_rw}
+              onUbah={(rt_rw) => setEditFormData({ ...editFormData, rt_rw })}
+              hanyaRw={editFormData.role === 'admin_rw'}
             />
             <FormControl fullWidth size="medium">
-              <InputLabel>Jenis Kelamin (opsional)</InputLabel>
+              <InputLabel id="isian-4">Jenis Kelamin (opsional)</InputLabel>
               <Select
+                labelId="isian-4"
                 value={editFormData.jenis_kelamin}
                 onChange={(e) => setEditFormData({ ...editFormData, jenis_kelamin: e.target.value })}
                 label="Jenis Kelamin (opsional)"

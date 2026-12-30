@@ -15,7 +15,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _rtRwController = TextEditingController();
+  String? _rt;
+  String? _rw;
   final _codeController = TextEditingController();
   String? _selectedGender;
   bool _sendingCode = false;
@@ -25,7 +26,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
-    _rtRwController.dispose();
     _codeController.dispose();
     super.dispose();
   }
@@ -65,7 +65,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       'name': _nameController.text.trim(),
       'email': _emailController.text.trim(),
       'password': _passwordController.text,
-      'rt_rw': _rtRwController.text.trim(),
+      'rt_rw': '$_rt/$_rw',
       'jenis_kelamin': _selectedGender == 'L' ? 'laki_laki' : 'perempuan',
       'code': _codeController.text.trim(),
     });
@@ -80,6 +80,25 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       ),
     );
     if (berhasil) Navigator.of(context).pop();
+  }
+
+  /// RT/RW dipilih dari daftar supaya warga tidak salah ketik formatnya.
+  Widget _pilihWilayah(String awalan, String? terpilih, ValueChanged<String?> simpan) {
+    return DropdownButtonFormField<String>(
+      value: terpilih,
+      isExpanded: true,
+      menuMaxHeight: 320,
+      decoration: InputDecoration(labelText: awalan),
+      items: [
+        for (var i = 1; i <= 50; i++)
+          DropdownMenuItem(
+            value: '$awalan${'$i'.padLeft(3, '0')}',
+            child: Text('$awalan ${'$i'.padLeft(3, '0')}'),
+          ),
+      ],
+      onChanged: (v) => setState(() => simpan(v)),
+      validator: (v) => v == null ? '$awalan harus dipilih' : null,
+    );
   }
 
   @override
@@ -176,14 +195,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     },
                   ),
                   const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _rtRwController,
-                    decoration: const InputDecoration(
-                      labelText: 'RT/RW (contoh: RT001/RW005)',
-                      prefixIcon: Icon(Icons.home),
-                    ),
-                    validator: (value) =>
-                        value?.isEmpty ?? true ? 'RT/RW harus diisi' : null,
+                  Row(
+                    children: [
+                      Expanded(child: _pilihWilayah('RT', _rt, (v) => _rt = v)),
+                      const SizedBox(width: 12),
+                      Expanded(child: _pilihWilayah('RW', _rw, (v) => _rw = v)),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(

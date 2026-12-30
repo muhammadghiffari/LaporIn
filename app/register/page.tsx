@@ -6,6 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import useAuthStore from '@/store/authStore';
 import AppIcon from '@/app/assets/logo/icon.png';
+import PilihRtRw from '@/components/PilihRtRw';
 
 const INPUT = 'w-full h-[50px] px-4 py-3 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-gray-900 bg-white placeholder:text-gray-500';
 
@@ -91,9 +92,7 @@ export default function RegisterPage() {
           <Kolom id="ulangi" label="Ulangi password">
             <input id="ulangi" type="password" autoComplete="new-password" required value={data.ulangi} onChange={isi} className={INPUT} />
           </Kolom>
-          <Kolom id="rt_rw" label="RT/RW">
-            <input id="rt_rw" required pattern="RT\d{3}/RW\d{3}" title="Contoh: RT001/RW005" value={data.rt_rw} onChange={isi} placeholder="RT001/RW005" className={INPUT} />
-          </Kolom>
+          <PilihRtRw wajib nilai={data.rt_rw} onUbah={(rt_rw) => setData({ ...data, rt_rw })} />
           <Kolom id="jenis_kelamin" label="Jenis kelamin">
             <select id="jenis_kelamin" required value={data.jenis_kelamin} onChange={isi} className={INPUT}>
               <option value="">Pilih</option>
