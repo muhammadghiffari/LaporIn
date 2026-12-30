@@ -374,6 +374,12 @@ describe('laporan yang dikirim dengan mengetik di chat mengikuti aturan formulir
       const id = await kirim(u, pertama);
       expect(id).toEqual(expect.any(Number));
       await prisma.report.update({ where: { id }, data: { status } });
+      if (_ === 'chat' && kedua.isSensitive) {
+        // Draf rahasia tidak dikirim lewat chat; warga diarahkan ke formulir dengan tanda Rahasia.
+        expect(await kirim(u, kedua)).toBeUndefined();
+        expect(await jumlah(u)).toBe(1);
+        return;
+      }
       expect(await kirim(u, kedua)).toEqual(expect.any(Number));
       expect(await jumlah(u)).toBe(2);
     });
