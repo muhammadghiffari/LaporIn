@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import axios from 'axios';
 import api, { pesanError } from '@/lib/api';
 import useAuthStore from '@/store/authStore';
 import Layout from '@/components/Layout';
 import RecordCheck from '@/components/RecordCheck';
-import { labelStatus } from '@/lib/status';
+import { labelStatus, colorStatus, labelAction, isEscalated } from '@/lib/status';
 import { hasPermission, PERMISSIONS } from '@/lib/permissions';
-import { ArrowLeft, Home, FileText, Calendar, MapPin, Tag, AlertCircle, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { ArrowLeft, Home, FileText, Calendar, MapPin, Tag, AlertCircle, CheckCircle2, Clock, XCircle, Image as ImageIcon, ExternalLink, Loader2, X } from 'lucide-react';
 import Link from 'next/link';
 import { initSocket, disconnectSocket } from '@/lib/socket';
 import { useToast } from '@/hooks/useToast';
@@ -25,29 +26,49 @@ interface Report {
   location: string;
   image_url?: string;
   ai_summary: string;
-  is_sensitive?: boolean; // Laporan sensitif/rahasia
+  is_sensitive?: boolean;
   cancellation_reason?: string;
   created_at: string;
   user_name?: string;
   rt_rw?: string;
+  escalated?: boolean;
+  escalated_at?: string | null;
+  revision?: number;
+  allowed_actions?: string[];
+  has_completion_photo?: boolean;
   history: Array<{
     id: number;
     status: string;
+    action?: string | null;
     notes: string;
     created_at: string;
     updated_by_name: string;
   }>;
 }
 
+type ActionType = 'accept' | 'reject' | 'escalate' | 'work_done' | 'verify_done' | 'verify_not_done';
+
+const ACTION_LABELS: Record<ActionType, string> = {
+  accept: 'Terima',
+  reject: 'Tolak',
+  escalate: 'Teruskan ke RW',
+  work_done: 'Sudah dikerjakan',
+  verify_done: 'Sudah beres',
+  verify_not_done: 'Belum beres',
+};
+
+const ACTION_REQUIRES_NOTES: ActionType[] = ['reject', 'escalate', 'verify_not_done'];
+const ACTION_REQUIRES_PHOTO: ActionType[] = ['work_done'];
+
 // Helper function to format image URL for display
 function formatImageUrl(imageUrl?: string): string {
   if (!imageUrl) return '';
-  
+
   // If it's already a data URL or HTTP/HTTPS URL, return as is
   if (imageUrl.startsWith('data:image') || imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
     return imageUrl;
   }
-  
+
   // If it's a base64 string without prefix, add the prefix
   // Check if it looks like base64 (starts with /9j/ for JPEG or iVBOR for PNG or long string)
   if (imageUrl.startsWith('/9j/') || imageUrl.startsWith('iVBOR') || imageUrl.length > 100) {
@@ -62,10 +83,10 @@ function formatImageUrl(imageUrl?: string): string {
     } else if (imageUrl.startsWith('UklGR')) {
       mimeType = 'image/webp';
     }
-    
+
     return `data:${mimeType};base64,${imageUrl}`;
   }
-  
+
   return imageUrl;
 }
 
@@ -79,6 +100,15 @@ export default function ReportDetailPage() {
   const [batalkanTerbuka, setBatalkanTerbuka] = useState(false);
   const [alasanBatal, setAlasanBatal] = useState('');
   const [membatalkan, setMembatalkan] = useState(false);
+  // Action dialog states
+  const [actionDialog, setActionDialog] = useState<{ type: ActionType | null; loading: boolean }>({ type: null, loading: false });
+  const [actionNotes, setActionNotes] = useState('');
+  const [actionPhoto, setActionPhoto] = useState<string | null>(null);
+  const [actionPhotoFile, setActionPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [completionPhoto, setCompletionPhoto] = useState<string | null>(null);
+  const [loadingCompletionPhoto, setLoadingCompletionPhoto] = useState(false);
+  const [showCompletionPhoto, setShowCompletionPhoto] = useState(false);
   const { toasts, success, error, removeToast } = useToast();
 
   useEffect(() => {
@@ -117,14 +147,191 @@ export default function ReportDetailPage() {
     return () => { clearInterval(berkala); disconnectSocket(); };
   }, [hasCheckedAuth, isAuthenticated, router, params.id, fetchReport]);
 
-  const ubahStatus = async (status: string) => {
-    try {
-      await api.patch(`/reports/${params.id}/status`, { status });
-      await fetchReport();
-      success(`Status diubah menjadi: ${labelStatus(status)}`);
-    } catch (err) {
-      error(pesanError(err, 'Status gagal diubah.'));
+  // Resize image to max 1280px width, JPEG quality 0.7
+  const resizeImage = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+
+      img.onload = () => {
+        const maxWidth = 1280;
+        let { width, height } = img;
+
+        if (width > maxWidth) {
+          height = (height * maxWidth) / width;
+          width = maxWidth;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        if (!ctx) {
+          reject(new Error('Canvas context not available'));
+          return;
+        }
+
+        ctx.drawImage(img, 0, 0, width, height);
+
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              reject(new Error('Failed to create blob'));
+              return;
+            }
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          },
+          'image/jpeg',
+          0.7
+        );
+      };
+
+      img.onerror = () => reject(new Error('Failed to load image'));
+      img.src = URL.createObjectURL(file);
+    });
+  };
+
+  const handleActionClick = (type: ActionType) => {
+    setActionDialog({ type, loading: false });
+    setActionNotes('');
+    setActionPhoto(null);
+    setActionPhotoFile(null);
+    setPhotoPreview(null);
+  };
+
+  const closeActionDialog = () => {
+    setActionDialog({ type: null, loading: false });
+    setActionNotes('');
+    setActionPhoto(null);
+    setActionPhotoFile(null);
+    setPhotoPreview(null);
+  };
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      error('File harus berupa gambar');
+      return;
     }
+
+    try {
+      const dataUrl = await resizeImage(file);
+
+      // Check size (3 MB = 3 * 1024 * 1024 bytes)
+      // data URL is base64, so roughly 4/3 of actual size
+      const sizeInBytes = Math.round((dataUrl.length * 3) / 4);
+      if (sizeInBytes > 3 * 1024 * 1024) {
+        error('Ukuran foto maksimal 3 MB setelah diperkecil');
+        return;
+      }
+
+      setActionPhotoFile(file);
+      setActionPhoto(dataUrl);
+      setPhotoPreview(dataUrl);
+    } catch (err) {
+      error('Gagal memproses foto');
+    }
+  };
+
+  const executeAction = async () => {
+    const { type, loading } = actionDialog;
+    if (!type || loading || !report) return;
+
+    const requiresNotes = ACTION_REQUIRES_NOTES.includes(type);
+    const requiresPhoto = ACTION_REQUIRES_PHOTO.includes(type);
+
+    if (requiresNotes && !actionNotes.trim()) {
+      return; // Submit button is disabled anyway
+    }
+
+    if (requiresPhoto && !actionPhoto) {
+      error('Foto bukti wajib diunggah');
+      return;
+    }
+
+    setActionDialog(prev => ({ ...prev, loading: true }));
+
+    try {
+      const body: Record<string, unknown> = {
+        action: type,
+        revision: report.revision ?? 0,
+      };
+
+      if (requiresNotes) {
+        body.notes = actionNotes.trim();
+      }
+
+      if (requiresPhoto && actionPhoto) {
+        body.photo = actionPhoto;
+      }
+
+      await api.patch(`/reports/${params.id}/status`, body);
+      success(`Aksi "${ACTION_LABELS[type]}" berhasil`);
+      closeActionDialog();
+      await fetchReport();
+    } catch (err) {
+      const msg = pesanError(err, 'Aksi gagal');
+      error(msg);
+      // On 409 or any error, reload to get fresh state
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        await fetchReport();
+      }
+    } finally {
+      setActionDialog(prev => ({ ...prev, loading: false }));
+    }
+  };
+
+  const handleEscalate = async () => {
+    if (!report) return;
+
+    if (!actionNotes.trim()) return;
+
+    setActionDialog(prev => ({ ...prev, loading: true }));
+
+    try {
+      await api.post(`/reports/${params.id}/escalate`, {
+        notes: actionNotes.trim(),
+        revision: report.revision ?? 0,
+      });
+      success('Laporan diteruskan ke RW');
+      closeActionDialog();
+      await fetchReport();
+    } catch (err) {
+      const msg = pesanError(err, 'Gagal meneruskan ke RW');
+      error(msg);
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        await fetchReport();
+      }
+    } finally {
+      setActionDialog(prev => ({ ...prev, loading: false }));
+    }
+  };
+
+  const loadCompletionPhoto = async () => {
+    if (!report) return;
+
+    setLoadingCompletionPhoto(true);
+    try {
+      const { data } = await api.get(`/reports/${params.id}/completion-photo`);
+      if (data.photo && data.photo.startsWith('data:image/')) {
+        setCompletionPhoto(data.photo);
+        setShowCompletionPhoto(true);
+      }
+    } catch (err) {
+      error(pesanError(err, 'Gagal memuat foto bukti'));
+    } finally {
+      setLoadingCompletionPhoto(false);
+    }
+  };
+
+  const closeCompletionPhoto = () => {
+    setShowCompletionPhoto(false);
+    setCompletionPhoto(null);
   };
 
   if (loading) {
@@ -145,11 +352,12 @@ export default function ReportDetailPage() {
   }
 
   return (
-    <Layout>
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
-      <div className="space-y-4">
-        {/* Breadcrumb & Back Button */}
-        <div className="flex items-center justify-between flex-wrap gap-4">
+    <>
+      <Layout>
+        <ToastContainer toasts={toasts} onRemove={removeToast} />
+        <div className="space-y-4">
+          {/* Breadcrumb & Back Button */}
+          <div className="flex items-center justify-between flex-wrap gap-4">
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.back()}
@@ -218,10 +426,10 @@ export default function ReportDetailPage() {
               <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
                 <div className="flex items-center gap-1.5">
                   <Calendar className="h-4 w-4 text-gray-400" />
-                  <span>{new Date(report.created_at).toLocaleDateString('id-ID', { 
-                    weekday: 'long', 
-                    year: 'numeric', 
-                    month: 'long', 
+                  <span>{new Date(report.created_at).toLocaleDateString('id-ID', {
+                    weekday: 'long',
+                    year: 'numeric',
+                    month: 'long',
                     day: 'numeric',
                     hour: '2-digit',
                     minute: '2-digit'
@@ -253,6 +461,12 @@ export default function ReportDetailPage() {
                 {report.status === 'pending' && <AlertCircle className="h-4 w-4" />}
                 {labelStatus(report.status)}
               </span>
+              {isEscalated(report) && (
+                <span className="px-3 py-1.5 rounded-lg text-sm font-semibold flex items-center gap-1.5 bg-purple-100 text-purple-800 border border-purple-300">
+                  <AlertCircle className="h-4 w-4" />
+                  Diteruskan ke RW
+                </span>
+              )}
               <span
                 className={`px-3 py-1.5 rounded-lg text-sm font-semibold flex items-center gap-1.5 ${
                   report.urgency === 'high'
@@ -263,8 +477,8 @@ export default function ReportDetailPage() {
                 }`}
               >
                 <AlertCircle className="h-4 w-4" />
-                {report.urgency === 'high' ? 'Tinggi' : 
-                 report.urgency === 'medium' ? 'Sedang' : 
+                {report.urgency === 'high' ? 'Tinggi' :
+                 report.urgency === 'medium' ? 'Sedang' :
                  'Rendah'}
               </span>
             </div>
@@ -397,6 +611,11 @@ export default function ReportDetailPage() {
                         }`}>
                           {labelStatus(item.status)}
                         </span>
+                        {item.action && (
+                          <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded text-xs font-medium">
+                            {labelAction(item.action)}
+                          </span>
+                        )}
                         <span className="text-xs text-gray-500">
                           {new Date(item.created_at).toLocaleString('id-ID', {
                             day: 'numeric',
@@ -421,28 +640,65 @@ export default function ReportDetailPage() {
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-col sm:flex-row gap-3 pt-6 border-t border-gray-200">
-              {hasPermission(user?.role, PERMISSIONS.REPORT_UPDATE_STATUS) && ['pending', 'in_progress'].includes(report.status) && (
+            <div className="flex flex-col sm:flex-row gap-3 pt-6 border-t border-gray-200 flex-wrap">
+              {/* Completion photo button */}
+              {report.has_completion_photo && (
+                <button
+                  onClick={loadCompletionPhoto}
+                  disabled={loadingCompletionPhoto}
+                  className="px-6 py-3 bg-white border-2 border-blue-300 text-blue-800 rounded-xl hover:bg-blue-50 font-medium flex items-center gap-2"
+                  aria-label="Lihat foto bukti"
+                >
+                  <ImageIcon className="h-5 w-5" />
+                  <span>Lihat foto bukti</span>
+                  {loadingCompletionPhoto && <Loader2 className="h-4 w-4 animate-spin" />}
+                </button>
+              )}
+
+              {/* Action buttons from allowed_actions */}
+              {report.allowed_actions && report.allowed_actions.length > 0 && (
                 <>
-                  <button
-                    onClick={() => ubahStatus(report.status === 'pending' ? 'in_progress' : 'resolved')}
-                    className="px-6 py-3 bg-blue-700 text-white rounded-xl hover:bg-blue-800 font-medium"
-                  >
-                    {report.status === 'pending' ? 'Mulai proses' : 'Tandai selesai'}
-                  </button>
-                  <button
-                    onClick={() => ubahStatus('rejected')}
-                    className="px-6 py-3 bg-white border-2 border-red-300 text-red-800 rounded-xl hover:bg-red-50 font-medium"
-                  >
-                    Tolak
-                  </button>
+                  {report.allowed_actions.map((action) => {
+                    const actionType = action as ActionType;
+                    const label = ACTION_LABELS[actionType] || action;
+                    const requiresNotes = ACTION_REQUIRES_NOTES.includes(actionType);
+                    const requiresPhoto = ACTION_REQUIRES_PHOTO.includes(actionType);
+
+                    // Determine button style based on action
+                    let buttonClass = 'px-6 py-3 rounded-xl font-medium flex items-center justify-center gap-2 transition-all';
+                    if (actionType === 'accept' || actionType === 'verify_done') {
+                      buttonClass += ' bg-green-700 text-white hover:bg-green-800';
+                    } else if (actionType === 'reject' || actionType === 'verify_not_done') {
+                      buttonClass += ' bg-white border-2 border-red-300 text-red-800 hover:bg-red-50';
+                    } else if (actionType === 'escalate') {
+                      buttonClass += ' bg-purple-700 text-white hover:bg-purple-800';
+                    } else if (actionType === 'work_done') {
+                      buttonClass += ' bg-blue-700 text-white hover:bg-blue-800';
+                    } else {
+                      buttonClass += ' bg-gray-700 text-white hover:bg-gray-800';
+                    }
+
+                    return (
+                      <button
+                        key={action}
+                        onClick={() => handleActionClick(actionType)}
+                        disabled={actionDialog.loading}
+                        className={buttonClass}
+                        aria-label={label}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </>
               )}
+
               {/* Cancel Report Button (hanya untuk warga, hanya jika status pending) */}
               {user && user.id === report.user_id && report.status === 'pending' && (
                 <button
                   onClick={() => setBatalkanTerbuka(true)}
                   className="px-6 py-3 bg-red-600 text-white rounded-xl hover:bg-red-700 transition-all font-medium shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                  aria-label="Batalkan Laporan"
                 >
                   <XCircle className="h-5 w-5" />
                   <span>Batalkan Laporan</span>
@@ -513,6 +769,129 @@ export default function ReportDetailPage() {
         </div>
       </div>
     </Layout>
+
+    {/* Action Dialog */}
+    {actionDialog.type && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={closeActionDialog}>
+          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-gray-900">
+                {ACTION_LABELS[actionDialog.type] || actionDialog.type}
+              </h3>
+              <button
+                onClick={closeActionDialog}
+                disabled={actionDialog.loading}
+                className="text-gray-500 hover:text-gray-700 disabled:opacity-50"
+                aria-label="Tutup"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {ACTION_REQUIRES_NOTES.includes(actionDialog.type) && (
+              <div className="space-y-2">
+                <label htmlFor="action-notes" className="block text-sm font-medium text-gray-700">
+                  Catatan {actionDialog.type === 'escalate' ? '(wajib)' : '(wajib)'}
+                </label>
+                <textarea
+                  id="action-notes"
+                  value={actionNotes}
+                  onChange={(e) => setActionNotes(e.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  disabled={actionDialog.loading}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-60"
+                  placeholder={actionDialog.type === 'escalate' ? 'Alasan meneruskan ke RW...' : 'Alasan...'}
+                />
+                <p className="text-xs text-gray-500 text-right">{actionNotes.length}/1000</p>
+              </div>
+            )}
+
+            {ACTION_REQUIRES_PHOTO.includes(actionDialog.type) && (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700">Foto bukti (wajib)</label>
+                {photoPreview ? (
+                  <div className="relative">
+                    <img
+                      src={photoPreview}
+                      alt="Preview foto bukti"
+                      className="w-full h-auto max-h-64 object-contain rounded-xl border border-gray-300"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => { setActionPhoto(null); setActionPhotoFile(null); setPhotoPreview(null); }}
+                      disabled={actionDialog.loading}
+                      className="absolute top-2 right-2 px-2 py-1 bg-red-600 text-white rounded-full text-sm hover:bg-red-700 disabled:opacity-50"
+                      aria-label="Hapus foto"
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handlePhotoSelect}
+                    disabled={actionDialog.loading}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-60 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                    aria-label="Pilih foto bukti"
+                  />
+                )}
+                <p className="text-xs text-gray-500">Maksimal 3 MB (akan diperkecil otomatis ke lebar 1280px)</p>
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={closeActionDialog}
+                disabled={actionDialog.loading}
+                className="flex-1 px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-xl hover:bg-gray-50 disabled:opacity-60"
+              >
+                Batal
+              </button>
+              {actionDialog.type === 'escalate' ? (
+                <button
+                  onClick={handleEscalate}
+                  disabled={actionDialog.loading || !actionNotes.trim()}
+                  className="flex-1 px-4 py-2 bg-purple-700 text-white rounded-xl hover:bg-purple-800 disabled:opacity-60"
+                >
+                  {actionDialog.loading ? 'Meneruskan...' : 'Teruskan ke RW'}
+                </button>
+              ) : (
+                <button
+                  onClick={executeAction}
+                  disabled={actionDialog.loading || (ACTION_REQUIRES_NOTES.includes(actionDialog.type) && !actionNotes.trim()) || (ACTION_REQUIRES_PHOTO.includes(actionDialog.type) && !actionPhoto)}
+                  className="flex-1 px-4 py-2 bg-blue-700 text-white rounded-xl hover:bg-blue-800 disabled:opacity-60"
+                >
+                  {actionDialog.loading ? 'Memproses...' : 'Kirim'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Completion Photo Modal */}
+      {showCompletionPhoto && completionPhoto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75" onClick={closeCompletionPhoto}>
+          <div className="relative max-w-4xl max-h-[90vh] w-full" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={closeCompletionPhoto}
+              className="absolute top-4 right-4 z-10 p-2 bg-white/90 rounded-full shadow-lg hover:bg-white transition-colors"
+              aria-label="Tutup foto bukti"
+            >
+              <X className="h-6 w-6 text-gray-700" />
+            </button>
+            <img
+              src={completionPhoto}
+              alt="Foto bukti penyelesaian"
+              className="w-full h-auto max-h-[90vh] object-contain rounded-xl"
+            />
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
