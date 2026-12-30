@@ -83,6 +83,15 @@ function formulirRahasia({ title, description, location } = {}) {
   };
 }
 
+async function simpanDrafFormulir(idUser, draf) {
+  try {
+    await simpanDraft(idUser, draf);
+  } catch (error) {
+    console.error('Gagal menyimpan draf rahasia:', error.code ?? error.name);
+  }
+  return formulirRahasia(draf);
+}
+
 /** Batas yang sama dengan formulir. true: permintaan ini sudah dijawab 429. */
 async function lewatBatasLaporan(req, res) {
   for (const batas of batasiLaporan) {
@@ -1216,10 +1225,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             const fullText = `${lastUserMsg} ${reportData.description || ''} ${reportData.title || ''}`;
             reportData.isSensitive = detectSensitiveReport(fullText);
           }
-          if (reportData.isSensitive) {
-            const tersimpan = await simpanDraft(idUser, reportData);
-            return res.json(formulirRahasia(tersimpan));
-          }
+          if (reportData.isSensitive) return res.json(await simpanDrafFormulir(idUser, reportData));
           const categories = ['infrastruktur', 'sosial', 'administrasi', 'bantuan'];
           const urgencies = ['low', 'medium', 'high'];
          
@@ -1917,6 +1923,8 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
             reportData.isSensitive = detectSensitiveReport(fullMessageText);
           }
          
+          if (reportData.isSensitive) return res.json(await simpanDrafFormulir(idUser, reportData));
+
           // Informasi lengkap: title + description + lokasi valid (GPS atau text)
           // PRIORITAS: Jika ada GPS location, anggap lokasi sudah lengkap
           const informasiLengkap = hasValidTitle && hasValidDescription && (hasValidLocation || hasLocationFromGPS);
