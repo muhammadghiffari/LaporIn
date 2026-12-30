@@ -215,20 +215,4 @@ async function kirimLaporan(io, userId, { title, description, location, imageUrl
   };
 }
 
-/** Catatan lama: status apa pun yang belum dibatalkan. Alur baru lewat reportWorkflow.jalankanAksi. */
-async function changeStatus({ reportId, status, notes, userId, cancellationReason }) {
-  const { report, history, entry } = await prisma.$transaction(async (tx) => {
-    const { count } = await tx.report.updateMany({
-      where: { id: reportId, status: { in: ['pending', 'in_progress', 'resolved', 'rejected'] } }, data: { status, ...(cancellationReason && { cancellationReason }) },
-    });
-    if (!count) throw new LaporanDitolak('Status laporan ini sudah berubah atau tidak bisa diubah lagi');
-    const report = await tx.report.findUnique({ where: { id: reportId }, omit: { completionPhoto: true } });
-    const history = await tx.reportStatusHistory.create({ data: { reportId, status, notes, updatedBy: userId } });
-    return { report, history, entry: await appendEntry(tx, report, userId, notes) };
-  });
-  titipkanKeJaringanUji(entry, (blockchainTxHash) =>
-    prisma.reportStatusHistory.update({ where: { id: history.id }, data: { blockchainTxHash } }));
-  return report;
-}
-
-module.exports = { LaporanDitolak, formatLaporan, kirimLaporan, createReport, changeStatus };
+module.exports = { LaporanDitolak, formatLaporan, kirimLaporan, createReport };
