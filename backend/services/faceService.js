@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const prisma = require('../database/prisma');
 const { cariAkun } = require('../utils/email');
+const { sidikSandi } = require('../middleware/auth');
 const { jarak, BATAS_COCOK } = require('./faceEngine');
 
 const PERSETUJUAN = {
@@ -16,7 +17,7 @@ const PERSETUJUAN = {
 };
 const LANGKAH = [['depan', 'kiri', 'kanan'], ['depan', 'kanan', 'kiri'], ['depan', 'kiri', 'depan'], ['depan', 'kanan', 'depan']];
 const UMUR_TANTANGAN = 90 * 1000;
-const TANTANGAN_MAKS = 1000;
+const SISA_BACA = 5 * 60 * 1000;
 
 const tersedia = () => Boolean(process.env.FACE_SECRET?.trim());
 
@@ -45,59 +46,71 @@ function bukaAngka(data, userId) {
   }
 }
 
-// shortcut: tantangan, pembatalan, dan hitungan batas percobaan di face.routes.js hanya ada di memori satu proses server, pindahkan ke database bila servernya lebih dari satu
-const tantangan = new Map();
-const generasi = new Map();
-const generasiSaatIni = (userId) => generasi.get(userId) ?? 0;
+const pilihLangkah = () => LANGKAH[crypto.randomInt(LANGKAH.length)];
 
-function batalkanPendaftaran(userId) {
-  for (const [id, isi] of tantangan) {
-    if (isi.userId === userId) tantangan.delete(id);
-  }
-  generasi.set(userId, generasiSaatIni(userId) + 1);
-}
-
-function buatTantangan(isi, generasiAwal) {
-  if (isi.userId !== undefined && generasiAwal !== generasiSaatIni(isi.userId)) return null;
-  for (const [id, { sampai }] of tantangan) {
-    if (sampai > Date.now() && tantangan.size < TANTANGAN_MAKS) break;
-    tantangan.delete(id);
-  }
+/**
+ * Untuk masuk (tanpa userId) langsung bisa dipakai. Untuk mendaftar, barisnya dibuat sebelum password diperiksa dan
+ * baru bisa dipakai setelah terbitkanTantangan, supaya hapusWajah di tengah pemeriksaan membatalkannya.
+ */
+async function buatTantangan(userId) {
+  // Yang baru lewat dibiarkan sebentar: pendaftaran yang gambarnya sedang dibaca masih memerlukan barisnya.
+  await prisma.faceChallenge.deleteMany({ where: { expiresAt: { lte: new Date(Date.now() - SISA_BACA) } } });
   const id = crypto.randomUUID();
-  const langkah = LANGKAH[crypto.randomInt(LANGKAH.length)];
-  const data = { ...isi, langkah, sampai: Date.now() + UMUR_TANTANGAN };
-  if (isi.userId !== undefined) data.generasi = generasiAwal;
-  tantangan.set(id, data);
+  const langkah = pilihLangkah();
+  await prisma.faceChallenge.create({
+    data: { id, userId, langkah: langkah.join(), expiresAt: new Date(Date.now() + UMUR_TANTANGAN) },
+  });
   return { id, langkah };
 }
 
-/** Langsung dihapus, jadi dua permintaan bersamaan tidak bisa memakai tantangan yang sama. userId kosong berarti untuk masuk. */
-function ambilTantangan(id, userId) {
-  const isi = tantangan.get(id);
-  tantangan.delete(id);
-  return isi && isi.sampai > Date.now() && isi.userId === userId ? isi : null;
+/** false bila tantangannya sudah dibatalkan. */
+async function terbitkanTantangan(id, userId, passwordHash) {
+  const { count } = await prisma.faceChallenge.updateMany({ where: { id }, data: { sidik: sidikSandi({ id: userId, passwordHash }), consentAt: new Date(Date.now()) } });
+  return count === 1;
+}
+
+const buangTantangan = (id) => prisma.faceChallenge.deleteMany({ where: { id } });
+
+/** Hanya berlaku sekali, juga untuk dua permintaan bersamaan di salinan yang berbeda. userId kosong berarti untuk masuk. */
+async function ambilTantangan(id, userId) {
+  if (typeof id !== 'string') return null; // objek akan dibaca Prisma sebagai saringan
+  let baris;
+  try {
+    baris = await prisma.faceChallenge.update({ where: { id, used: false }, data: { used: true } });
+  } catch (error) {
+    if (error.code === 'P2025') return null;
+    throw error;
+  }
+  const sah = baris.expiresAt > Date.now() && baris.userId === (userId ?? null) && (userId === undefined || baris.sidik);
+  // Tantangan pendaftaran yang sah disimpan sampai simpanWajah, sebagai tanda belum dibatalkan.
+  if (!sah || userId === undefined) await buangTantangan(id);
+  if (!sah) return null;
+  return { id, userId, sidik: baris.sidik, disetujui: baris.consentAt, langkah: baris.langkah.split(',') };
 }
 
 const hapusKedaluwarsa = () => prisma.faceCredential.deleteMany({ where: { expiresAt: { lte: new Date() } } });
 
 /** null bila akunnya berubah atau pendaftaran dibatalkan sejak passwordnya diperiksa. */
-function simpanWajah({ userId, passwordHash, disetujui, generasi: generasiTantangan }, angka) {
+function simpanWajah({ id, userId, sidik, disetujui }, angka) {
   const expiresAt = new Date(disetujui);
   expiresAt.setMonth(expiresAt.getMonth() + 12);
   const isi = { data: kunciAngka(angka, userId), consentAt: disetujui, consentVersion: PERSETUJUAN.versi, expiresAt };
   return prisma.$transaction(async (tx) => {
     // Baris akun dikunci supaya ganti password, peran, atau hapus wajah tidak bisa menyelip sebelum data wajah tersimpan.
-    const akun = await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} AND role = 'warga' AND is_verified AND password_hash = ${passwordHash} FOR UPDATE`;
-    if (!akun.length || generasiTantangan !== generasiSaatIni(userId)) return null;
+    const [akun] = await tx.$queryRaw`SELECT password_hash FROM users WHERE id = ${userId} AND role = 'warga' AND is_verified FOR UPDATE`;
+    if (!akun || sidikSandi({ id: userId, passwordHash: akun.password_hash }) !== sidik) return null;
+    // Barisnya sudah tidak ada bila data wajah dihapus setelah pendaftaran dimulai.
+    const { count } = await tx.faceChallenge.deleteMany({ where: { id, userId } });
+    if (!count) return null;
     return tx.faceCredential.upsert({ where: { userId }, create: { userId, ...isi }, update: isi });
   });
 }
 
 async function hapusWajah(userId) {
-  batalkanPendaftaran(userId);
   await prisma.$transaction(async (tx) => {
     // Urutan kunci sama dengan simpanWajah: transaksi simpan yang sudah berjalan selesai dulu, lalu barisnya dihapus.
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+    await tx.faceChallenge.deleteMany({ where: { userId } });
     await tx.faceCredential.deleteMany({ where: { userId } });
   });
 }
@@ -113,4 +126,4 @@ async function cariPemilik(email, angka) {
   return tersimpan && jarak(tersimpan, angka) <= BATAS_COCOK ? baris.user : null;
 }
 
-module.exports = { PERSETUJUAN, tersedia, generasiSaatIni, buatTantangan, ambilTantangan, hapusKedaluwarsa, simpanWajah, hapusWajah, cariPemilik };
+module.exports = { PERSETUJUAN, tersedia, buatTantangan, terbitkanTantangan, buangTantangan, ambilTantangan, hapusKedaluwarsa, simpanWajah, hapusWajah, cariPemilik };

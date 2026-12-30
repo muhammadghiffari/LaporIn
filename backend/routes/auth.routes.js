@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const prisma = require('../database/prisma');
 const { rateLimit } = require('express-rate-limit');
+const { simpanan } = require('../utils/batasDatabase');
 const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, BATAS_COBA, batasiAkun } = require('../middleware/auth');
 const { canAccessRtRw, rapikanRtRw } = require('../utils/permissions');
 const { ADMIN, PETUGAS, wilayahWhere } = require('../services/reportAccess');
@@ -12,9 +13,9 @@ const { deretWaktu } = require('../utils/deretWaktu');
 const router = express.Router();
 const AKUN_BERUBAH = { error: 'Akun ini baru saja diubah orang lain. Tutup formulir ini, lalu buka lagi.' };
 const SALAH_RT_RW = { error: 'RT/RW harus berformat RT001/RW001' };
-const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true });
-const batasiGantiSandi = batasiAkun(30, { skipSuccessfulRequests: true });
-const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10 }); // setiap permintaan bisa mengirim email
+const batasiPercobaan = rateLimit({ ...BATAS_COBA, limit: 30, skipSuccessfulRequests: true, store: simpanan('masuk') });
+const batasiGantiSandi = batasiAkun(30, { skipSuccessfulRequests: true, store: simpanan('ganti-sandi') });
+const batasiKode = rateLimit({ ...BATAS_COBA, limit: 10, store: simpanan('kode') }); // setiap permintaan bisa mengirim email
 
 // Statistik warga berdasarkan jenis kelamin
 router.get('/stats/warga', authenticate, requireRole(PETUGAS), async (req, res) => {

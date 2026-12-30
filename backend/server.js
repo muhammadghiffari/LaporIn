@@ -11,7 +11,7 @@ const reportsRoutes = require('./routes/reports.routes');
 const chatRoutes = require('./routes/chat.routes');
 const { router: nlpRoutes } = require('./routes/nlp.routes');
 const { userFromToken, belumDiverifikasi } = require('./middleware/auth');
-const { hapusKedaluwarsa } = require('./services/faceService');
+const { bersihkanData } = require('./services/bersihkan');
 
 const app = express();
 // Jumlah proxy di depan server (Railway/Render: 1). Tanpa ini semua orang terhitung satu alamat oleh pembatas login.
@@ -64,6 +64,18 @@ app.use('/api/reports', reportsRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/nlp', nlpRoutes);
 
+// Dipanggil Vercel Cron sekali sehari. Di server biasa pembersihan berjalan sendiri (lihat di bawah).
+app.get('/api/cron/bersihkan', async (req, res, next) => {
+  const kunci = process.env.CRON_SECRET;
+  if (!kunci || req.headers.authorization !== `Bearer ${kunci}`) return res.status(401).json({ error: 'Ditolak' });
+  try {
+    await bersihkanData();
+    res.json({ status: 'ok' });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'LaporIn API is running' });
@@ -79,7 +91,7 @@ app.use((err, req, res, next) => {
 
 // Data wajah kedaluwarsa ditolak saat login dan GET; dibersihkan saat server mulai dan setiap 24 jam selama berjalan, bisa tertunda bila server mati atau database gagal
 server.on('listening', () => {
-  const bersihkan = () => hapusKedaluwarsa().catch((e) => console.error('[Wajah] Gagal menghapus data lama:', e.code ?? e.name));
+  const bersihkan = () => bersihkanData().catch((e) => console.error('[Wajah] Gagal menghapus data lama:', e.code ?? e.name));
   bersihkan();
   setInterval(bersihkan, 24 * 60 * 60 * 1000).unref();
 });

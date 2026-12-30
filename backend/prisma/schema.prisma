@@ -40,12 +40,36 @@ model User {
   bantuan              Bantuan[]
   chatbotConversations ChatbotConversation[]
   emailVerificationCodes EmailVerificationCode[]
+  faceChallenges FaceChallenge[]
   faceCredential       FaceCredential?
 
   @@map("users")
 }
 
 // Masuk dengan wajah: hanya 128 angka terenkripsi dan persetujuannya, tidak pernah foto
+// Tantangan wajah dan hitungan batas percobaan dipakai bersama oleh semua salinan server.
+model FaceChallenge {
+  id           String    @id
+  userId       Int?      @map("user_id") // kosong: untuk masuk
+  langkah      String
+  sidik        String?   // sidik password, terisi setelah password diperiksa; bukan hash passwordnya
+  consentAt    DateTime? @map("consent_at") @db.Timestamptz(3)
+  used         Boolean   @default(false)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  user         User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("face_challenges")
+}
+
+model RateLimit {
+  key     String   @id // hash, tanpa email atau alamat IP
+  hits    Int
+  resetAt DateTime @map("reset_at") @db.Timestamptz(3)
+
+  @@map("rate_limits")
+}
+
 model FaceCredential {
   userId         Int      @id @map("user_id")
   data           Bytes

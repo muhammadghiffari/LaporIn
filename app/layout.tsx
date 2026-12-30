@@ -21,16 +21,6 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "LaporIn - Platform Laporan Warga RT/RW",
   description: "Laporan warga untuk RT/RW, dengan asisten chat dan catatan anti-ubah",
-  icons: {
-    icon: [
-      { url: "/icon.png", type: "image/png" },
-      { url: "/icon.png", type: "image/png", sizes: "32x32" },
-      { url: "/icon.png", type: "image/png", sizes: "16x16" },
-    ],
-    apple: [
-      { url: "/icon.png", type: "image/png" },
-    ],
-  },
 };
 
 export default function RootLayout({

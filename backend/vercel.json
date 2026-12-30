@@ -5,7 +5,11 @@
   "outputDirectory": "public",
   "regions": ["sin1"],
   "functions": {
-    "api/index.js": { "includeFiles": "generated/prisma/**", "maxDuration": 30 }
+    "api/index.js": {
+      "includeFiles": "{generated/prisma/**,services/faceWorker.js,node_modules/@vladmandic/face-api/model/**,node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm}",
+      "maxDuration": 60
+    }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "crons": [{ "path": "/api/cron/bersihkan", "schedule": "0 18 * * *" }]
 }

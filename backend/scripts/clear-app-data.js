@@ -13,6 +13,8 @@ const TABEL = [
   'email_verification_codes',
   'ledger_entries',
   'face_credentials',
+  'face_challenges',
+  'rate_limits',
   'chatbot_conversations',
   'chatbot_training_data',
   'ai_processing_log',

@@ -357,6 +357,10 @@ describe('masuk dengan wajah', () => {
   });
   test('database hanya menyimpan angka terkunci dan persetujuannya, tanpa foto', async () => {
     const kolom = await prisma.$queryRaw`SELECT table_name || '.' || column_name AS nama FROM information_schema.columns WHERE table_schema='public' AND (column_name LIKE '%face%' OR table_name LIKE '%face%')`;
-    expect(kolom.map((k) => k.nama).sort()).toEqual(['consent_at', 'consent_version', 'data', 'expires_at', 'user_id'].map((k) => `face_credentials.${k}`));
+    // face_challenges hanya berisi langkah dan waktu pemeriksaan: tidak ada gambar atau angka wajah.
+    expect(kolom.map((k) => k.nama).sort()).toEqual([
+      ...['consent_at', 'expires_at', 'id', 'langkah', 'sidik', 'used', 'user_id'].map((k) => `face_challenges.${k}`),
+      ...['consent_at', 'consent_version', 'data', 'expires_at', 'user_id'].map((k) => `face_credentials.${k}`),
+    ]);
   });
 });
