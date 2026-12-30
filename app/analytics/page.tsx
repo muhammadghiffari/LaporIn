@@ -29,6 +29,7 @@ import {
   Building2,
   Info,
 } from 'lucide-react';
+import { labelStatus } from '@/lib/status';
 
 ChartJS.register(
   CategoryScale,
@@ -60,7 +61,7 @@ export default function AnalyticsPage() {
   const [reportPeriod, setReportPeriod] = useState<'day' | 'week' | 'month'>('day');
   const [wargaPeriod, setWargaPeriod] = useState<'day' | 'week' | 'month'>('day');
 
-  const allowedRoles = ['admin', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'];
+  const allowedRoles = ['admin', 'admin_sistem', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus'];
   const isPengurus = allowedRoles.includes(user?.role || '');
   const isSuperAdmin = user?.role === 'admin' || user?.role === 'admin_sistem';
   const isAdminRW = user?.role === 'admin_rw';
@@ -505,15 +506,7 @@ export default function AnalyticsPage() {
     );
   };
 
-  const getStatusLabel = (status: string) => {
-    const labels: Record<string, string> = {
-      pending: 'Menunggu',
-      in_progress: 'Sedang Diproses',
-      resolved: 'Selesai',
-      cancelled: 'Dibatalkan',
-    };
-    return labels[status] || status;
-  };
+  const getStatusLabel = (status: string) => labelStatus(status);
 
   const getCategoryLabel = (cat: string) => {
     const labels: Record<string, string> = {
@@ -788,6 +781,7 @@ export default function AnalyticsPage() {
               {kpiCard('Selesai', stats?.totals?.resolved_reports ?? 0, <CheckCircle className="w-5 h-5" />, '')}
               {kpiCard('Sedang Diproses', stats?.totals?.in_progress_reports ?? 0, <Clock className="w-5 h-5" />, '')}
               {kpiCard('Menunggu', stats?.totals?.pending_reports ?? 0, <AlertCircle className="w-5 h-5" />, '')}
+              {kpiCard('Menunggu Verifikasi', stats?.totals?.awaiting_verification_reports ?? 0, <AlertCircle className="w-5 h-5" />, '')}
               {kpiCard('Dibatalkan', stats?.totals?.cancelled_reports ?? 0, <XCircle className="w-5 h-5" />, '')}
             </div>
 
@@ -827,7 +821,7 @@ export default function AnalyticsPage() {
                     label: getStatusLabel(s.status), 
                     count: Number(s.count) 
                   })),
-                  ['#60a5fa', '#34d399', '#fbbf24', '#f87171', '#94a3b8']
+                  ['#60a5fa', '#34d399', '#a78bfa', '#fbbf24', '#f87171', '#94a3b8']
                 )}
               </div>
               <div className="h-[320px]">

@@ -127,7 +127,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
             <p className="text-xs text-gray-600 truncate">
               {user?.role === 'warga'
                 ? 'Warga'
-                : user?.role === 'admin'
+                : user?.role === 'admin' || user?.role === 'admin_sistem'
                 ? 'Superadmin'
                 : user?.role === 'admin_rw'
                 ? 'Admin RW'

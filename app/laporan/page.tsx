@@ -26,6 +26,7 @@ import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar, GridRenderCellP
 import Link from 'next/link';
 import { CheckCircle2 } from 'lucide-react';
 import { exportToExcel, formatReportsForExcel } from '@/lib/exportToExcel';
+import { labelStatus, colorStatus, getAllStatuses } from '@/lib/status';
 
 interface Laporan {
   id: number;
@@ -39,13 +40,6 @@ interface Laporan {
   user_name?: string;
   user_email?: string;
 }
-
-const STATUS_COLORS: Record<string, { bg: string; text: string; label: string }> = {
-  pending: { bg: '#fef3c7', text: '#92400e', label: 'Menunggu' },
-  in_progress: { bg: '#dbeafe', text: '#1e40af', label: 'Sedang Diproses' },
-  resolved: { bg: '#d1fae5', text: '#065f46', label: 'Selesai' },
-  rejected: { bg: '#fee2e2', text: '#991b1b', label: 'Ditolak' },
-};
 
 const URGENCY_COLORS: Record<string, { bg: string; text: string; label: string }> = {
   high: { bg: '#fee2e2', text: '#991b1b', label: 'Tinggi' },
@@ -245,7 +239,7 @@ export default function LaporanPage() {
                     <Box sx={{ fontWeight: 600, color: 'text.primary' }}>
                       {params.row.user_name || 'Tidak diketahui'}
                     </Box>
-                    {params.row.user_email && (user?.role === 'admin' || user?.role === 'pengurus') && (
+                    {params.row.user_email && (user?.role === 'admin' || user?.role === 'admin_sistem' || user?.role === 'pengurus') && (
                       <Box sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
                         {params.row.user_email}
                       </Box>
@@ -293,20 +287,17 @@ export default function LaporanPage() {
                 headerName: 'Status',
                 width: 140,
                 type: 'singleSelect',
-                valueOptions: ['pending', 'in_progress', 'resolved', 'rejected', 'cancelled'],
+                valueOptions: getAllStatuses(),
                 filterable: true,
                 renderCell: (params: GridRenderCellParams<Laporan>) => {
-                  if (!params.value || !STATUS_COLORS[params.value as string]) return null;
-                  const color = STATUS_COLORS[params.value as string];
+                  if (!params.value) return null;
+                  const label = labelStatus(params.value as string);
+                  const { bg, text } = colorStatus(params.value as string);
                   return (
                     <Chip
-                      label={color.label}
+                      label={label}
                       size="small"
-                      sx={{
-                        bgcolor: color.bg,
-                        color: color.text,
-                        fontWeight: 600,
-                      }}
+                      sx={{ bgcolor: bg, color: text, fontWeight: 600 }}
                     />
                   );
                 },

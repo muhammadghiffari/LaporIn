@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { labelStatus } from './status';
 
 /**
  * Export data to Excel file
@@ -57,7 +58,7 @@ export function formatReportsForExcel(reports: any[]) {
     'RT/RW': report.rt_rw || '',
     'Kategori': report.category || '',
     'Urgensi': report.urgency || '',
-    'Status': report.status || '',
+    'Status': labelStatus(report.status || ''),
     'Lokasi': report.location || '',
     'Tanggal Dibuat': report.created_at ? new Date(report.created_at).toLocaleString('id-ID') : '',
   }));

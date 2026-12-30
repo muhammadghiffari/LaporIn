@@ -8,9 +8,10 @@ import { hasPermission, PERMISSIONS } from '@/lib/permissions';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
 import { DataGrid, GridColDef, GridActionsCellItem, GridToolbar } from '@mui/x-data-grid';
-import { Box, Button, Chip, IconButton, Paper, Tooltip } from '@mui/material';
-import { FileDownload, PlayArrow, CheckCircle } from '@mui/icons-material';
+import { Box, Button, Chip, Paper, Tooltip } from '@mui/material';
+import { FileDownload } from '@mui/icons-material';
 import { exportToExcel, formatReportsForExcel } from '@/lib/exportToExcel';
+import { labelStatus, colorStatus, getActiveStatuses, getEscalatedFilterParam, isEscalated, ESCALATION_LABEL } from '@/lib/status';
 
 interface Report {
   id: number;
@@ -23,6 +24,8 @@ interface Report {
   created_at: string;
   user_name: string;
   rt_rw?: string;
+  escalated?: boolean;
+  escalated_at?: string | null;
 }
 
 export default function RTQueuePanel() {
@@ -30,24 +33,30 @@ export default function RTQueuePanel() {
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [onlyPending, setOnlyPending] = useState(true);
+  const [onlyActive, setOnlyActive] = useState(true);
+  const [showEscalated, setShowEscalated] = useState(false);
   const { toasts, success, error: showError, removeToast } = useToast();
   const canManageStatus = hasPermission(user?.role, PERMISSIONS.REPORT_UPDATE_STATUS);
+  const isAdminRW = user?.role === 'admin_rw';
 
   const fetchReports = useCallback(async (isBackgroundRefresh = false) => {
     if (!isBackgroundRefresh) {
       setLoading(true);
     }
     try {
-      let list = await semuaLaporan<Report>();
+      const params = new URLSearchParams();
       
-      // Filter berdasarkan status jika checkbox checked
-      if (onlyPending) {
-        list = list.filter((r) => {
-          const status = (r.status || '').toLowerCase().trim();
-          return status === 'pending' || status === 'in_progress';
-        });
+      // Filter status aktif (pending, in_progress, awaiting_verification)
+      if (onlyActive) {
+        getActiveStatuses().forEach(s => params.append('status', s));
       }
+
+      // Filter escalated untuk admin_rw
+      if (isAdminRW && showEscalated) {
+        params.append('escalated', '1');
+      }
+
+      const list = await semuaLaporan<Report>(params);
       
       // Sort by created_at desc (terbaru di atas)
       list.sort((a, b) => {
@@ -63,7 +72,7 @@ export default function RTQueuePanel() {
     } finally {
       setLoading(false);
     }
-  }, [onlyPending]);
+  }, [onlyActive, showEscalated]);
 
   useEffect(() => {
     if (user) {
@@ -84,22 +93,6 @@ export default function RTQueuePanel() {
 
     return () => clearInterval(interval);
   }, [user, fetchReports]);
-
-  const updateStatus = useCallback(async (id: number, status: string) => {
-    try {
-      await api.patch(`/reports/${id}/status`, { status });
-      const statusLabels: Record<string, string> = {
-        'pending': 'Menunggu',
-        'in_progress': 'Sedang Diproses',
-        'resolved': 'Selesai',
-        'cancelled': 'Dibatalkan'
-      };
-      success(`Status laporan berhasil diubah menjadi "${statusLabels[status] || status}"`);
-      fetchReports();
-    } catch (err: any) {
-      showError(err.response?.data?.error || 'Gagal mengubah status laporan. Silakan coba lagi.');
-    }
-  }, [fetchReports, success, showError]);
 
   const handleExportExcel = useCallback(() => {
     if (reports.length === 0) {
@@ -168,28 +161,37 @@ export default function RTQueuePanel() {
       headerName: 'Status',
       width: 140,
       type: 'singleSelect',
-      valueOptions: ['pending', 'in_progress', 'resolved', 'rejected', 'cancelled'],
+      valueOptions: ['pending', 'in_progress', 'awaiting_verification', 'resolved', 'rejected', 'cancelled'],
       filterable: true,
       renderCell: (params) => {
-        const colors: Record<string, { bg: string; color: string; label: string }> = {
-          pending: { bg: '#FEF3C7', color: '#92400E', label: 'Menunggu' },
-          in_progress: { bg: '#DBEAFE', color: '#1E40AF', label: 'Diproses' },
-          resolved: { bg: '#D1FAE5', color: '#065F46', label: 'Selesai' },
-          rejected: { bg: '#FEE2E2', color: '#991B1B', label: 'Ditolak' },
-          cancelled: { bg: '#F3F4F6', color: '#374151', label: 'Dibatalkan' },
-        };
-        const color = colors[params.value] || colors.pending;
+        const label = labelStatus(params.value);
+        const { bg, text } = colorStatus(params.value);
         return (
           <Chip
-            label={color.label || params.value}
+            label={label}
             size="small"
-            sx={{
-              bgcolor: color.bg,
-              color: color.color,
-              fontWeight: 600,
-            }}
+            sx={{ bgcolor: bg, color: text, fontWeight: 600 }}
           />
         );
+      },
+    },
+    {
+      field: 'escalated',
+      headerName: 'Eskalasi',
+      width: 120,
+      filterable: true,
+      renderCell: (params) => {
+        if (isEscalated(params.row)) {
+          return (
+            <Chip
+              label={ESCALATION_LABEL}
+              size="small"
+              variant="outlined"
+              sx={{ borderColor: '#7C3AED', color: '#7C3AED', fontWeight: 600, fontSize: '0.65rem' }}
+            />
+          );
+        }
+        return null;
       },
     },
     {
@@ -220,38 +222,18 @@ export default function RTQueuePanel() {
       field: 'actions',
       type: 'actions',
       headerName: 'Aksi',
-      width: 200,
-      getActions: (params) => {
-        const actions = [];
-        
-        if (canManageStatus) {
-          if (params.row.status === 'pending') {
-            actions.push(
-              <GridActionsCellItem
-                icon={<Tooltip title="Mulai Proses"><PlayArrow sx={{ color: '#3B82F6' }} /></Tooltip>}
-                label="Mulai Proses"
-                onClick={() => updateStatus(params.row.id, 'in_progress')}
-                showInMenu={false}
-              />
-            );
-          }
-          
-          if (['pending', 'in_progress'].includes(params.row.status)) {
-            actions.push(
-              <GridActionsCellItem
-                icon={<Tooltip title="Selesaikan"><CheckCircle sx={{ color: '#10B981' }} /></Tooltip>}
-                label="Selesaikan"
-                onClick={() => updateStatus(params.row.id, 'resolved')}
-                showInMenu={false}
-              />
-            );
-          }
-        }
-        
-        return actions;
-      },
+      width: 120,
+      getActions: (params) => [
+        <GridActionsCellItem
+          key="view"
+          icon={<Tooltip title="Buka Detail"><FileDownload sx={{ color: '#3B82F6' }} /></Tooltip>}
+          label="Buka"
+          onClick={() => window.location.href = `/reports/${params.row.id}`}
+          showInMenu={false}
+        />,
+      ],
     },
-  ], [canManageStatus, updateStatus]);
+  ], []);
 
   return (
     <>
@@ -301,13 +283,13 @@ export default function RTQueuePanel() {
             Antrian Laporan Warga
           </Box>
           
-          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <input
             type="checkbox"
-            aria-label="Tampilkan hanya yang belum selesai"
-            checked={onlyPending}
-            onChange={(e) => setOnlyPending(e.target.checked)}
+            aria-label="Tampilkan hanya status aktif"
+            checked={onlyActive}
+            onChange={(e) => setOnlyActive(e.target.checked)}
                 style={{
                   width: 16,
                   height: 16,
@@ -315,9 +297,28 @@ export default function RTQueuePanel() {
                 }}
               />
               <Box component="label" sx={{ fontSize: '0.875rem', color: '#6B7280', cursor: 'pointer' }}>
-                Tampilkan hanya pending / in_progress
+                Tampilkan hanya aktif (pending, diproses, menunggu verifikasi)
               </Box>
             </Box>
+
+            {isAdminRW && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <input
+                  type="checkbox"
+                  aria-label="Tampilkan yang diteruskan ke RW"
+                  checked={showEscalated}
+                  onChange={(e) => setShowEscalated(e.target.checked)}
+                  style={{
+                    width: 16,
+                    height: 16,
+                    cursor: 'pointer',
+                  }}
+                />
+                <Box component="label" sx={{ fontSize: '0.875rem', color: '#6B7280', cursor: 'pointer' }}>
+                  Diteruskan ke RW
+                </Box>
+              </Box>
+            )}
             
             <Button
               variant="outlined"
@@ -396,21 +397,6 @@ export default function RTQueuePanel() {
             }}
           />
         </Paper>
-
-        {!canManageStatus && reports.length > 0 && (
-          <Box
-            sx={{
-              p: 1,
-              bgcolor: '#F3F4F6',
-              borderRadius: 1,
-              fontSize: '0.75rem',
-              color: '#6B7280',
-              textAlign: 'center',
-            }}
-          >
-            Hanya pengurus RT yang dapat mengubah status laporan
-          </Box>
-        )}
       </Box>
     </>
   );

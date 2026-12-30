@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import useAuthStore from '@/store/authStore';
 import { Bell, FileText, Clock, RefreshCw, X, CheckCircle2 } from 'lucide-react';
 import api from '@/lib/api';
+import { labelStatus, colorStatus } from '@/lib/status';
 
 interface Report {
   id: number;
@@ -28,7 +29,7 @@ export default function RealtimeFeed() {
   const [activeTab, setActiveTab] = useState<'all' | 'mentions'>('all');
   const [readIds, setReadIds] = useState<number[]>([]);
 
-  const allowedRoles = ['admin', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus', 'warga'];
+  const allowedRoles = ['admin', 'admin_sistem', 'admin_rw', 'ketua_rt', 'sekretaris_rt', 'sekretaris', 'pengurus', 'warga'];
   const canSeeNotifications = isAuthenticated && user && allowedRoles.includes(user.role || '');
 
   const fetchFeed = useCallback(
@@ -87,16 +88,11 @@ export default function RealtimeFeed() {
     return 'Laporan baru telah dibuat oleh warga';
   };
 
-  // Get status color
+  // Get status color - using lib/status.ts
   const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'pending': return 'bg-yellow-100 text-yellow-800';
-      case 'in_progress': return 'bg-blue-100 text-blue-800';
-      case 'resolved': return 'bg-green-100 text-green-800';
-      case 'rejected': return 'bg-red-100 text-red-800';
-      case 'cancelled': return 'bg-gray-100 text-gray-800';
-      default: return 'bg-gray-100 text-gray-800';
-    }
+    const { bg, text } = colorStatus(status);
+    // Convert hex to tailwind-like classes for inline styles
+    return `bg-[${bg}] text-[${text}]`;
   };
 
   // Get urgency color
@@ -110,7 +106,7 @@ export default function RealtimeFeed() {
   };
 
   const unreadReports = reports.filter(
-    (r) => (r.status === 'pending' || r.status === 'in_progress') && !readIds.includes(r.id)
+    (r) => (r.status === 'pending' || r.status === 'in_progress' || r.status === 'awaiting_verification') && !readIds.includes(r.id)
   );
   const badgeCount = unreadReports.length;
 
@@ -271,17 +267,7 @@ export default function RealtimeFeed() {
                                 </span>
                               )}
                               <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs ${getStatusColor(report.status)} whitespace-nowrap`}>
-                                {report.status === 'pending'
-                                  ? 'Menunggu'
-                                  : report.status === 'in_progress'
-                                  ? 'Diproses'
-                                  : report.status === 'resolved'
-                                  ? 'Selesai'
-                                  : report.status === 'rejected'
-                                  ? 'Ditolak'
-                                  : report.status === 'cancelled'
-                                  ? 'Dibatalkan'
-                                  : report.status}
+                                {labelStatus(report.status)}
                               </span>
                             </div>
                             <span className="flex items-center gap-0.5 sm:gap-1 flex-shrink-0">

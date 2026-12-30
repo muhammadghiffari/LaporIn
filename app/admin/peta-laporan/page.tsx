@@ -7,6 +7,7 @@ import type { Area, Pin, Balon, Fokus, Kotak } from '@/components/PetaOsm';
 import useAuthStore from '@/store/authStore';
 import api from '@/lib/api';
 import { MapPin, AlertCircle, CheckCircle2, Clock, XCircle, Settings, Save, FileText, Filter, Layers, BarChart3 } from 'lucide-react';
+import { colorStatus } from '@/lib/status';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from '@/components/Toast';
 import { Box, Paper, Select, MenuItem, FormControl, InputLabel, Chip, IconButton, Collapse } from '@mui/material';
@@ -369,15 +370,9 @@ export default function PetaLaporanPage() {
 
   const warnaPenanda = (report: Report) => {
     if (report.locationMismatch) return '#EF4444';
-    const warna: Record<string, string> = {
-      pending: '#F59E0B',
-      in_progress: '#8B5CF6', // ungu supaya tidak sama dengan area RW (biru)
-      resolved: '#10B981',
-      completed: '#10B981',
-      cancelled: '#6B7280',
-      rejected: '#EF4444',
-    };
-    return warna[report.status] || '#6B7280';
+    // Use centralized status colors, but keep in_progress as purple to distinguish from RW area (blue)
+    if (report.status === 'in_progress') return '#8B5CF6';
+    return colorStatus(report.status).text;
   };
 
   const getStatusIcon = (status: string) => {
@@ -386,11 +381,15 @@ export default function PetaLaporanPage() {
         return <Clock className="h-4 w-4 text-amber-500" />;
       case 'in_progress':
         return <AlertCircle className="h-4 w-4 text-blue-500" />;
+      case 'awaiting_verification':
+        return <AlertCircle className="h-4 w-4 text-purple-500" />;
       case 'completed':
       case 'resolved':
         return <CheckCircle2 className="h-4 w-4 text-green-500" />;
       case 'cancelled':
         return <XCircle className="h-4 w-4 text-gray-500" />;
+      case 'rejected':
+        return <XCircle className="h-4 w-4 text-red-500" />;
       default:
         return <MapPin className="h-4 w-4 text-gray-500" />;
     }
@@ -829,10 +828,12 @@ export default function PetaLaporanPage() {
                   label="Filter Status"
                 >
                   <MenuItem value="">Semua Status</MenuItem>
-                  <MenuItem value="pending">Pending</MenuItem>
-                  <MenuItem value="in_progress">In Progress</MenuItem>
-                  <MenuItem value="resolved">Resolved</MenuItem>
-                  <MenuItem value="cancelled">Cancelled</MenuItem>
+                  <MenuItem value="pending">Menunggu</MenuItem>
+                  <MenuItem value="in_progress">Diproses</MenuItem>
+                  <MenuItem value="awaiting_verification">Menunggu Verifikasi</MenuItem>
+                  <MenuItem value="resolved">Selesai</MenuItem>
+                  <MenuItem value="rejected">Ditolak</MenuItem>
+                  <MenuItem value="cancelled">Dibatalkan</MenuItem>
                 </Select>
               </FormControl>
 
@@ -1084,6 +1085,21 @@ export default function PetaLaporanPage() {
                 <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
                   <Box sx={{ fontWeight: 600 }}>🔵 In Progress</Box>
                   <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Sedang ditangani</Box>
+                </Box>
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Box
+                  sx={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: '50%',
+                    bgcolor: '#A855F7',
+                    border: '2px solid white',
+                  }}
+                />
+                <Box sx={{ fontSize: '0.875rem', color: '#374151' }}>
+                  <Box sx={{ fontWeight: 600 }}>🟣 Menunggu Verifikasi</Box>
+                  <Box sx={{ fontSize: '0.75rem', color: '#6B7280' }}>Menunggu verifikasi selesai</Box>
                 </Box>
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
