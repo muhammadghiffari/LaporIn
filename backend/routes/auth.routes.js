@@ -1,7 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const prisma = require('../database/prisma');
-const { rateLimit } = require('express-rate-limit');
+const { ipKeyGenerator, rateLimit } = require('express-rate-limit');
 const { simpanan } = require('../utils/batasDatabase');
 const { authenticate, requireRole, belumDiverifikasi, buatToken, jawabanMasuk, BATAS_COBA, SEHARI, batasiAkun } = require('../middleware/auth');
 const { canAccessRtRw, rapikanRtRw } = require('../utils/permissions');
@@ -35,7 +35,7 @@ const batasiMasukEmailSehari = rateLimit({
 const alamatKode = (req) => (typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : 'bukan-teks');
 const batasiKodeAlamat = rateLimit({
   ...BATAS_COBA, windowMs: SEHARI, limit: 5, store: simpanan('kode-alamat'), skipFailedRequests: true,
-  keyGenerator: (req) => `${req.ip || ''}|${alamatKode(req)}`,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip || '', 64)}|${alamatKode(req)}`,
   message: { error: 'Batas kode untuk email ini hari ini sudah tercapai. Coba lagi besok.' },
 });
 const batasiKodeEmail = rateLimit({
