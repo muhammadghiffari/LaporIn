@@ -6,6 +6,8 @@ const { authenticate, batasiLaporan } = require('../middleware/auth');
 const prisma = require('../database/prisma');
 const { kirimLaporan, LaporanDitolak } = require('../services/reportService');
 const { ambilDraft, simpanDraft, hapusDraft } = require('../services/draftLaporan');
+const { bacaKeluhan, CARA_LAPOR, TANYA_CARA, MENGAKU_DRAF } = require('../services/keluhan');
+const { processReport } = require('../services/aiService');
 const { visibleReportsWhere, wilayahWhere } = require('../services/reportAccess');
 const { PhotoError } = require('../services/photoService');
 const { forwardGeocode } = require('../services/geocodingService');
@@ -395,6 +397,34 @@ router.post('/', authenticate, batasiAI, async (req, res) => {
       return res.json({ reply: 'Belum ada draf untuk dikirim. Jelaskan masalah dan lokasinya, lalu tinjau draf sebelum mengirim.' });
     }
 
+    if (roleUser === 'warga') {
+      if (TANYA_CARA.test(pesanUserTerakhir)) return res.json({ reply: CARA_LAPOR });
+      const keluhan = bacaKeluhan(messages, gpsLocation);
+      if (keluhan?.tanyaTempat) {
+        return res.json({ reply: 'Baik, di mana lokasinya? Sebutkan tempatnya, misalnya "di depan pos ronda" atau "di Blok C".' });
+      }
+      if (keluhan) {
+        const { category, urgency } = await processReport(untukModel(keluhan.deskripsi));
+        const foto = messages.slice(-3).findLast((m) => m.imageUrl)?.imageUrl;
+        const draf = await simpanDraft(idUser, {
+          title: keluhan.judul, description: keluhan.deskripsi, location: keluhan.lokasi, category, urgency,
+          ...(foto && { imageUrl: foto }),
+        });
+        if (draf.isSensitive) return res.json(formulirRahasia(draf));
+        try {
+          await prisma.chatbotConversation.create({
+            data: { userId: idUser, userRole: roleUser, messages: untukLog(messages), detectedIntent: 'CREATE_REPORT', aiModelUsed: 'keluhan', responseTimeMs: Date.now() - waktuMulai },
+          });
+        } catch (errorLog) {
+          console.error('⚠ Failed to log conversation:', errorLog.message);
+        }
+        return res.json({
+          reply: 'Draf laporan sudah saya susun. Periksa dan ubah bila perlu, lalu tekan **Kirim laporan**.',
+          reportData: draf, previewMode: true, awaitingConfirmation: true,
+        });
+      }
+    }
+
     // Kustomisasi system prompt per role dengan data real-time
     let konteksRole = '';
     let konteksData = '';
@@ -494,7 +524,8 @@ ${konteksData}
 ${roleUser === 'warga' ? `- User: "ada masalah" → Kamu: "Baik, bisa tolong jelaskan masalahnya seperti apa? Dan di mana lokasinya?"
 - User: "lampu mati" → Kamu: "Baik, di mana lokasi lampu yang mati? (contoh: di blok C, depan rumah, dll)"
 - User: "di blok C" → Kamu: "Baik, apa masalahnya di blok C? (contoh: lampu mati, jalan rusak, dll)"
-- User: "lampu mati di blok C" → Kamu: "Baik, draft laporan sudah dibuat. Klik tombol di bawah untuk mengirim."` : `- User: "bisa buat laporan ga" → Kamu: "Maaf, sebagai ${roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus'}, Anda tidak dapat membuat laporan. Hanya warga yang dapat membuat laporan. Sebagai ${roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus'}, Anda dapat mengelola dan menindaklanjuti laporan yang sudah dibuat oleh warga."
+- User: "cara lapor?" → Kamu: "Ceritakan saja masalah dan tempatnya, drafnya disusun untuk Anda."
+- JANGAN PERNAH bilang draf sudah dibuat atau menyuruh mengetik "kirim"; sistem yang menampilkan draf.` : `- User: "bisa buat laporan ga" → Kamu: "Maaf, sebagai ${roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus'}, Anda tidak dapat membuat laporan. Hanya warga yang dapat membuat laporan. Sebagai ${roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus'}, Anda dapat mengelola dan menindaklanjuti laporan yang sudah dibuat oleh warga."
 - User: "mau buat laporan" → Kamu: "Maaf, hanya warga yang dapat membuat laporan. Sebagai ${roleUser === 'admin' ? 'Admin Sistem' : roleUser === 'admin_rw' ? 'Admin RW' : roleUser === 'ketua_rt' ? 'Ketua RT' : roleUser === 'sekretaris_rt' ? 'Sekretaris RT' : roleUser === 'sekretaris' ? 'Sekretaris' : 'Pengurus'}, Anda dapat melihat dan mengelola laporan warga di Dashboard."`}
 - "Berapa pending?" → "Ada ${statistikLaporan?.pending || 0} laporan pending."
 - "Saya siapa?" → "Anda ${roleUser === 'warga' ? 'Warga' : roleUser === 'admin' ? 'Admin Sistem' : roleUser}${userTerformat.rt_rw ? ` di ${userTerformat.rt_rw}` : ''}."
@@ -2164,7 +2195,7 @@ Response HANYA JSON, tanpa markdown, tanpa penjelasan.`;
       // Cek apakah ada draft yang sudah dibuat sebelumnya
       const draftAI = await ambilDraft(idUser);
       if (draftAI?.reportData?.isSensitive) return res.json(formulirRahasia(draftAI.reportData));
-      const responseData = { reply: balasanAI };
+      const responseData = { reply: !draftAI?.reportData && roleUser === 'warga' && MENGAKU_DRAF.test(balasanAI) ? CARA_LAPOR : balasanAI };
      
       // SELALU sertakan reportData jika ada draft
       if (draftAI && draftAI.reportData) {
@@ -2227,7 +2258,7 @@ Jawab dalam Bahasa Indonesia dengan singkat, jelas, dan ramah. Role: ${roleUser}
           // Cek apakah ada draft yang sudah dibuat sebelumnya
           const draftRetry = await ambilDraft(idUser);
           if (draftRetry?.reportData?.isSensitive) return res.json(formulirRahasia(draftRetry.reportData));
-          const responseData = { reply: balasanRetry };
+          const responseData = { reply: !draftRetry?.reportData && roleUser === 'warga' && MENGAKU_DRAF.test(balasanRetry) ? CARA_LAPOR : balasanRetry };
          
           // SELALU sertakan reportData jika ada draft
           if (draftRetry && draftRetry.reportData) {

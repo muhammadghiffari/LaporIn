@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { kecilkanFoto } from '@/lib/foto';
 import api, { pesanError } from '@/lib/api';
-import { MessageCircle, Sparkles, X, Send, Maximize2, Minimize2, Bot, Zap, CheckCircle2, XCircle, Image as ImageIcon, Paperclip, Edit2, Save, MapPin, Tag, AlertTriangle, FileImage, Clock3 } from 'lucide-react';
+import { MessageCircle, Sparkles, X, Send, Maximize2, Minimize2, Bot, Zap, CheckCircle2, XCircle, Image as ImageIcon, Paperclip, Clock3 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { useToast } from '@/hooks/useToast';
 import { ToastContainer } from './Toast';
+import DrafLaporanDialog, { type Draf } from './DrafLaporanDialog';
 
 type DrafFormulir = { title?: string; description?: string; location?: string; isSensitive: true };
 
@@ -60,7 +61,7 @@ export default function ChatWidget() {
   const [messages, setMessages] = useState<Msg[]>([
     createMessage({
       role: 'assistant',
-      content: 'Halo! 👋 Saya Asisten LaporIn yang siap membantu Anda. Ada yang bisa dibantu hari ini? 😊',
+      content: 'Halo! 👋 Ceritakan saja masalah dan tempatnya, misalnya "lampu jalan mati di depan pos ronda". Saya susunkan laporannya, Anda periksa, lalu kirim.',
     }),
   ]);
   const [input, setInput] = useState('');
@@ -69,9 +70,10 @@ export default function ChatWidget() {
   const [height, setHeight] = useState(500); // Taller default
   const [isResizing, setIsResizing] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
-  const [pendingDraft, setPendingDraft] = useState<any>(null);
-  const [isEditingDraft, setIsEditingDraft] = useState(false);
-  const [editedDraft, setEditedDraft] = useState<any>(null);
+  const [pendingDraft, setPendingDraft] = useState<Draf | null>(null);
+  const [drafTerbuka, setDrafTerbuka] = useState(false);
+  const [galatDraf, setGalatDraf] = useState('');
+  const drafServer = useRef(''); // draf terakhir dari server, supaya ubahan warga tidak tertimpa kiriman ulang yang sama
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -182,9 +184,17 @@ export default function ChatWidget() {
     }
   };
 
-  const send = async () => {
-    if ((!input.trim() && !imageFile) || loading) return;
-    
+  const send = async (teks?: string) => {
+    const pesan = teks ?? input;
+    // Mengetik "kirim" membuka draf, supaya yang terkirim adalah isi yang sudah diubah warga.
+    if (pendingDraft && !imageFile && /^\s*((ya|oke?)[\s,]+)?kirim(kan)?( laporan(nya)?)?[\s.!]*$/i.test(pesan)) {
+      setInput('');
+      setGalatDraf('');
+      setDrafTerbuka(true);
+      return;
+    }
+    if ((!pesan.trim() && !imageFile) || loading) return;
+
     setLoading(true);
     let foto: string | undefined;
     if (imageFile) {
@@ -196,10 +206,10 @@ export default function ChatWidget() {
         return;
       }
     }
-    
-    const userMsg = createMessage({ 
-      role: 'user' as const, 
-      content: input || (imageFile ? '[Gambar terlampir]' : ''),
+
+    const userMsg = createMessage({
+      role: 'user' as const,
+      content: pesan || (imageFile ? '[Gambar terlampir]' : ''),
       imageUrl: foto
     });
     const next: Msg[] = [...messages, userMsg];
@@ -208,8 +218,8 @@ export default function ChatWidget() {
     removeImage();
     try {
       const { data } = await api.post('/chat', { messages: untukServer(next) });
-      const assistantMsg = createMessage({ 
-        role: 'assistant' as const, 
+      const assistantMsg = createMessage({
+        role: 'assistant' as const,
         content: data.reply,
         keFormulir: data.keFormulir === true || data.modelMati === true,
         drafFormulir: data.drafFormulir,
@@ -217,11 +227,10 @@ export default function ChatWidget() {
         awaitingConfirmation: data.awaitingConfirmation || data.previewMode
       });
       setMessages([...next, assistantMsg]);
-      
+
       if (data.keFormulir === true) {
         setPendingDraft(null);
-        setIsEditingDraft(false);
-        setEditedDraft(null);
+        drafServer.current = '';
         return;
       }
 
@@ -231,10 +240,10 @@ export default function ChatWidget() {
         // Broadcast event agar daftar laporan refresh otomatis
         if (mounted) {
           window.dispatchEvent(
-            new CustomEvent('report-created', { 
-              detail: { 
+            new CustomEvent('report-created', {
+              detail: {
                 reportId: data.reportId
-              } 
+              }
             })
           );
           // Scroll ke top dan refresh
@@ -254,17 +263,20 @@ export default function ChatWidget() {
           urgency: data.reportData.urgency || data.reportData.urgensi || '',
           imageUrl: data.reportData.imageUrl || data.reportData.image_url || null
         };
-        
-        setPendingDraft(draftData);
-        // Auto-scroll ke draft preview setelah 300ms
-        setTimeout(() => {
-          endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-        }, 300);
+
+        const kiriman = JSON.stringify(draftData);
+        if (kiriman !== drafServer.current) {
+          drafServer.current = kiriman;
+          setPendingDraft(draftData);
+          setGalatDraf('');
+          setDrafTerbuka(true);
+        }
       } else {
         // Jika tidak ada reportData, clear draft
         setPendingDraft(null);
+        drafServer.current = '';
       }
-      
+
       // Jika ada reportData tapi belum auto-create (fallback manual)
       if (data.reportData && !data.reportCreated && !data.awaitingConfirmation && mounted) {
         window.dispatchEvent(
@@ -284,6 +296,7 @@ export default function ChatWidget() {
   const handleConfirmDraft = async () => {
     if (!pendingDraft || pendingDraft.isSensitive || loading) return;
     setLoading(true);
+    setGalatDraf('');
     try {
       // Kirim langsung ke endpoint reports dengan data draft
       const { data } = await api.post('/reports', {
@@ -295,26 +308,26 @@ export default function ChatWidget() {
         imageUrl: pendingDraft.imageUrl,
         isSensitive: pendingDraft.isSensitive // draf bertanda rahasia harus terkirim sebagai rahasia
       });
-      
+
       // Tambahkan pesan konfirmasi ke chat
       const next: Msg[] = [...messages, createMessage({ role: 'user' as const, content: 'kirim laporan' })];
-      setMessages([...next, createMessage({ 
-        role: 'assistant' as const, 
+      setMessages([...next, createMessage({
+        role: 'assistant' as const,
         content: `✅ Laporan Anda telah berhasil dikirim!\n\n**Judul:** ${pendingDraft.title}\n**Lokasi:** ${pendingDraft.location}\n**Status:** ${data.status || 'pending'}\n\nLaporan Anda sedang diproses oleh admin.`
       })]);
-      
+
+      setDrafTerbuka(false);
       setPendingDraft(null);
-      setIsEditingDraft(false);
-      setEditedDraft(null);
-      
+      drafServer.current = '';
+
       if (data.id) {
         success('Laporan berhasil dibuat via chatbot!');
         if (mounted) {
           window.dispatchEvent(
-            new CustomEvent('report-created', { 
-              detail: { 
+            new CustomEvent('report-created', {
+              detail: {
                 reportId: data.id
-              } 
+              }
             })
           );
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -322,10 +335,7 @@ export default function ChatWidget() {
       }
     } catch (err: any) {
       const errorMsg = err?.response?.data?.error || 'Gagal membuat laporan. Silakan coba lagi.';
-      setMessages([
-        ...messages,
-        createMessage({ role: 'assistant' as const, content: `❌ Maaf, terjadi kendala saat mengirim laporan: ${errorMsg}` }),
-      ]);
+      setGalatDraf(errorMsg); // drafnya tetap terbuka, jadi warga bisa memperbaiki lalu mencoba lagi
       showError(errorMsg);
     } finally {
       setLoading(false);
@@ -334,15 +344,15 @@ export default function ChatWidget() {
 
   const handleCancelDraft = async () => {
     if (loading) return;
+    setDrafTerbuka(false);
     setPendingDraft(null);
-    setIsEditingDraft(false);
-    setEditedDraft(null);
+    drafServer.current = '';
     setLoading(true);
     try {
       const cancelMessage = 'batal';
       const next: Msg[] = [...messages, createMessage({ role: 'user' as const, content: cancelMessage })];
       setMessages(next);
-      
+
       const { data } = await api.post('/chat', { messages: untukServer(next) });
       setMessages([...next, createMessage({ role: 'assistant' as const, content: data.reply })]);
     } catch {
@@ -353,32 +363,6 @@ export default function ChatWidget() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleEditDraft = () => {
-    setIsEditingDraft(true);
-    setEditedDraft({ ...pendingDraft });
-    // Auto-scroll ke input setelah 100ms
-    setTimeout(() => {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }, 100);
-  };
-
-  const handleSaveEdit = () => {
-    if (!editedDraft) return;
-    setPendingDraft(editedDraft);
-    setIsEditingDraft(false);
-    setEditedDraft(null);
-    success('Draft laporan berhasil diupdate!');
-    // Auto-scroll ke preview setelah 100ms
-    setTimeout(() => {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }, 100);
-  };
-
-  const handleCancelEdit = () => {
-    setIsEditingDraft(false);
-    setEditedDraft(null);
   };
 
   // Prevent hydration mismatch: jangan render widget sampai mounted
@@ -402,7 +386,7 @@ export default function ChatWidget() {
           ref={widgetRef}
           id="chat-widget"
           className={`bg-white shadow-2xl border border-gray-200 flex flex-col overflow-hidden animate-fade-in relative ${isMobile ? 'w-full h-full rounded-none' : 'rounded-2xl w-full sm:w-auto'}`}
-          style={{ 
+          style={{
             width: isMobile ? '100%' : widgetWidth,
             height: isMobile ? '100%' : widgetHeight,
             maxWidth: isMobile ? '100%' : widgetMaxWidth,
@@ -573,272 +557,14 @@ export default function ChatWidget() {
                 <span className="font-medium">🤖 AI sedang menganalisis laporan Anda...</span>
               </div>
             )}
-            
-            {/* Form Edit Draft */}
-            {isEditingDraft && editedDraft && (
-              <div className="px-3 sm:px-5 py-3 sm:py-4 bg-gradient-to-r from-blue-50 via-indigo-50 to-blue-50 border-2 border-blue-300 rounded-xl sm:rounded-2xl mx-2 sm:mx-4 mb-2 sm:mb-3 shadow-lg animate-fade-in">
-                <div className="flex items-start gap-2 sm:gap-4">
-                  <div className="bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full p-2 sm:p-2.5 shadow-lg ring-2 ring-blue-200/50 flex-shrink-0">
-                    <Edit2 className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="font-bold text-gray-900 mb-3 sm:mb-4 text-sm sm:text-base flex items-center gap-1 sm:gap-2 flex-wrap">
-                      <span className="truncate">✏️ Edit Draft Laporan</span>
-                    </h4>
-                    
-                    <div className="bg-white rounded-lg p-3 sm:p-4 mb-3 sm:mb-4 border border-blue-200 space-y-3">
-                      {/* Edit Title */}
-                      <div>
-                        <label className="text-xs font-semibold text-gray-700 mb-1 block">📝 Judul:</label>
-                        <input
-                          type="text"
-                          value={editedDraft.title || ''}
-                          onChange={(e) => setEditedDraft({ ...editedDraft, title: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                          placeholder="Masukkan judul laporan"
-                        />
-                      </div>
 
-                      {/* Edit Description */}
-                      <div>
-                        <label className="text-xs font-semibold text-gray-700 mb-1 block">📄 Deskripsi:</label>
-                        <textarea
-                          value={editedDraft.description || ''}
-                          onChange={(e) => setEditedDraft({ ...editedDraft, description: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 min-h-[80px] resize-y"
-                          placeholder="Masukkan deskripsi laporan"
-                        />
-                      </div>
-
-                      {/* Edit Location */}
-                      <div>
-                        <label className="text-xs font-semibold text-gray-700 mb-1 block flex items-center gap-1">
-                          <MapPin className="w-3 h-3" />
-                          Lokasi:
-                        </label>
-                        <input
-                          type="text"
-                          value={editedDraft.location || ''}
-                          onChange={(e) => setEditedDraft({ ...editedDraft, location: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                          placeholder="Masukkan lokasi laporan"
-                        />
-                      </div>
-
-                      {/* Category & Urgency (Read-only - ditentukan oleh AI) */}
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-xs font-semibold text-gray-700 mb-1 block flex items-center gap-1">
-                            <Tag className="w-3 h-3" />
-                            <span>Kategori:</span>
-                            <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-medium">AI</span>
-                          </label>
-                          <div className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-gray-50 text-gray-700 font-medium capitalize">
-                            {editedDraft.category || 'Belum ditentukan'}
-                          </div>
-                          <p className="text-xs text-gray-500 mt-1">Ditentukan otomatis oleh AI</p>
-                        </div>
-                        <div>
-                          <label className="text-xs font-semibold text-gray-700 mb-1 block flex items-center gap-1">
-                            <Zap className="w-3 h-3" />
-                            <span>Urgensi:</span>
-                            <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-medium">AI</span>
-                          </label>
-                          <div className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-gray-50 text-gray-700 font-medium capitalize">
-                            {editedDraft.urgency === 'high' ? 'Tinggi' : 
-                             editedDraft.urgency === 'medium' ? 'Sedang' : 
-                             editedDraft.urgency === 'low' ? 'Rendah' : 'Belum ditentukan'}
-                          </div>
-                          <p className="text-xs text-gray-500 mt-1">Ditentukan otomatis oleh AI</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-3">
-                      <button
-                        onClick={handleSaveEdit}
-                        disabled={loading}
-                        className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-4 sm:px-5 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-lg hover:shadow-xl transition-all disabled:opacity-50 transform hover:scale-[1.02] active:scale-[0.98] min-h-[40px]"
-                      >
-                        <Save className="h-3.5 w-3.5 sm:h-4 sm:w-4 flex-shrink-0" />
-                        <span className="truncate">Simpan Perubahan</span>
-                      </button>
-                      <button
-                        onClick={handleCancelEdit}
-                        disabled={loading}
-                        className="flex-1 sm:flex-none px-4 sm:px-5 py-2 sm:py-2.5 bg-white hover:bg-gray-50 text-gray-700 border-2 border-gray-200 hover:border-gray-300 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all disabled:opacity-50 shadow-sm hover:shadow-md transform hover:scale-[1.02] active:scale-[0.98] min-h-[40px]"
-                      >
-                        <XCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 flex-shrink-0" />
-                        <span className="truncate">Batal Edit</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
+            {pendingDraft && !drafTerbuka && (
+              <button type="button" onClick={() => { setGalatDraf(''); setDrafTerbuka(true); }}
+                className="mx-4 mb-2 rounded-xl border-2 border-green-300 bg-green-50 px-4 py-3 text-left text-sm font-semibold text-green-800 hover:bg-green-100">
+                Buka draf: {pendingDraft.title}
+              </button>
             )}
 
-            {/* CTA untuk submit draft laporan - Preview Data Lebih Jelas */}
-            {pendingDraft && !isEditingDraft && (
-              <div className="px-3 sm:px-5 py-3 sm:py-4 bg-gradient-to-r from-green-50 via-emerald-50 to-green-50 border-2 border-green-300 rounded-xl sm:rounded-2xl mx-2 sm:mx-4 mb-2 sm:mb-3 shadow-lg animate-fade-in">
-                <div className="flex items-start gap-2 sm:gap-4">
-                  <div className="bg-gradient-to-br from-green-500 to-emerald-600 rounded-full p-2 sm:p-2.5 shadow-lg ring-2 ring-green-200/50 flex-shrink-0">
-                    <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="font-bold text-gray-900 mb-2 sm:mb-3 text-sm sm:text-base flex items-center gap-1 sm:gap-2 flex-wrap">
-                      <span className="truncate">Preview Draft Laporan</span>
-                      <span className="text-xs bg-green-100 text-green-700 px-1.5 sm:px-2 py-0.5 rounded-full font-medium flex-shrink-0">Review Sebelum Kirim</span>
-                    </h4>
-                    
-                    {/* Preview Data Lengkap */}
-                    <div className="bg-white rounded-lg p-3 sm:p-4 mb-3 sm:mb-4 border border-green-200 space-y-2 sm:space-y-3">
-                      {/* Title */}
-                      <div className={`p-2 rounded-lg border ${pendingDraft.title ? 'bg-green-50 border-green-300' : 'bg-yellow-50 border-yellow-300'}`}>
-                        <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-                          <span>Judul:</span>
-                          {pendingDraft.title ? (
-                            <CheckCircle2 className="w-3 h-3 text-green-600" />
-                          ) : (
-                            <AlertTriangle className="w-3 h-3 text-yellow-600" />
-                          )}
-                          <span className={pendingDraft.title ? "text-green-600" : "text-yellow-600"}>
-                            {pendingDraft.title ? "Terisi" : "Belum terisi"}
-                          </span>
-                        </div>
-                        <div className={`text-sm font-medium ${pendingDraft.title ? 'text-gray-900' : 'text-gray-400 italic'}`}>
-                          {pendingDraft.title || 'Belum ada judul'}
-                        </div>
-                      </div>
-
-                      {/* Description */}
-                      <div className={`p-2 rounded-lg border ${pendingDraft.description ? 'bg-green-50 border-green-300' : 'bg-yellow-50 border-yellow-300'}`}>
-                        <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-                          <span>Deskripsi:</span>
-                          {pendingDraft.description ? (
-                            <CheckCircle2 className="w-3 h-3 text-green-600" />
-                          ) : (
-                            <AlertTriangle className="w-3 h-3 text-yellow-600" />
-                          )}
-                          <span className={pendingDraft.description ? "text-green-600" : "text-yellow-600"}>
-                            {pendingDraft.description ? "Terisi" : "Belum terisi"}
-                          </span>
-                        </div>
-                        <div className={`text-xs ${pendingDraft.description ? 'text-gray-700 line-clamp-2' : 'text-gray-400 italic'}`}>
-                          {pendingDraft.description || 'Belum ada deskripsi'}
-                        </div>
-                      </div>
-
-                      {/* Location */}
-                      <div className={`p-2 rounded-lg border ${pendingDraft.location ? 'bg-green-50 border-green-300' : 'bg-yellow-50 border-yellow-300'}`}>
-                        <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-                          <MapPin className="w-3 h-3" />
-                          <span>Lokasi:</span>
-                          {pendingDraft.location ? (
-                            <CheckCircle2 className="w-3 h-3 text-green-600" />
-                          ) : (
-                            <AlertTriangle className="w-3 h-3 text-yellow-600" />
-                          )}
-                          <span className={pendingDraft.location ? "text-green-600" : "text-yellow-600"}>
-                            {pendingDraft.location ? "Terisi" : "Belum terisi"}
-                          </span>
-                        </div>
-                        <div className={`text-sm font-medium ${pendingDraft.location ? 'text-gray-900' : 'text-gray-400 italic'}`}>
-                          {pendingDraft.location || 'Belum ada lokasi'}
-                        </div>
-                      </div>
-
-                      {/* Category & Urgency (Ditentukan oleh AI - Read-only) */}
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className={`p-2 rounded-lg border ${pendingDraft.category ? 'bg-green-50 border-green-300' : 'bg-yellow-50 border-yellow-300'}`}>
-                          <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-                            <Tag className="w-3 h-3" />
-                            <span>Kategori:</span>
-                            <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-medium">AI</span>
-                          </div>
-                          <div className={`text-xs font-medium ${pendingDraft.category ? 'text-gray-900 capitalize' : 'text-gray-400 italic'}`}>
-                            {pendingDraft.category || 'Belum ditentukan'}
-                          </div>
-                        </div>
-                        <div className={`p-2 rounded-lg border ${pendingDraft.urgency ? 'bg-green-50 border-green-300' : 'bg-yellow-50 border-yellow-300'}`}>
-                          <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-                            <Zap className="w-3 h-3" />
-                            <span>Urgensi:</span>
-                            <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-medium">AI</span>
-                          </div>
-                          <div className={`text-xs font-medium ${pendingDraft.urgency ? 'text-gray-900 capitalize' : 'text-gray-400 italic'}`}>
-                            {pendingDraft.urgency === 'high' ? 'Tinggi' : 
-                             pendingDraft.urgency === 'medium' ? 'Sedang' : 
-                             pendingDraft.urgency === 'low' ? 'Rendah' : 'Belum ditentukan'}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Image Preview */}
-                      {pendingDraft.imageUrl && (
-                        <div className="p-2 rounded-lg border bg-green-50 border-green-300">
-                          <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-                            <FileImage className="w-3 h-3" />
-                            <span>Foto:</span>
-                            <CheckCircle2 className="w-3 h-3 text-green-600" />
-                            <span className="text-green-600">Terlampir</span>
-                          </div>
-                          <div className="relative w-full h-24 rounded-lg overflow-hidden border border-green-200 mt-1">
-                            <img
-                              src={pendingDraft.imageUrl}
-                              alt="Preview"
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <p className="text-xs sm:text-sm text-gray-600 mb-3 sm:mb-4 leading-relaxed">
-                      Review draft laporan di atas. Jika sudah sesuai, klik tombol di bawah untuk mengirim.
-                    </p>
-                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-3">
-                      <button
-                        onClick={handleEditDraft}
-                        disabled={loading}
-                        className="flex-1 sm:flex-none px-4 sm:px-5 py-2 sm:py-2.5 bg-blue-600 hover:bg-blue-700 text-white border-2 border-blue-600 hover:border-blue-700 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow-md transform hover:scale-[1.02] active:scale-[0.98] min-h-[40px] w-full sm:w-auto"
-                        title="Edit draft laporan"
-                      >
-                        <Edit2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 flex-shrink-0" />
-                        <span className="truncate">Edit</span>
-                      </button>
-                      <button
-                        onClick={handleConfirmDraft}
-                        disabled={loading}
-                        className="flex-1 bg-gradient-to-r from-green-600 via-emerald-600 to-green-700 hover:from-green-700 hover:via-emerald-700 hover:to-green-800 text-white px-4 sm:px-5 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-lg hover:shadow-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-[1.02] active:scale-[0.98] min-h-[40px] w-full sm:w-auto"
-                        title="Kirim laporan"
-                      >
-                        {loading ? (
-                          <>
-                            <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 border-2 border-white border-t-transparent rounded-full animate-spin flex-shrink-0"></div>
-                            <span className="truncate">Mengirim...</span>
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 flex-shrink-0" />
-                            <span className="truncate">Kirim Laporan</span>
-                          </>
-                        )}
-                      </button>
-                      <button
-                        onClick={handleCancelDraft}
-                        disabled={loading}
-                        className="flex-1 sm:flex-none px-4 sm:px-5 py-2 sm:py-2.5 bg-white hover:bg-gray-50 text-gray-700 border-2 border-gray-200 hover:border-gray-300 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow-md transform hover:scale-[1.02] active:scale-[0.98] min-h-[40px] w-full sm:w-auto"
-                        title="Batal kirim laporan"
-                      >
-                        <XCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 flex-shrink-0" />
-                        <span className="truncate">Batal</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-            
             <div ref={endRef} />
           </div>
 
@@ -853,10 +579,7 @@ export default function ChatWidget() {
                 {QUICK_SUGGESTIONS.map((s) => (
                   <button
                     key={s}
-                    onClick={() => {
-                      setInput(s);
-                      setTimeout(() => send(), 50);
-                    }}
+                    onClick={() => send(s)}
                     className="text-xs px-4 py-2 rounded-full border-2 border-gray-200 bg-white hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 hover:border-blue-400 hover:text-blue-700 transition-all font-semibold shadow-sm hover:shadow-md transform hover:scale-105 active:scale-95"
                   >
                     {s}
@@ -922,7 +645,7 @@ export default function ChatWidget() {
                 aria-label="Ketik pesan"
               />
               <button
-                onClick={send}
+                onClick={() => send()}
                 disabled={loading || (!input.trim() && !imageFile)}
                 className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:via-indigo-700 hover:to-purple-700 text-white rounded-xl px-6 py-3 text-sm font-semibold flex items-center gap-2 shadow-lg hover:shadow-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105 active:scale-95"
                 aria-label="Kirim"
@@ -931,7 +654,7 @@ export default function ChatWidget() {
                 Kirim
               </button>
             </div>
-            
+
             {/* Powered by Groq badge */}
             <div className="mt-3 flex items-center justify-center gap-2 text-xs">
               <div className="flex items-center gap-1.5 text-gray-500">
@@ -963,7 +686,18 @@ export default function ChatWidget() {
           />
         </div>
       )}
-      
+
+      <DrafLaporanDialog
+        draf={pendingDraft}
+        terbuka={drafTerbuka}
+        mengirim={loading}
+        galat={galatDraf}
+        onUbah={setPendingDraft}
+        onKirim={handleConfirmDraft}
+        onTutup={() => setDrafTerbuka(false)}
+        onBuang={handleCancelDraft}
+      />
+
       {/* Floating button dengan design yang lebih menarik - Responsive */}
       {!open && (
         <button

@@ -148,7 +148,7 @@ Pelanggaran lokasi dan metadata menjadi peringatan bila mode masing-masing nonak
 
 ## Chat dan laporan rahasia
 
-Chat dapat menyusun draf laporan biasa. Warga meninjau draf sebelum menyetujui pengiriman. Chat yang mengenali isi rahasia atau
+Chat dapat menyusun draf laporan biasa. Warga cukup menceritakan masalah dan tempatnya; di web, drafnya terbuka sebagai dialog yang bisa diubah sebelum dikirim. Chat yang mengenali isi rahasia atau
 menerima draf bertanda rahasia mengarahkan warga ke formulir dan tidak menawarkan konfirmasi pengiriman di chat. Gunakan formulir
 sejak awal untuk materi rahasia. Pastikan **Rahasia** tercentang sebelum mengirim. Isi laporan bertanda rahasia tidak dikirim ke Groq
 atau OpenAI. [Keamanan dan privasi](../README.md#keamanan-dan-privasi)
