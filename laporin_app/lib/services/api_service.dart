@@ -166,22 +166,6 @@ class ApiService {
     });
   }
 
-  // Email Verification
-  Future<Response> sendVerificationCode(String email, {String type = 'registration'}) async {
-    return await _dio.post(ApiConfig.sendVerificationCode, data: {
-      'email': email,
-      'type': type,
-    });
-  }
-
-  Future<Response> verifyCode(String email, String code, {String type = 'registration'}) async {
-    return await _dio.post(ApiConfig.verifyCode, data: {
-      'email': email,
-      'code': code,
-      'type': type,
-    });
-  }
-
   // Profile
   Future<Response> updateProfile({String? name, String? jenisKelamin}) async {
     return await _dio.patch(ApiConfig.updateProfile, data: {

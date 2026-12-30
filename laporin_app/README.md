@@ -26,7 +26,7 @@ Buat sendiri `laporin_app/android/key.properties` (sudah di-ignore oleh git dan 
 
 Build rilis gagal dengan pesan yang jelas bila `key.properties` atau keystore belum lengkap; build debug tidak memerlukannya dan tidak ada fallback ke debug key untuk rilis.
 
-Token sesi disimpan di `flutter_secure_storage`; token lama dari `SharedPreferences` dipindahkan otomatis lalu dihapus tanpa menghapus preferensi lain. Bila penghapusan token gagal, sesi lokal tetap berakhir, token lama diblokir di memori, penanda penghapusan dicoba disimpan di `SharedPreferences`, dan peringatan ditampilkan di layar masuk. Bila secure storage dan penanda sama-sama gagal ditulis, blokir lintas restart tidak dapat dijamin dan pengguna diminta menghapus data aplikasi.
+Keluar juga mematikan token di server (mulai 1.1.2), jadi perangkat lain ikut keluar. Token sesi disimpan di `flutter_secure_storage`; token lama dari `SharedPreferences` dipindahkan otomatis lalu dihapus tanpa menghapus preferensi lain. Bila penghapusan token gagal, sesi lokal tetap berakhir, token lama diblokir di memori, penanda penghapusan dicoba disimpan di `SharedPreferences`, dan peringatan ditampilkan di layar masuk. Bila secure storage dan penanda sama-sama gagal ditulis, blokir lintas restart tidak dapat dijamin dan pengguna diminta menghapus data aplikasi.
 
 ## Pemeriksaan
 

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
-import '../auth/email_verification_screen.dart';
 import 'package:dio/dio.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
@@ -18,7 +17,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   final _emailController = TextEditingController();
   String? _selectedGender;
   bool _isLoading = false;
-  bool _isChangingEmail = false;
 
   @override
   void initState() {
@@ -36,50 +34,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _nameController.dispose();
     _emailController.dispose();
     super.dispose();
-  }
-
-  Future<void> _changeEmail() async {
-    final newEmail = _emailController.text.trim();
-    final currentEmail = ref.read(authProvider).user?.email;
-
-    if (newEmail.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Email tidak boleh kosong')),
-      );
-      return;
-    }
-
-    if (newEmail == currentEmail) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Email sama dengan email saat ini')),
-      );
-      return;
-    }
-
-    // Navigate to email verification
-    final verified = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => EmailVerificationScreen(
-          email: newEmail,
-          type: 'change_email',
-          onVerified: () {
-            // After verification, update email via backend
-            // TODO: Add endpoint to change email after OTP verification
-          },
-        ),
-      ),
-    );
-
-    if (verified == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Kode benar, tetapi email akun belum berubah. Minta admin untuk mengubahnya.',
-          ),
-          backgroundColor: Colors.orange,
-        ),
-      );
-    }
   }
 
   Future<void> _saveProfile() async {
@@ -165,20 +119,13 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Email (editable with OTP verification)
                 TextFormField(
                   controller: _emailController,
+                  readOnly: true,
                   decoration: InputDecoration(
                     labelText: 'Email',
+                    helperText: 'Untuk mengubah email, minta admin.',
                     prefixIcon: const Icon(Icons.email),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.edit),
-                      onPressed: _isChangingEmail ? null : () {
-                        setState(() {
-                          _isChangingEmail = true;
-                        });
-                      },
-                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -187,41 +134,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                         ? Colors.grey[800]
                         : Colors.grey[100],
                   ),
-                  enabled: _isChangingEmail,
-                  keyboardType: TextInputType.emailAddress,
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Email wajib diisi';
-                    }
-                    if (!value.contains('@')) {
-                      return 'Format email tidak valid';
-                    }
-                    return null;
-                  },
                 ),
-                if (_isChangingEmail) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _changeEmail,
-                          child: const Text('Verifikasi Email Baru'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: () {
-                          setState(() {
-                            _isChangingEmail = false;
-                            _emailController.text = user?.email ?? '';
-                          });
-                        },
-                        child: const Text('Batal'),
-                      ),
-                    ],
-                  ),
-                ],
                 const SizedBox(height: 16),
 
                 // Name

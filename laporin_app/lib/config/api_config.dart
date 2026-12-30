@@ -50,8 +50,6 @@ class ApiConfig {
   // Endpoints
   static const String login = '/auth/login';
   static const String register = '/auth/register';
-  static const String sendVerificationCode = '/auth/send-verification-code'; // Send OTP via email
-  static const String verifyCode = '/auth/verify-code'; // Verify OTP code
   static const String updateProfile = '/auth/profile'; // Update user profile
   static const String changePassword = '/auth/password'; // Change password
   static const String reports = '/reports';

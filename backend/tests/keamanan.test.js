@@ -248,6 +248,11 @@ describe('pendaftaran, kode email, dan konfigurasi', () => {
     expect((await request(app).post('/api/auth/send-verification-code').send(isi)).status).toBe(400);
   });
 
+  test('APK lama yang meminta ganti email diberi tahu caranya', async () => {
+    const r = await request(app).post('/api/auth/send-verification-code').send({ email: 'ganti@example.com', type: 'change_email' });
+    expect(r.body.error).toBe('Email hanya bisa diubah oleh admin.');
+  });
+
   test('variasi huruf besar tidak melewati jeda pengiriman kode', async () => {
     const minta = (email) => request(app).post('/api/auth/send-verification-code').send({ email });
     expect((await minta('jeda@example.com')).status).toBe(200);

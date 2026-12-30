@@ -17,7 +17,7 @@ Warga melaporkan masalah lingkungan ke pengurus RT/RW, pengurus menindaklanjuti,
 
 </div>
 
-> Prototipe dari hackathon IT FAIR XIV (November 2025). Belum pernah dipakai RT/RW sungguhan dan belum diaudit keamanannya.
+> Prototipe dari hackathon IT FAIR XIV (November 2025). Belum pernah dipakai RT/RW sungguhan dan belum diaudit oleh pihak independen.
 
 | Warga melapor lewat chat | Pengurus menindaklanjuti | Catatan diperiksa |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ API (`backend/.env`, contoh di [backend/.env.example](backend/.env.example)):
 | `FACE_SECRET` | tidak | mengaktifkan masuk dengan wajah |
 | `CRON_SECRET` | di Vercel | melindungi pembersihan terjadwal |
 | `GROQ_API_KEY` | tidak | asisten chat; tanpa kunci, warga diarahkan ke formulir |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` | tidak | notifikasi email |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` | tidak | notifikasi email; server SMTP wajib mendukung TLS |
 | `GOOGLE_MAPS_API_KEY` | tidak | nama tempat dari koordinat; tanpa kunci memakai OpenStreetMap |
 | `FRONTEND_URL` | tidak | tautan di email |
 | `TRUST_PROXY` | di hosting | `1` di belakang proxy |
@@ -147,7 +147,7 @@ Web dan API berjalan sebagai dua proyek Vercel dengan database Neon. Setiap push
 
 ## Keamanan dan privasi
 
-- Kata sandi disimpan sebagai hash bcrypt. Mengganti password mengakhiri semua sesi lama.
+- Kata sandi disimpan sebagai hash bcrypt. Mengganti password atau keluar mengakhiri semua sesi akun itu, di semua perangkat.
 - Foto laporan ditulis ulang di server, sehingga lokasi GPS dan data kamera di dalamnya terbuang.
 - **Masuk dengan wajah** mati sampai warga setuju. Yang disimpan hanya 128 angka terenkripsi, bukan foto. Data berlaku 12 bulan dan bisa dihapus kapan saja. Fitur ini **tidak menghentikan semua penipuan**: foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos.
 - Bila `GROQ_API_KEY` diisi, teks chat serta judul dan deskripsi laporan biasa dikirim ke Groq setelah nama akun, email, nomor telepon, dan alamat bernomor disamarkan. Penyamaran memakai pola, jadi tidak sempurna. Laporan yang ditandai rahasia di formulir tidak dikirim.

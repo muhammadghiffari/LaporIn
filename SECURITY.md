@@ -17,6 +17,8 @@ Yang didukung hanya cabang `main`.
 
 - Password disimpan sebagai hash bcrypt, minimal 8 karakter. Admin pertama minimal 12.
 - Mengganti password mengakhiri semua sesi lama akun itu, juga yang dimulai dengan wajah.
+- Keluar mematikan semua token akun itu di server, di semua perangkat. Bila server tidak terjangkau saat keluar, token hanya dihapus dari perangkat.
+- Akun `pengurus`, yang boleh mengubah status laporan, hanya dibuat oleh admin RW dan admin.
 - Akun warga baru tidak bisa dipakai sebelum diverifikasi pengurus.
 - Akun admin tidak bisa dihapus atau diturunkan lewat aplikasi, dan email admin lain tidak bisa diubah.
 - Web menyimpan token di `localStorage`. Android menyimpannya di `flutter_secure_storage`, dengan `allowBackup="false"`. Build rilis Android hanya menerima API HTTPS.
@@ -25,7 +27,7 @@ Yang didukung hanya cabang `main`.
 
 | Yang dibatasi | Dihitung di |
 | --- | --- |
-| Masuk dan daftar, ganti password, kode email, semua pemeriksaan wajah | database, sama di semua salinan server |
+| Masuk dan daftar (termasuk 30 pendaftaran per 15 menit per alamat), ganti password, kode email (5 per hari per email), semua pemeriksaan wajah | database, sama di semua salinan server |
 | Membuat laporan, chat, mencari alamat | memori satu salinan server; angkanya di [docs/AKSES.md](docs/AKSES.md) |
 
 Email dan alamat IP di tabel hitungan disimpan sebagai HMAC, bukan apa adanya.
@@ -36,4 +38,4 @@ Email dan alamat IP di tabel hitungan disimpan sebagai HMAC, bukan apa adanya.
 - Data berlaku 12 bulan. Yang kedaluwarsa ditolak saat login dan oleh `GET /auth/face`, lalu dihapus oleh pembersihan harian (Vercel Cron) atau saat server mulai dan setiap 24 jam (server biasa). Pembersihan bisa tertunda bila server atau database gagal.
 - Data juga terhapus bila warga mematikannya, mengganti password, menjadi petugas, verifikasinya dicabut, atau akunnya dihapus.
 - **Tidak menghentikan semua penipuan.** Foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos. Batas 0,5 baru diuji dengan kepala 3D karangan. Yang membantu: urutan arah kepala diacak, satu pemeriksaan hanya berlaku sekali selama 90 detik, dan percobaan gagal per email dibatasi 5 dalam 15 menit dan 20 dalam 24 jam. Password tetap lebih aman.
-- Mematikan masuk dengan wajah **tidak** mengakhiri sesi yang sedang berjalan (paling lama 7 hari). Bila curiga ada orang lain masuk, ganti password.
+- Mematikan masuk dengan wajah **tidak** mengakhiri sesi yang sedang berjalan (paling lama 7 hari). Bila curiga ada orang lain masuk, keluar dari akun atau ganti password.

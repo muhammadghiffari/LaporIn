@@ -59,6 +59,16 @@ class FakeApiService implements ApiService {
     return Future.value(okResponse('/auth/password', changePasswordData));
   }
 
+  final List<String> tokenKeluar = [];
+  bool logoutGagal = false;
+
+  @override
+  Future<Response> logout(String token) {
+    tokenKeluar.add(token);
+    if (logoutGagal) return Future.error(Exception('tidak terhubung'));
+    return Future.value(okResponse('/auth/logout', {'success': true}));
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -75,6 +85,22 @@ const userJson =
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final gagal in [false, true]) {
+    test('keluar mematikan token di server dan tetap keluar (server gagal: $gagal)', () async {
+      SharedPreferences.setMockInitialValues({'user': userJson});
+      final secure = TestSecureTokenStorage()..token = 'token-aktif';
+      final api = FakeApiService()..logoutGagal = gagal;
+      final notifier = AuthNotifier(apiService: api, tokenStorage: TokenStorage(secure: secure));
+      await tungguMuat(notifier);
+
+      await notifier.logout();
+
+      expect(api.tokenKeluar, ['token-aktif']);
+      expect(notifier.state.isAuthenticated, isFalse);
+      expect(secure.token, isNull);
+    });
+  }
 
   test('401 token lama tidak menghapus token sesi baru', () async {
     SharedPreferences.setMockInitialValues({

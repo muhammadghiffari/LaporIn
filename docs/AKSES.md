@@ -90,6 +90,16 @@ Dihitung per akun, bukan per alamat jaringan. Sesudah batas, server menjawab 429
 
 `GET /reports` memberi paling banyak 1000 laporan per permintaan; `total` menyebut jumlah semuanya, dan `offset` meminta sisanya.
 
+## Batas ukuran masukan
+
+| Masukan | Batas |
+| --- | --- |
+| Badan permintaan | 10 MB untuk `POST /reports` dan `POST /chat` sesudah masuk, lainnya 100 KB (daftar wajah 1,6 MB) |
+| Deskripsi laporan | 5.000 huruf |
+| Alasan pembatalan | 1.000 huruf |
+| Teks untuk `/nlp/*` | 4.000 huruf |
+| Batas wilayah | 3 sampai 500 titik |
+
 ## Mengubah akun
 
 `PUT /auth/users/:id` menjawab 409 bila peran, email, atau RT/RW akun itu berubah sejak dibaca. Formulir web mengirim `role_awal` dan

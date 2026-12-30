@@ -149,7 +149,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   children: [
                     // Ganti logo splash dengan gambar dari assets
                     Image.asset(
-                      'assets/images/@laporin-logo.png',
+                      'assets/images/laporin-logo.png',
                       width: 160,
                       height: 160,
                       fit: BoxFit.contain,

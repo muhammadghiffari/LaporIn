@@ -41,7 +41,7 @@ Baca keluaran perintah pertama. Bila ada `DROP`, cadangkan database dan pastikan
 3. API: proyek Vercel dengan Root Directory `backend`. Isi `DATABASE_URL` (alamat `-pooler`), `JWT_SECRET`, `LEDGER_SECRET`, `FACE_SECRET`, `CRON_SECRET`, `TRUST_PROXY=1`, dan `FRONTEND_URL`.
 4. Web: proyek Vercel dari folder utama. Isi `NEXT_PUBLIC_API_URL` dengan alamat API.
 5. Periksa `https://<api>/api/health`, lalu masuk sebagai admin dan ganti passwordnya.
-6. Di halaman **Pengguna**, buat akun pengurus untuk tiap RT. Hanya pengurus dan admin yang bisa mengubah status laporan.
+6. Sebagai admin atau admin RW, buka halaman **Pengguna** dan buat akun pengurus untuk tiap RT. Hanya pengurus dan admin yang bisa mengubah status laporan.
 
 `LEDGER_SECRET` tidak boleh diganti: catatan lama tidak bisa diperiksa lagi. `FACE_SECRET` yang diganti membuat data wajah lama tidak terbaca.
 

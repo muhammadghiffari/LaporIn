@@ -886,7 +886,7 @@ router.post('/send-verification-code', batasiKode, batasiKodeAlamat, async (req,
     }
     // Belum ada bagian aplikasi yang memakai jenis lain, dan jenis lain melewati pemeriksaan akun.
     if (type !== 'registration') {
-      return res.status(400).json({ error: 'Jenis kode tidak valid' });
+      return res.status(400).json({ error: type === 'change_email' ? 'Email hanya bisa diubah oleh admin.' : 'Jenis kode tidak valid' });
     }
     
     const { sendVerificationCode } = require('../services/emailVerificationService');
