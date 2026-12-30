@@ -22,9 +22,9 @@
     "@mui/icons-material": "^7.3.5",
     "@mui/material": "^7.3.5",
     "@mui/x-data-grid": "^8.20.0",
-    "@react-google-maps/api": "^2.20.7",
     "axios": "^1.6.2",
     "chart.js": "^4.5.1",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.553.0",
     "next": "16.5.3",
     "react": "19.2.9",
@@ -38,6 +38,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

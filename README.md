@@ -121,12 +121,11 @@ API (`backend/.env`, contoh di [backend/.env.example](backend/.env.example)):
 | `FRONTEND_URL` | tidak | tautan di email |
 | `TRUST_PROXY` | di hosting | `1` di belakang proxy |
 
-Web (`.env.local`, contoh di [.env.example](.env.example)):
+Web (`.env.local`, contoh di [.env.example](.env.example)). Peta di halaman admin memakai OpenStreetMap, jadi tidak perlu kunci:
 
 | Variabel | Fungsi |
 | --- | --- |
 | `NEXT_PUBLIC_API_URL` | alamat API tanpa `/api`; kosong berarti `http://localhost:3001` |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | peta di halaman admin |
 
 ## Pengujian
 
@@ -150,7 +149,7 @@ Web dan API berjalan sebagai dua proyek Vercel dengan database Neon. Setiap push
 - Foto laporan ditulis ulang di server, sehingga lokasi GPS dan data kamera di dalamnya terbuang.
 - **Masuk dengan wajah** mati sampai warga setuju. Yang disimpan hanya 128 angka terenkripsi, bukan foto. Data berlaku 12 bulan dan bisa dihapus kapan saja. Fitur ini **tidak menghentikan semua penipuan**: foto dari beberapa arah, video, topeng, atau orang yang mirip bisa lolos.
 - Bila `GROQ_API_KEY` diisi, teks chat serta judul dan deskripsi laporan biasa dikirim ke Groq setelah nama akun, email, nomor telepon, dan alamat bernomor disamarkan. Penyamaran memakai pola, jadi tidak sempurna. Laporan yang ditandai rahasia di formulir tidak dikirim.
-- Pencarian nama tempat mengirim koordinat ke Google Maps atau OpenStreetMap.
+- Peta memuat gambar dari server OpenStreetMap, dan pencarian tempat mengirim kata kunci ke [Nominatim](https://nominatim.org). Nama tempat dari koordinat memakai Google Maps bila `GOOGLE_MAPS_API_KEY` diisi, atau OpenStreetMap bila tidak. Layanan gratis OpenStreetMap punya [batas pemakaian](https://operations.osmfoundation.org/policies/tiles/); pakai penyedia lain bila pengunjungnya banyak.
 
 Rincian dan cara melaporkan celah: [SECURITY.md](SECURITY.md).
 

@@ -11,7 +11,7 @@ Yang didukung hanya cabang `main`.
 - Rahasia hanya ada di `backend/.env` (dibuat `npm run secrets`) dan di pengaturan hosting. Server menolak hidup tanpa `DATABASE_URL`, `JWT_SECRET`, dan `LEDGER_SECRET`, atau bila kuncinya masih contoh.
 - `npm run check:secrets` mencari kunci dan data pribadi di semua berkas. CI menjalankannya setiap push.
 - Kunci yang pernah masuk Git harus dianggap bocor: cabut di layanannya. Menghapus berkas atau menulis ulang riwayat tidak cukup.
-- Kunci Google Maps di front end (`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`) terlihat di browser. Batasi di Google Cloud Console ke domain Anda dan ke Maps JavaScript API saja.
+- Apa pun yang berawalan `NEXT_PUBLIC_` terlihat di browser, jadi tidak boleh berisi rahasia. Peta memakai OpenStreetMap tanpa kunci.
 
 ## Akun dan sesi
 

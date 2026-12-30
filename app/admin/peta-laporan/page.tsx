@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo, useRef, Fragment } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { GoogleMap, useLoadScript, Marker, Circle, Polygon, InfoWindow } from '@react-google-maps/api';
+import type { Area, Pin, Balon, Fokus, Kotak } from '@/components/PetaOsm';
 import useAuthStore from '@/store/authStore';
 import api from '@/lib/api';
 import { MapPin, AlertCircle, CheckCircle2, Clock, XCircle, Settings, Save, FileText, Filter, Layers, BarChart3 } from 'lucide-react';
@@ -11,19 +12,14 @@ import { ToastContainer } from '@/components/Toast';
 import { Box, Paper, Select, MenuItem, FormControl, InputLabel, Chip, IconButton, Collapse } from '@mui/material';
 import { Close as CloseIcon, ExpandMore as ExpandMoreIcon } from '@mui/icons-material';
 
-const containerStyle = {
-  width: '100%',
-  height: '100%'
-};
+// Leaflet memerlukan `window`, jadi hanya dimuat di browser.
+const PetaOsm = dynamic(() => import('@/components/PetaOsm'), { ssr: false });
 
 // Center dan batas default untuk Kelurahan Cipete, Jakarta Selatan
 const defaultCenter = {
   lat: -6.2746,
   lng: 106.8023
 };
-
-// Google Maps libraries - harus konstanta di luar komponen untuk mencegah reload
-const googleMapsLibraries: ('places' | 'drawing' | 'geometry' | 'visualization')[] = ['places'];
 
 interface Report {
   id: number;
@@ -54,15 +50,17 @@ interface RTRwBoundary {
   label?: string | null;
 }
 
-type LatLngBoundsLiteral = {
-  north: number;
-  south: number;
-  east: number;
-  west: number;
-};
+/** Titik-titik yang harus terlihat supaya seluruh wilayah masuk layar. */
+function titikBatas({ center, radius, polygon }: RTRwBoundary) {
+  if (polygon && polygon.length > 2) return polygon;
+  if (!radius || radius <= 0) return [center];
+  const dLat = radius / 111320;
+  const dLng = radius / (111320 * Math.cos((center.lat * Math.PI) / 180));
+  return [{ lat: center.lat + dLat, lng: center.lng + dLng }, { lat: center.lat - dLat, lng: center.lng - dLng }];
+}
 
 // Batas global kelurahan Cipete (perkiraan, digunakan sebagai fallback restriction)
-const CIPETE_BOUNDS: LatLngBoundsLiteral = {
+const CIPETE_BOUNDS: Kotak = {
   north: -6.265,
   south: -6.285,
   east: 106.812,
@@ -82,19 +80,11 @@ export default function PetaLaporanPage() {
   const [loading, setLoading] = useState(true);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
   const [mapCenter, setMapCenter] = useState(defaultCenter);
-  const [mapZoom, setMapZoom] = useState(13);
+  const [fokus, setFokus] = useState<Fokus>({ key: 'awal', titik: [defaultCenter], zoom: 13 });
   const [isSettingBoundary, setIsSettingBoundary] = useState(false);
   const [newBoundaryCenter, setNewBoundaryCenter] = useState<{ lat: number; lng: number } | null>(null);
   const [newBoundaryRadius, setNewBoundaryRadius] = useState<number>(500);
-  const [boundaryRestriction, setBoundaryRestriction] = useState<LatLngBoundsLiteral | null>(null);
-  const mapRef = useRef<google.maps.Map | null>(null);
-  const interactionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const boundaryAutoFitKeyRef = useRef<string | null>(null);
-  const globalAutoFitKeyRef = useRef<string | null>(null);
-  const fallbackPositionKeyRef = useRef<number | 'default' | null>(null);
-  const centerSyncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const zoomSyncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const [userInteracting, setUserInteracting] = useState(false);
+  const [boundaryRestriction, setBoundaryRestriction] = useState<Kotak | null>(null);
   const { toasts, success: showSuccess, error: showError, removeToast } = useToast();
   
   // Filter states
@@ -123,14 +113,6 @@ export default function PetaLaporanPage() {
   const isKetuaRT = ['ketua_rt'].includes(user?.role || '');
   const isSekretaris = ['sekretaris_rt', 'sekretaris'].includes(user?.role || '');
   
-  const googleMapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';
-  // Memoize useLoadScript options untuk mencegah reload
-  const loadScriptOptions = useMemo(() => ({
-    googleMapsApiKey: googleMapsApiKey,
-    libraries: googleMapsLibraries // Gunakan konstanta, bukan array baru setiap render
-  }), [googleMapsApiKey]);
-  const { isLoaded, loadError } = useLoadScript(loadScriptOptions);
-
   useEffect(() => {
     setMounted(true);
     checkAuth();
@@ -212,19 +194,6 @@ export default function PetaLaporanPage() {
       setParentBoundary(response.data.parentBoundary || null);
       setAllBoundaries(response.data.allBoundaries || []);
       
-      if (response.data.rtRwBoundary?.center) {
-        setMapCenter(response.data.rtRwBoundary.center);
-        setMapZoom(15);
-      } else if (response.data.reports && response.data.reports.length > 0) {
-        const reportWithCoords = response.data.reports.find((r: Report) => r.lat && r.lng);
-        if (reportWithCoords) {
-          setMapCenter({
-            lat: reportWithCoords.lat,
-            lng: reportWithCoords.lng
-          });
-          setMapZoom(14);
-        }
-      }
     } catch (error: any) {
       console.error('Error fetching map data:', error);
       showError('Gagal memuat data peta');
@@ -257,171 +226,6 @@ export default function PetaLaporanPage() {
     
     return filtered;
   }, [reports, statusFilter, urgencyFilter, categoryFilter]);
-
-const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: google.maps.Map | null) => {
-    const mapObject = mapInstance || mapRef.current;
-    if (!mapObject || !boundary?.center || typeof window === 'undefined' || !window.google?.maps) return;
-    
-    const paddingFactor = boundary.type === 'rt' ? 1.3 : 1.15;
-    const applyBoundsPadding = (bounds: google.maps.LatLngBounds, factor: number) => {
-      if (factor <= 1) return;
-      const ne = bounds.getNorthEast();
-      const sw = bounds.getSouthWest();
-      const latSpan = Math.max(Math.abs(ne.lat() - sw.lat()), 0.001);
-      const lngSpan = Math.max(Math.abs(ne.lng() - sw.lng()), 0.001);
-      const latPadding = (latSpan * (factor - 1)) / 2;
-      const lngPadding = (lngSpan * (factor - 1)) / 2;
-      bounds.extend(new window.google.maps.LatLng(ne.lat() + latPadding, ne.lng() + lngPadding));
-      bounds.extend(new window.google.maps.LatLng(sw.lat() - latPadding, sw.lng() - lngPadding));
-    };
-    
-    // Prioritaskan polygon jika ada
-    if (boundary.polygon && boundary.polygon.length > 0) {
-      const bounds = new window.google.maps.LatLngBounds();
-      boundary.polygon.forEach(point => bounds.extend(point));
-      applyBoundsPadding(bounds, paddingFactor);
-      mapObject.fitBounds(bounds, 100);
-      const center = bounds.getCenter();
-      setMapCenter(center.toJSON());
-      return;
-    }
-    
-    // Jika ada radius, buat bounding box berdasarkan radius (meter -> derajat)
-    if (boundary.radius && boundary.radius > 0) {
-      const bounds = new window.google.maps.LatLngBounds();
-      const latOffset = (boundary.radius / 111320) * paddingFactor; // ~meter to degree
-      const lngOffset = (boundary.radius / (111320 * Math.cos(boundary.center.lat * (Math.PI / 180)))) * paddingFactor;
-      bounds.extend(new window.google.maps.LatLng(boundary.center.lat + latOffset, boundary.center.lng + lngOffset));
-      bounds.extend(new window.google.maps.LatLng(boundary.center.lat - latOffset, boundary.center.lng - lngOffset));
-      mapObject.fitBounds(bounds, 80);
-      setMapCenter(boundary.center);
-      return;
-    }
-    
-    // Fallback ke center default
-    mapObject.setCenter(boundary.center);
-    mapObject.setZoom(15);
-    setMapCenter(boundary.center);
-    setMapZoom(15);
-  }, []);
-
-  const extendBoundsWithBoundary = useCallback((bounds: google.maps.LatLngBounds, boundary: RTRwBoundary) => {
-    if (!boundary?.center || typeof window === 'undefined' || !window.google?.maps) return;
-    
-    if (boundary.polygon && boundary.polygon.length > 0) {
-      boundary.polygon.forEach(point => bounds.extend(point as google.maps.LatLngLiteral));
-      return;
-    }
-    
-    if (boundary.radius && boundary.radius > 0) {
-      const latOffset = boundary.radius / 111320;
-      const lngOffset = boundary.radius / (111320 * Math.cos(boundary.center.lat * (Math.PI / 180)));
-      bounds.extend(new window.google.maps.LatLng(boundary.center.lat + latOffset, boundary.center.lng + lngOffset));
-      bounds.extend(new window.google.maps.LatLng(boundary.center.lat - latOffset, boundary.center.lng - lngOffset));
-      return;
-    }
-    
-    bounds.extend(boundary.center);
-  }, []);
-
-  
-  useEffect(() => {
-    if (!rtRwBoundary) {
-      boundaryAutoFitKeyRef.current = null;
-      return;
-    }
-    if (userInteracting) {
-      return;
-    }
-    const boundaryKey = [
-      rtRwBoundary.label || '',
-      rtRwBoundary.center?.lat ?? '',
-      rtRwBoundary.center?.lng ?? '',
-      rtRwBoundary.radius ?? '',
-      rtRwBoundary.polygon ? rtRwBoundary.polygon.length : 0,
-    ].join('-');
-    if (boundaryAutoFitKeyRef.current === boundaryKey) {
-      return;
-    }
-    boundaryAutoFitKeyRef.current = boundaryKey;
-    // Set userInteracting untuk mencegah re-render loop
-    setUserInteracting(true);
-    fitMapToBoundary(rtRwBoundary);
-    // Reset setelah delay untuk memastikan animation selesai
-    setTimeout(() => {
-      setUserInteracting(false);
-    }, 1500);
-  }, [rtRwBoundary, fitMapToBoundary, userInteracting]);
-
-  useEffect(() => {
-    if (rtRwBoundary) {
-      fallbackPositionKeyRef.current = null;
-      return;
-    }
-    if (userInteracting || !mapRef.current) {
-      return;
-    }
-    if (isSuperAdmin && !rwFilter && !rtFilter && allBoundaries.length > 0) {
-      return;
-    }
-      const fallbackReport = filteredReports.find(report => report.lat && report.lng);
-      if (fallbackReport) {
-      if (fallbackPositionKeyRef.current === fallbackReport.id) {
-        return;
-      }
-      fallbackPositionKeyRef.current = fallbackReport.id;
-        const fallbackCenter = { lat: fallbackReport.lat, lng: fallbackReport.lng };
-      // Set userInteracting untuk mencegah re-render loop
-      setUserInteracting(true);
-        mapRef.current.setCenter(fallbackCenter);
-        mapRef.current.setZoom(14);
-        setMapCenter(fallbackCenter);
-        setMapZoom(14);
-      // Reset setelah delay untuk memastikan animation selesai
-      setTimeout(() => {
-        setUserInteracting(false);
-      }, 1500);
-      return;
-    }
-    if (fallbackPositionKeyRef.current === 'default') {
-      return;
-    }
-    fallbackPositionKeyRef.current = 'default';
-    // Set userInteracting untuk mencegah re-render loop
-    setUserInteracting(true);
-        mapRef.current.setCenter(defaultCenter);
-        mapRef.current.setZoom(12);
-        setMapCenter(defaultCenter);
-        setMapZoom(12);
-    // Reset setelah delay untuk memastikan animation selesai
-    setTimeout(() => {
-      setUserInteracting(false);
-    }, 1500);
-  }, [rtRwBoundary, filteredReports, isSuperAdmin, rwFilter, rtFilter, allBoundaries.length, userInteracting]);
-
-  useEffect(() => {
-    if (!isSuperAdmin || rwFilter || rtFilter || allBoundaries.length === 0) {
-      globalAutoFitKeyRef.current = null;
-      return;
-    }
-    if (userInteracting || !mapRef.current || typeof window === 'undefined' || !window.google?.maps) {
-      return;
-    }
-    const boundariesKey = allBoundaries
-      .map((boundary) => `${boundary.label}-${boundary.center?.lat}-${boundary.center?.lng}-${boundary.radius}-${boundary.polygon?.length || 0}`)
-      .join('|');
-    if (!boundariesKey || globalAutoFitKeyRef.current === boundariesKey) {
-      return;
-    }
-    globalAutoFitKeyRef.current = boundariesKey;
-    const bounds = new window.google.maps.LatLngBounds();
-    allBoundaries.forEach(boundary => extendBoundsWithBoundary(bounds, boundary));
-    if (!bounds.isEmpty()) {
-      mapRef.current.fitBounds(bounds, 80);
-      const center = bounds.getCenter();
-      setMapCenter(center.toJSON());
-    }
-  }, [isSuperAdmin, rwFilter, rtFilter, allBoundaries, extendBoundsWithBoundary, userInteracting]);
 
   useEffect(() => {
     setSelectedBoundaryInfo(null);
@@ -473,82 +277,18 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
     };
   }, [filteredReports]);
 
-  const noteUserInteraction = useCallback(() => {
-    setUserInteracting(true);
-    if (interactionTimeoutRef.current) {
-      clearTimeout(interactionTimeoutRef.current);
-    }
-    interactionTimeoutRef.current = setTimeout(() => {
-      setUserInteracting(false);
-      interactionTimeoutRef.current = null;
-    }, 4000);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (interactionTimeoutRef.current) {
-        clearTimeout(interactionTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  // Cleanup debounce timeouts saat unmount
-  useEffect(() => {
-    return () => {
-      if (centerSyncTimeoutRef.current) {
-        clearTimeout(centerSyncTimeoutRef.current);
-      }
-      if (zoomSyncTimeoutRef.current) {
-        clearTimeout(zoomSyncTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  const handleMapClick = (e: any) => {
-    if (isSettingBoundary && e?.latLng) {
-      setNewBoundaryCenter({
-        lat: e.latLng.lat(),
-        lng: e.latLng.lng()
-      });
-    }
+  const handleMapClick = (titik: { lat: number; lng: number }) => {
+    if (isSettingBoundary) setNewBoundaryCenter(titik);
   };
-
-  const focusOnBoundary = useCallback((boundary: RTRwBoundary | null) => {
-    if (!boundary?.center || !mapRef.current) return;
-    
-    const hasShape = (boundary.polygon && boundary.polygon.length > 2) || (boundary.radius && boundary.radius > 0);
-    if (hasShape) {
-      fitMapToBoundary(boundary);
-      return;
-    }
-    
-    const zoomLevel = boundary.type === 'rt' ? 16 : 14;
-    mapRef.current.panTo(boundary.center);
-    mapRef.current.setZoom(zoomLevel);
-    setMapCenter(boundary.center);
-    setMapZoom(zoomLevel);
-  }, [fitMapToBoundary]);
 
   const handleBoundarySelection = useCallback((boundary: RTRwBoundary | null) => {
     if (!boundary) return;
-    noteUserInteraction();
     setSelectedBoundaryInfo(boundary);
-    focusOnBoundary(boundary);
-  }, [focusOnBoundary, noteUserInteraction]);
+    setFokus({ key: `pilih-${Date.now()}`, titik: titikBatas(boundary), zoom: boundary.type === 'rt' ? 16 : 14 });
+  }, []);
 
   const handleBackToDashboard = () => {
     router.push('/dashboard');
-  };
-
-  const handleMapLoad = useCallback((map: google.maps.Map) => {
-    mapRef.current = map;
-    if (rtRwBoundary) {
-      fitMapToBoundary(rtRwBoundary, map);
-    }
-  }, [fitMapToBoundary, rtRwBoundary]);
-
-  const handleMapUnmount = () => {
-    mapRef.current = null;
   };
 
   const buildBoundaryPayload = useCallback(() => {
@@ -627,39 +367,17 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
     }
   };
 
-  const getMarkerIcon = (report: Report) => {
-    if (typeof window === 'undefined' || !window.google || !window.google.maps) {
-      return undefined;
-    }
-    
-    if (report.locationMismatch) {
-      return {
-        path: window.google.maps.SymbolPath.CIRCLE,
-        fillColor: '#EF4444',
-        fillOpacity: 1,
-        strokeColor: '#FFFFFF',
-        strokeWeight: 2,
-        scale: 10
-      };
-    }
-    
-    const statusColors: Record<string, string> = {
+  const warnaPenanda = (report: Report) => {
+    if (report.locationMismatch) return '#EF4444';
+    const warna: Record<string, string> = {
       pending: '#F59E0B',
       in_progress: '#8B5CF6', // ungu supaya tidak sama dengan area RW (biru)
       resolved: '#10B981',
       completed: '#10B981',
       cancelled: '#6B7280',
-      rejected: '#EF4444'
+      rejected: '#EF4444',
     };
-    
-    return {
-      path: window.google.maps.SymbolPath.CIRCLE,
-      fillColor: statusColors[report.status] || '#6B7280',
-      fillOpacity: 1,
-      strokeColor: '#FFFFFF',
-      strokeWeight: 2,
-      scale: 8
-    };
+    return warna[report.status] || '#6B7280';
   };
 
   const getStatusIcon = (status: string) => {
@@ -694,46 +412,6 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
     if (!parentBoundary) return null;
     return getBoundaryColors(parentBoundary.type);
   }, [parentBoundary, getBoundaryColors]);
-
-  // Fungsi untuk menghitung minZoom berdasarkan radius boundary
-  const calculateMinZoomFromRadius = useCallback((radius: number | null | undefined): number => {
-    if (!radius || radius <= 0) return 13; // Default untuk radius kecil/tidak ada
-    
-    // Semakin besar radius, semakin kecil minZoom (lebih jauh/overview)
-    if (radius >= 2000) {
-      return 10; // Radius >= 2000m -> overview sangat jauh
-    } else if (radius >= 1500) {
-      return 10; // Radius 1500-1999m -> overview jauh
-    } else if (radius >= 1000) {
-      return 11; // Radius 1000-1499m -> overview sedang-jauh
-    } else if (radius >= 750) {
-      return 11; // Radius 750-999m -> overview sedang
-    } else if (radius >= 500) {
-      return 18; // Radius 500-749m -> overview dekat
-    } else {
-      return 13; // Radius < 500m -> detail
-    }
-  }, []);
-
-  const restrictedZoomRange = useMemo(() => {
-    // Superadmin tidak ada batasan zoom
-    if (isSuperAdmin) return null;
-    
-    if (!boundaryRestriction) return null;
-    
-    const radius = rtRwBoundary?.radius || null;
-    const minZoom = calculateMinZoomFromRadius(radius);
-    
-    if (rtRwBoundary?.type === 'rt') {
-      // RT biasanya lebih kecil, jadi bisa lebih detail
-      return { minZoom: Math.max(minZoom, 12), maxZoom: 21 };
-    }
-    if (rtRwBoundary?.type === 'rw') {
-      // RW biasanya lebih besar, jadi bisa lebih overview
-      return { minZoom: Math.max(minZoom, 10), maxZoom: 22 };
-    }
-    return { minZoom, maxZoom: 21 };
-  }, [boundaryRestriction, rtRwBoundary, isSuperAdmin, calculateMinZoomFromRadius]);
 
   const boundaryLabelDisplay = useMemo(() => {
     if (!rtRwBoundary?.label) return null;
@@ -792,312 +470,78 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
     return getBoundaryColors(selectedBoundaryInfo.type);
   }, [selectedBoundaryInfo, getBoundaryColors]);
 
-  // Map Component
-  const mapOptions = useMemo(() => {
-    const options: google.maps.MapOptions = {
-        disableDefaultUI: false,
-        zoomControl: true,
-        streetViewControl: false,
-        mapTypeControl: true,
-        fullscreenControl: true,
-        styles: [
-          {
-            featureType: 'poi',
-            elementType: 'labels',
-            stylers: [{ visibility: 'off' }]
-          }
-      ],
-    };
-
-    // Untuk superadmin, tidak ada batasan peta (bebas zoom dan pan ke mana saja)
-    // Untuk role lain, gunakan boundary RT/RW jika ada, kalau tidak pakai batas global Cipete
-    if (!isSuperAdmin) {
-      const effectiveBounds = boundaryRestriction || CIPETE_BOUNDS;
-      if (effectiveBounds) {
-        options.restriction = {
-          latLngBounds: effectiveBounds,
-          strictBounds: true,
-        };
-        if (restrictedZoomRange) {
-          options.minZoom = restrictedZoomRange.minZoom;
-          options.maxZoom = restrictedZoomRange.maxZoom;
-        }
-      }
+  // Pandangan mengikuti data: wilayah sendiri, semua wilayah, atau laporan pertama. Peta hanya berpindah bila kuncinya berubah.
+  const laporanPertama = filteredReports.find((report) => report.lat && report.lng);
+  useEffect(() => {
+    if (rtRwBoundary?.center) {
+      const { label, center, radius, polygon } = rtRwBoundary;
+      setFokus({ key: `wilayah-${label}-${center.lat}-${center.lng}-${radius}-${polygon?.length ?? 0}`, titik: titikBatas(rtRwBoundary), zoom: 15 });
+    } else if (isGlobalSuperAdminView) {
+      setFokus({ key: `semua-${allBoundaries.map((b) => `${b.label}-${b.center?.lat}-${b.radius}`).join('|')}`, titik: allBoundaries.flatMap(titikBatas), zoom: 14 });
+    } else if (laporanPertama) {
+      setFokus({ key: `laporan-${laporanPertama.id}`, titik: [{ lat: laporanPertama.lat, lng: laporanPertama.lng }], zoom: 14 });
     }
-    // Superadmin: tidak ada restriction, bebas zoom dan pan
-    return options;
-  }, [boundaryRestriction, restrictedZoomRange, isSuperAdmin]);
+  }, [rtRwBoundary, isGlobalSuperAdminView, allBoundaries, laporanPertama?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleZoomChanged = useCallback(() => {
-    // Superadmin tidak ada batasan zoom
-    if (isSuperAdmin) return;
-    
-    if (!mapRef.current || !restrictedZoomRange) return;
-    const currentZoom = mapRef.current.getZoom();
-    if (typeof currentZoom !== 'number') return;
-    if (currentZoom < restrictedZoomRange.minZoom) {
-      mapRef.current.setZoom(restrictedZoomRange.minZoom);
-    } else if (currentZoom > restrictedZoomRange.maxZoom) {
-      mapRef.current.setZoom(restrictedZoomRange.maxZoom);
-    }
-  }, [isSuperAdmin, restrictedZoomRange]);
-
-  const MapComponent = () => {
-    if (loadError) {
-      return (
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-50" suppressHydrationWarning>
-          <div className="text-center" suppressHydrationWarning>
-            <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-4" />
-            <p className="text-gray-600">Gagal memuat Google Maps</p>
-          </div>
-        </div>
-      );
-    }
-
-    if (!isLoaded) {
-      return (
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-50" suppressHydrationWarning>
-          <div className="text-center" suppressHydrationWarning>
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto" suppressHydrationWarning></div>
-            <p className="mt-4 text-gray-600">Memuat Google Maps...</p>
-          </div>
-        </div>
-      );
-    }
-
-    const showAllBoundaries = isGlobalSuperAdminView && allBoundaries.length > 0;
-
+  if (!mounted || !hasCheckedAuth) {
     return (
-      <GoogleMap
-        mapContainerStyle={containerStyle}
-        center={mapCenter}
-        zoom={mapZoom}
-        onClick={handleMapClick}
-        onLoad={handleMapLoad}
-        onUnmount={handleMapUnmount}
-        onZoomChanged={handleZoomChanged}
-        options={mapOptions}
-      >
-        {/* Parent RW boundary */}
-        {parentBoundary?.center && (
-          <>
-            {parentBoundary.polygon && parentBoundary.polygon.length > 2 ? (
-              <Polygon
-                path={parentBoundary.polygon}
-                options={{
-                  fillColor: parentBoundaryColors?.fill || '#2563EB',
-                  fillOpacity: 0.08,
-                  strokeColor: parentBoundaryColors?.stroke || '#2563EB',
-                  strokeOpacity: 0.7,
-                  strokeWeight: 3,
-                }}
-                onClick={() => handleBoundarySelection(parentBoundary)}
-              />
-            ) : parentBoundary.radius ? (
-              <Circle
-                center={parentBoundary.center}
-                radius={parentBoundary.radius}
-                options={{
-                  fillColor: parentBoundaryColors?.fill || '#2563EB',
-                  fillOpacity: 0.12,
-                  strokeColor: parentBoundaryColors?.stroke || '#2563EB',
-                  strokeOpacity: 0.7,
-                  strokeWeight: 2,
-                }}
-                onClick={() => handleBoundarySelection(parentBoundary)}
-              />
-            ) : null}
-            {typeof window !== 'undefined' && window.google?.maps && (
-              <Marker
-                position={parentBoundary.center}
-                icon={{
-                  path: window.google.maps.SymbolPath.CIRCLE,
-                  fillColor: parentBoundaryColors?.stroke || '#2563EB',
-                  fillOpacity: 0.85,
-                  strokeColor: '#FFFFFF',
-                  strokeWeight: 3,
-                  scale: parentBoundary.type === 'rt' ? 16 : 20,
-                }}
-                onClick={() => handleBoundarySelection(parentBoundary)}
-              />
-            )}
-          </>
-        )}
+      <div className="flex items-center justify-center min-h-screen" suppressHydrationWarning>
+        <div className="text-center" suppressHydrationWarning>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto" suppressHydrationWarning></div>
+          <p className="mt-4 text-gray-600">Memuat...</p>
+        </div>
+      </div>
+    );
+  }
 
-        {/* RT/RW Boundary */}
-        {rtRwBoundary?.center && rtRwBoundary.radius && (
-          <Circle
-            center={rtRwBoundary.center}
-            radius={rtRwBoundary.radius}
-            options={{
-              fillColor: boundaryColors?.fill || '#3B82F6',
-              fillOpacity: 0.2,
-              strokeColor: boundaryColors?.stroke || '#3B82F6',
-              strokeOpacity: 0.8,
-              strokeWeight: 2
-            }}
-            onClick={() => handleBoundarySelection(rtRwBoundary)}
-          />
-        )}
+  if (!isAuthenticated) {
+    return null;
+  }
 
-        {rtRwBoundary?.center && typeof window !== 'undefined' && window.google?.maps && (
-          <Marker
-            position={rtRwBoundary.center}
-            icon={{
-              path: window.google.maps.SymbolPath.CIRCLE,
-              fillColor: boundaryColors?.stroke || '#2563EB',
-              fillOpacity: 1,
-              strokeColor: '#FFFFFF',
-              strokeWeight: 4,
-              scale: rtRwBoundary.type === 'rt' ? 16 : 20
-            }}
-            onClick={() => handleBoundarySelection(rtRwBoundary)}
-          />
-        )}
+  if (!isPengurus) {
+    return (
+      <div className="flex items-center justify-center min-h-screen" suppressHydrationWarning>
+        <div className="text-center" suppressHydrationWarning>
+          <p className="text-gray-600">Akses ditolak</p>
+        </div>
+      </div>
+    );
+  }
 
-        {/* New Boundary (saat setting) */}
-        {isSettingBoundary && newBoundaryCenter && typeof window !== 'undefined' && window.google?.maps && (
-          <>
-            <Marker
-              position={newBoundaryCenter}
-              icon={{
-                path: window.google.maps.SymbolPath.CIRCLE,
-                fillColor: isSuperAdmin && rtFilter && rwFilter ? '#B45309' : '#2563EB', // Coklat untuk RT, Biru untuk RW
-                fillOpacity: 1,
-                strokeColor: '#FFFFFF',
-                strokeWeight: 3,
-                scale: 10
-              }}
-            />
-            <Circle
-              center={newBoundaryCenter}
-              radius={newBoundaryRadius}
-              options={{
-                fillColor: isSuperAdmin && rtFilter && rwFilter ? '#B45309' : '#2563EB', // Coklat untuk RT, Biru untuk RW
-                fillOpacity: 0.2,
-                strokeColor: isSuperAdmin && rtFilter && rwFilter ? '#92400E' : '#1D4ED8', // Stroke sesuai dengan fill
-                strokeOpacity: 0.8,
-                strokeWeight: 2
-              }}
-            />
-          </>
-        )}
+  // Saat menyetel titik pusat, bentuk dan penanda tidak menangkap klik supaya klik sampai ke peta.
+  const pilih = (boundary: RTRwBoundary) => (isSettingBoundary ? undefined : () => handleBoundarySelection(boundary));
+  const areas: Area[] = [];
+  const pins: Pin[] = [];
+  const tambahWilayah = (key: string, b: RTRwBoundary, gaya: { isi: number; garis: number; tebal: number; jari: number; isiPenanda?: string }) => {
+    const warnaWilayah = getBoundaryColors(b.type);
+    areas.push({ key, pusat: b.center, radius: b.radius, polygon: b.polygon, warnaIsi: warnaWilayah.fill, warnaGaris: warnaWilayah.stroke, isi: gaya.isi, garis: gaya.garis, tebal: gaya.tebal, onClick: pilih(b) });
+    pins.push({ key, posisi: b.center, warna: warnaWilayah.stroke, jari: gaya.jari, tepi: 3, onClick: pilih(b) });
+  };
 
-        {showAllBoundaries &&
-          allBoundaries.map((boundary) => {
-            const colors = getBoundaryColors(boundary.type);
-            return (
-              <Fragment key={`boundary-${boundary.label}`}>
-                {boundary.polygon && boundary.polygon.length > 2 && (
-                  <Polygon
-                    path={boundary.polygon}
-                    options={{
-                      fillColor: colors.fill,
-                      fillOpacity: 0.12,
-                      strokeColor: colors.stroke,
-                      strokeOpacity: 0.5,
-                      strokeWeight: 1.5,
-                    }}
-                    onClick={() => handleBoundarySelection(boundary)}
-                  />
-                )}
-                {boundary.radius && !boundary.polygon && (
-                  <Circle
-                    center={boundary.center}
-                    radius={boundary.radius}
-                    options={{
-                      fillColor: colors.fill,
-                      fillOpacity: 0.12,
-                      strokeColor: colors.stroke,
-                      strokeOpacity: 0.5,
-                      strokeWeight: 1.5,
-                    }}
-                    onClick={() => handleBoundarySelection(boundary)}
-                  />
-                )}
-                <Marker
-                  position={boundary.center}
-                  icon={{
-                    path: window.google.maps.SymbolPath.CIRCLE,
-                    fillColor: colors.stroke,
-                    fillOpacity: 1,
-                    strokeColor: '#FFFFFF',
-                    strokeWeight: 3,
-                    scale: boundary.type === 'rt' ? 15 : 18,
-                  }}
-                  onClick={() => handleBoundarySelection(boundary)}
-                />
-              </Fragment>
-            );
-          })}
+  if (parentBoundary?.center) tambahWilayah('induk', parentBoundary, { isi: 0.1, garis: 0.7, tebal: 2, jari: parentBoundary.type === 'rt' ? 14 : 18 });
+  if (rtRwBoundary?.center) tambahWilayah('sendiri', rtRwBoundary, { isi: 0.2, garis: 0.8, tebal: 2, jari: rtRwBoundary.type === 'rt' ? 14 : 18 });
+  if (isGlobalSuperAdminView) {
+    allBoundaries.forEach((b) => tambahWilayah(`semua-${b.label}`, b, { isi: 0.12, garis: 0.5, tebal: 1.5, jari: b.type === 'rt' ? 13 : 16 }));
+  }
+  if (selectedBoundaryInfo && selectedBoundaryColors) {
+    areas.push({ key: 'terpilih', pusat: selectedBoundaryInfo.center, radius: selectedBoundaryInfo.radius, polygon: selectedBoundaryInfo.polygon,
+      warnaIsi: selectedBoundaryColors.fill, warnaGaris: selectedBoundaryColors.stroke, isi: 0.08, garis: 0.9, tebal: 3 });
+  }
+  if (isSettingBoundary && newBoundaryCenter) {
+    const rt = Boolean(isSuperAdmin && rtFilter && rwFilter); // coklat untuk RT, biru untuk RW
+    areas.push({ key: 'baru', pusat: newBoundaryCenter, radius: newBoundaryRadius, warnaIsi: rt ? '#B45309' : '#2563EB', warnaGaris: rt ? '#92400E' : '#1D4ED8', isi: 0.2, tebal: 2 });
+    pins.push({ key: 'baru', posisi: newBoundaryCenter, warna: rt ? '#B45309' : '#2563EB', jari: 10, tepi: 3 });
+  }
+  filteredReports.filter((report) => report.lat && report.lng).forEach((report) => pins.push({
+    key: `laporan-${report.id}`, posisi: { lat: report.lat, lng: report.lng }, warna: warnaPenanda(report),
+    jari: report.locationMismatch ? 10 : 8, judul: report.title, kelas: 'pin-laporan',
+    onClick: isSettingBoundary ? undefined : () => setSelectedReport(report),
+  }));
 
-        {selectedBoundaryInfo && (
-          <>
-            {selectedBoundaryInfo.polygon && selectedBoundaryInfo.polygon.length > 2 && (
-              <Polygon
-                path={selectedBoundaryInfo.polygon}
-                options={{
-                  fillColor: selectedBoundaryColors?.fill || '#F97316',
-                  fillOpacity: 0.08,
-                  strokeColor: selectedBoundaryColors?.stroke || '#F97316',
-                  strokeOpacity: 0.9,
-                  strokeWeight: 3,
-                  zIndex: 10,
-                }}
-              />
-            )}
-            {selectedBoundaryInfo.radius && !selectedBoundaryInfo.polygon && (
-              <Circle
-                center={selectedBoundaryInfo.center}
-                radius={selectedBoundaryInfo.radius}
-                options={{
-                  fillColor: selectedBoundaryColors?.fill || '#F97316',
-                  fillOpacity: 0.08,
-                  strokeColor: selectedBoundaryColors?.stroke || '#F97316',
-                  strokeOpacity: 0.9,
-                  strokeWeight: 3,
-                  zIndex: 10,
-                }}
-              />
-            )}
-          </>
-        )}
-
-        {/* Report Markers */}
-        {filteredReports
-          .filter(report => report.lat && report.lng)
-          .map((report) => {
-            const icon = typeof window !== 'undefined' && window.google?.maps 
-              ? getMarkerIcon(report) 
-              : undefined;
-            return (
-              <Marker
-                key={report.id}
-                position={{ lat: report.lat, lng: report.lng }}
-                icon={icon}
-                onClick={() => {
-                  // Set userInteracting untuk mencegah useEffect mengubah center/zoom
-                  setUserInteracting(true);
-                  noteUserInteraction();
-                  setSelectedReport(report);
-                  // Reset setelah delay untuk allow map animation (noteUserInteraction sudah handle timeout)
-                }}
-                title={report.title}
-              />
-            );
-          })}
-
-        {selectedBoundaryInfo?.center && (
-          <InfoWindow
-            position={selectedBoundaryInfo.center}
-            onCloseClick={() => {
-              // Set userInteracting untuk mencegah useEffect mengubah center/zoom
-              setUserInteracting(true);
-              noteUserInteraction();
-              setSelectedBoundaryInfo(null);
-            }}
-          >
-            <div className="p-5 min-w-[280px] space-y-4" suppressHydrationWarning>
+  const balon: Balon[] = [];
+  if (selectedBoundaryInfo?.center) {
+    balon.push({ key: 'wilayah', posisi: selectedBoundaryInfo.center, onTutup: () => setSelectedBoundaryInfo(null), isi: (
+            <div className="space-y-4" suppressHydrationWarning>
               <div className="space-y-1">
                 <p className="text-sm uppercase tracking-wide text-gray-500">
                   {selectedBoundaryInfo.type === 'rt' ? 'Wilayah RT' : 'Wilayah RW'}
@@ -1154,21 +598,11 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
                   : 'Menampilkan seluruh RT di dalam wilayah RW ini.'}
               </p>
             </div>
-          </InfoWindow>
-        )}
-
-        {/* Info Window */}
-        {selectedReport && (
-          <InfoWindow
-            position={{ lat: selectedReport.lat, lng: selectedReport.lng }}
-            onCloseClick={() => {
-              // Set userInteracting untuk mencegah useEffect mengubah center/zoom
-              setUserInteracting(true);
-              noteUserInteraction();
-              setSelectedReport(null);
-            }}
-          >
-            <div className="p-3 max-w-xs sm:max-w-sm" suppressHydrationWarning>
+    ) });
+  }
+  if (selectedReport) {
+    balon.push({ key: `laporan-${selectedReport.id}`, posisi: { lat: selectedReport.lat, lng: selectedReport.lng }, onTutup: () => setSelectedReport(null), isi: (
+            <div className="max-w-xs sm:max-w-sm" suppressHydrationWarning>
               <h3 className="font-bold text-gray-900 mb-2 text-xs sm:text-sm break-words">{selectedReport.title}</h3>
               <p className="text-xs text-gray-600 mb-3 line-clamp-3 break-words">{selectedReport.description}</p>
               <div className="flex items-start gap-2 text-xs text-gray-700 mb-2">
@@ -1181,7 +615,6 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
               </div>
               <button
                 onClick={() => {
-                  noteUserInteraction();
                   router.push(`/reports/${selectedReport.id}`);
                   setSelectedReport(null);
                 }}
@@ -1191,75 +624,33 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
                 <span className="sm:hidden">Detail →</span>
               </button>
             </div>
-          </InfoWindow>
-        )}
-      </GoogleMap>
-    );
-  };
+    ) });
+  }
 
-  const handleSearchLocation = useCallback(() => {
+  const handleSearchLocation = async () => {
     if (!searchQuery.trim()) {
       showError('Masukkan nama lokasi untuk mencari.');
       return;
     }
-    if (!mapRef.current || typeof window === 'undefined' || !window.google?.maps) {
-      showError('Peta belum siap untuk digunakan.');
-      return;
-    }
-
     setIsSearchingLocation(true);
-    const service = new window.google.maps.places.PlacesService(mapRef.current);
-    service.findPlaceFromQuery(
-      {
-        query: searchQuery,
-        fields: ['name', 'formatted_address', 'geometry']
-      },
-      (results, status) => {
-        setIsSearchingLocation(false);
-        if (status !== window.google.maps.places.PlacesServiceStatus.OK || !results || results.length === 0) {
-          showError('Lokasi tidak ditemukan. Coba kata kunci lain.');
-          return;
-        }
-
-        const place = results[0];
-        const location = place.geometry?.location;
-        if (location) {
-          const coords = { lat: location.lat(), lng: location.lng() };
-          mapRef.current?.setCenter(coords);
-          mapRef.current?.setZoom(16);
-          setMapCenter(coords);
-          showSuccess(`Lokasi ditemukan: ${place.name || place.formatted_address}`);
-        } else {
-          showError('Lokasi tidak memiliki koordinat yang valid.');
-        }
+    try {
+      // Nominatim hanya untuk pencarian yang diminta pengguna, bukan saran saat mengetik.
+      const alamat = new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'id', 'accept-language': 'id', q: searchQuery.trim() });
+      const jawaban = await fetch(`https://nominatim.openstreetmap.org/search?${alamat}`);
+      if (!jawaban.ok) throw new Error(String(jawaban.status));
+      const [tempat] = await jawaban.json();
+      if (!tempat) {
+        showError('Lokasi tidak ditemukan. Coba kata kunci lain.');
+        return;
       }
-    );
-  }, [searchQuery, showError, showSuccess]);
-
-  if (!mounted || !hasCheckedAuth) {
-    return (
-      <div className="flex items-center justify-center min-h-screen" suppressHydrationWarning>
-        <div className="text-center" suppressHydrationWarning>
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto" suppressHydrationWarning></div>
-          <p className="mt-4 text-gray-600">Memuat...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return null;
-  }
-
-  if (!isPengurus) {
-    return (
-      <div className="flex items-center justify-center min-h-screen" suppressHydrationWarning>
-        <div className="text-center" suppressHydrationWarning>
-          <p className="text-gray-600">Akses ditolak</p>
-        </div>
-      </div>
-    );
-  }
+      setFokus({ key: `cari-${Date.now()}`, titik: [{ lat: Number(tempat.lat), lng: Number(tempat.lon) }], zoom: 16 });
+      showSuccess(`Lokasi ditemukan: ${String(tempat.display_name).split(',')[0]}`);
+    } catch {
+      showError('Pencarian lokasi gagal. Coba lagi.');
+    } finally {
+      setIsSearchingLocation(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 flex flex-col" style={{ marginTop: 0 }} suppressHydrationWarning>
@@ -1274,15 +665,16 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
               <p className="mt-4 text-gray-600">Memuat peta...</p>
             </div>
           </div>
-        ) : googleMapsApiKey ? (
-          <MapComponent />
         ) : (
-          <div className="absolute inset-0 flex items-center justify-center bg-gray-50" suppressHydrationWarning>
-            <div className="text-center" suppressHydrationWarning>
-              <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-4" />
-              <p className="text-gray-600">Google Maps API Key tidak ditemukan</p>
-            </div>
-          </div>
+          <PetaOsm
+            areas={areas}
+            pins={pins}
+            balon={balon}
+            fokus={fokus}
+            batas={isSuperAdmin ? null : boundaryRestriction || CIPETE_BOUNDS}
+            onKlik={handleMapClick}
+            onGeser={setMapCenter}
+          />
         )}
 
         {/* Floating Control Panel - Top Left */}
@@ -1340,6 +732,7 @@ const fitMapToBoundary = useCallback((boundary: RTRwBoundary, mapInstance?: goog
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Cari kelurahan / kecamatan ..."
                       aria-label="Cari kelurahan atau kecamatan"
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleSearchLocation(); }}
                       className="flex-1 px-3 py-2 border border-gray-300 rounded-lg"
                     />
                     <button
