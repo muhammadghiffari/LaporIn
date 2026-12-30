@@ -9,7 +9,8 @@ async function daftar(page: Page) {
   await page.getByLabel('Email').fill('uji.pesan@example.com');
   await page.getByLabel('Password (minimal 8 karakter)').fill('sandi-uji-123');
   await page.getByLabel('Ulangi password').fill('sandi-uji-123');
-  await page.getByLabel('RT/RW').fill('RT001/RW001');
+  await page.getByLabel('RT', { exact: true }).selectOption('RT001');
+  await page.getByLabel('RW', { exact: true }).selectOption('RW001');
   await page.getByLabel('Jenis kelamin').selectOption('laki_laki');
   await page.getByRole('button', { name: 'Daftar' }).click();
 }
