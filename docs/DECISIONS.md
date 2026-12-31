@@ -89,3 +89,9 @@
 - Chat biasa menyiapkan draf untuk ditinjau sebelum dikirim. Hanya konfirmasi jelas atas draf biasa yang aktif yang boleh mengirim. Permintaan yang ambigu meminta konfirmasi. Pembatalan draf memerlukan perintah yang eksplisit.
 - Server memeriksa pesan warga sebelum memotong konteks model. Draf yang sudah ditandai rahasia mempertahankan tanda itu selama revisi. Percakapan yang dikenali sebagai rahasia mengarah ke formulir dengan opsi Rahasia. Warga sebaiknya memakai formulir sejak awal untuk isi sensitif.
 - Android melayani warga. Petugas memakai web. Kebijakan privasi Android ada di **Pengaturan → Kebijakan Privasi**, dengan penjelasan data akun dan laporan, penggunaan lokasi, pembagian data, dan permintaan penghapusan akun.
+
+## Kemudahan warga (31 Desember 2026)
+
+- Aduan berisi masalah dan tempat langsung menjadi draf lewat aturan di server (`backend/services/keluhan.js`), bukan tebakan model. Model sebelumnya bisa mengaku sudah membuat draf yang tidak ada; balasan seperti itu sekarang diganti petunjuk cara melapor.
+- Draf chat di web diperiksa dan diubah di satu dialog, lalu dikirim dengan satu tombol. Tidak perlu mengetik "kirim".
+- RT dan RW dipilih dari daftar. Isian bebas membuat warga salah format.

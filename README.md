@@ -44,11 +44,17 @@ Semua nama, alamat, dan laporan di gambar adalah karangan.
 
 | Peran | Yang bisa dilakukan |
 | --- | --- |
-| Warga | Memantau laporan, membuat draf laporan biasa lewat chat, dan mengirim laporan termasuk laporan rahasia lewat formulir. Masuk dengan wajah tersedia di web jika diaktifkan |
+| Warga | Mengadu lewat chat lalu memeriksa dan mengirim drafnya, mengirim laporan (termasuk rahasia) lewat formulir, dan memantau statusnya. Masuk dengan wajah tersedia di web jika diaktifkan |
 | Pengurus RT | Melihat laporan RT-nya, mengerjakan laporan dengan foto bukti, menandai siap diverifikasi |
 | Ketua RT, sekretaris | Menerima/menolak laporan, meneruskan ke RW, memverifikasi hasil dengan foto bukti, dan memverifikasi warga baru |
 | Admin RW | Melihat statistik wilayah dan menindaklanjuti laporan yang sudah diteruskan dari RT (terima, tolak, atau verifikasi) |
 | Admin | Membuat akun petugas, memverifikasi warga, dan menjalankan aksi laporan di seluruh wilayah |
+
+### Melapor lewat chat
+
+Warga cukup menceritakan masalah dan tempatnya, misalnya "lampu jalan mati di depan pos ronda". Di web, drafnya terbuka sebagai
+dialog: judul, deskripsi, lokasi, kategori, dan urgensi bisa diubah, lalu dikirim dengan satu tombol. Bila tempatnya belum
+disebut, asisten menanyakannya. Saat mendaftar, RT dan RW dipilih dari daftar.
 
 Peta OpenStreetMap memperlihatkan sebaran laporan dalam cakupan masing-masing akun. Ketua RT, admin RW, dan admin dapat menyetel batas wilayah.
 

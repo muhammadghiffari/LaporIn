@@ -95,12 +95,12 @@ tetapi pada Vercel pembersihan dijalankan oleh Cron dengan `CRON_SECRET`. Batas 
 
 ## Membangun APK
 
-Untuk build edaran 1.1.3, pastikan `version` di `laporin_app/pubspec.yaml` memakai versi rilis yang benar dengan build number
-lebih tinggi daripada rilis sebelumnya. Buat APK bertanda tangan yang menunjuk ke API HTTPS.
+Sebelum membangun, naikkan `version` di `laporin_app/pubspec.yaml` (nama versi dan build number) di atas rilis sebelumnya. Buat APK bertanda tangan yang menunjuk ke API HTTPS.
 
 ```bash
 cd laporin_app
-flutter build apk --release --dart-define=API_BASE_URL=https://laporin-api.vercel.app/api
+flutter build apk --release --android-skip-build-dependency-validation \
+  --dart-define=API_BASE_URL=https://laporin-api.vercel.app/api
 ```
 
 Tanda tangan rilis perlu `android/key.properties`. Ikuti [panduan Android](../laporin_app/README.md), cek APK di ponsel fisik,
